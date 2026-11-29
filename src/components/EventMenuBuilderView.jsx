@@ -1100,7 +1100,26 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var dishPrintPlacements = useMemo(function(){
     var byId = {};
     (sections || []).forEach(function(s){ byId[s.id] = s; });
-    var resolveOv = buildOverrideResolver(sections, templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : []);
+    var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
+    // A package can have its own section with NO catalogue link at all (e.g.
+    // "Assembly Menu" — purely a tag-only pill for dishes that also need to
+    // show there, never backed by a real dish_catalogue_sections row).
+    // resolveOv below can only ever resolve to a real catalogue id, so a tag
+    // pointing at one of these silently vanished from this print's placement
+    // list — a dish tagged to both its native section and an unlinked
+    // package section only ever printed under the native one. Reported: a
+    // dish added to "Assembly Menu" never showed there on the FP, even
+    // though it showed correctly in the Menu Builder grid (whose own ad-hoc
+    // "📚" pill synthesis in useMenuItemGrouping.js doesn't require a
+    // catalogue link the way this print-only resolution did).
+    var pkgLocalById = {};
+    pkgSecs.forEach(function(sec, i){
+      if (sec && sec.id) pkgLocalById[sec.id] = { name: sec.name, order: i * 1000 };
+      (sec.subsections || []).forEach(function(sub, j){
+        if (sub && sub.id) pkgLocalById[sub.id] = { name: sub.name, order: i * 1000 + j + 1 };
+      });
+    });
+    var resolveOv = buildOverrideResolver(sections, pkgSecs);
     function orderKeyFor(sectionId) {
       var s = sectionId && byId[sectionId];
       if (!s) return null;
@@ -1115,10 +1134,17 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var placements = [];
         raw.forEach(function(id){
           var resolved = resolveOv(id);
-          if (!resolved || !byId[resolved] || seen[resolved]) return;
-          seen[resolved] = true;
-          var ord = orderKeyFor(resolved);
-          placements.push({ name: byId[resolved].name, order: ord == null ? Infinity : ord });
+          if (resolved && byId[resolved] && !seen[resolved]) {
+            seen[resolved] = true;
+            var ord = orderKeyFor(resolved);
+            placements.push({ name: byId[resolved].name, order: ord == null ? Infinity : ord });
+            return;
+          }
+          var local = !resolved && pkgLocalById[id];
+          if (local && !seen[id]) {
+            seen[id] = true;
+            placements.push({ name: local.name, order: local.order });
+          }
         });
         if (placements.length > 1) { out[d.name] = placements; return; }
       }
