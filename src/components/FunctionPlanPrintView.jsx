@@ -664,8 +664,8 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
             long lists below them are free to split, the columns can run side
             by side and continue in the same left/right position on
             subsequent pages like a normal two-column print layout. */}
-        <div className="fp-print-cols" style={{ display: "grid", gridTemplateColumns: layoutHasData ? "1fr 1fr" : "1fr", border: "2px solid #000", borderTop: "none" }}>
-          <div className="fp-print-col-left" style={{ padding: "14px 16px", borderRight: layoutHasData ? "2px solid #000" : "none" }}>
+        <div className="fp-print-cols" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", border: "2px solid #000", borderTop: "none" }}>
+          <div className="fp-print-col-left" style={{ padding: "14px 16px", borderRight: "2px solid #000" }}>
             {packageName ? (
               <div>
                 {Object.keys(menuDiffByDept || {}).length === 0 ? (
@@ -786,29 +786,38 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
             )}
           </div>
 
-          {/* The "F&B and Banquet Informations" column (Food Preference,
-              Timings, Room Info, Equipment Add-ons, Drivers Food, Extra
-              Plate Info, After Party) was removed from this print by
-              request — no longer shown here. Its underlying bulletGroups/
-              fieldChanged computation above is left untouched: fieldChanged
-              also populates fpSnapshotMap, the payload a fresh Acknowledge
-              save still needs, so that logic isn't actually dead even
-              though nothing here renders it anymore. Layout Information
-              (stage/mandap, entry & exit, seating, decor, parking) is kept —
-              it was never part of "F&B and Banquet" and is still worth
-              printing when present; now the right column's only occupant,
-              and the whole two-column split collapses to one column (see
-              the grid above) whenever there's none of it to show. */}
-          {layoutHasData && (
-            <div className="fp-print-col-right" style={{ padding: "14px 16px" }}>
-              <SubHead tight>{T2("Layout Information")}</SubHead>
-              {fp.layout_info && fp.layout_info.trim() && <Bullet dot={false} changed={layoutChanged}><span style={{ whiteSpace: "pre-wrap" }}>{fp.layout_info}</span></Bullet>}
-              {fp.layout_image_url && (
-                <img src={fp.layout_image_url} alt={T2("Layout reference")}
-                  style={{ display: "block", marginTop: 6, maxWidth: "100%", maxHeight: 260, objectFit: "contain" }} />
-              )}
-            </div>
-          )}
+          <div className="fp-print-col-right" style={{ padding: "14px 16px" }}>
+            {/* Only the "F&B and Banquet Informations" HEADING was removed
+                by request — the content underneath (Food Preference,
+                Timings, Room Info, etc.) still prints, same as before. */}
+            {bulletGroups.length === 0 ? (
+              <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555" }}>{T2("Nothing recorded yet.")}</div>
+            ) : (
+              bulletGroups.map(function(g, gi){
+                return (
+                  <div key={gi}>
+                    <SubHead tight>{T2(g.heading)}</SubHead>
+                    {g.items.map(function(b, i){ return <Bullet key={i} dot={false} changed={b.changed}>{b.node}</Bullet>; })}
+                  </div>
+                );
+              })
+            )}
+            {/* ── Layout information — stage/mandap placement, entry & exit,
+                seating plan, decor zones, parking. Moved in next to the rest
+                of the F&B/banquet info instead of its own full-width block
+                at the very bottom, where it used to read as an afterthought
+                disconnected from everything else about the function. ── */}
+            {layoutHasData && (
+              <div>
+                <SubHead tight>{T2("Layout Information")}</SubHead>
+                {fp.layout_info && fp.layout_info.trim() && <Bullet dot={false} changed={layoutChanged}><span style={{ whiteSpace: "pre-wrap" }}>{fp.layout_info}</span></Bullet>}
+                {fp.layout_image_url && (
+                  <img src={fp.layout_image_url} alt={T2("Layout reference")}
+                    style={{ display: "block", marginTop: 6, maxWidth: "100%", maxHeight: 260, objectFit: "contain" }} />
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ── Guest signature, when captured — FunctionPlanTab.jsx's own

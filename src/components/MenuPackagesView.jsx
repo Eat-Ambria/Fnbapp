@@ -758,31 +758,48 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     setDirty(true);
   }
 
+  // Active dishes currently linked to one catalogue section, via
+  // dish_section_links (the real many-to-many join table) — querying
+  // dishes_master.section_id/sort_in_section here instead used to read a
+  // column that stopped being written the moment that migration shipped,
+  // so it quietly returned a permanently frozen membership list: a dish
+  // moved or added to a section afterward never showed up (resync below
+  // kept reporting "Already in sync" forever, not because it was, but
+  // because it could never see the change at all). getAllDishes() already
+  // carries each dish's real section_ids/section_sort, hydrated from
+  // dish_section_links and kept live by realtime — no separate query
+  // needed. Sorted by that section's own sort_order (the Sections tab's
+  // own drag-reorder).
+  function liveDishesInCatalogueSection(catSectionId) {
+    if (!catSectionId || !getAllDishes) return [];
+    var rows = getAllDishes({ includeInactive: false })
+      .filter(function(d) { return (d.section_ids || []).indexOf(catSectionId) !== -1; })
+      .map(function(d) { return { name: d.dish_name, sort: (d.section_sort && d.section_sort[catSectionId] != null) ? d.section_sort[catSectionId] : 0 }; });
+    rows.sort(function(a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name); });
+    return rows.map(function(r) { return r.name; });
+  }
+
   // V73: fetch catalogue sections + their dishes once, cached for the session.
   async function loadCatalogueForPicker() {
     if (catalogueSections.length > 0 || catPickerLoading) return;
     setCatPickerLoading(true);
     try {
-      var results = await Promise.all([
-        supabase.from('dish_catalogue_sections')
-          .select('id, name, dept, sales_dept, sop_category_hint, sort_order, parent_section_id')
-          .order('sort_order', { ascending: true }),
-        supabase.from('dishes_master')
-          .select('dish_name, section_id, sort_in_section')
-          .eq('is_active', true)
-          .not('section_id', 'is', null),
-      ]);
-      if (results[0].error) throw results[0].error;
-      if (results[1].error) throw results[1].error;
+      var secRes = await supabase.from('dish_catalogue_sections')
+        .select('id, name, dept, sales_dept, sop_category_hint, sort_order, parent_section_id')
+        .order('sort_order', { ascending: true });
+      if (secRes.error) throw secRes.error;
+      var allDishRows = getAllDishes ? getAllDishes({ includeInactive: false }) : [];
       var bySection = {};
-      (results[1].data || []).forEach(function(d) {
-        if (!bySection[d.section_id]) bySection[d.section_id] = [];
-        bySection[d.section_id].push({ name: d.dish_name, sort: d.sort_in_section || 0 });
+      allDishRows.forEach(function(d) {
+        (d.section_ids || []).forEach(function(sid) {
+          if (!bySection[sid]) bySection[sid] = [];
+          bySection[sid].push({ name: d.dish_name, sort: (d.section_sort && d.section_sort[sid] != null) ? d.section_sort[sid] : 0 });
+        });
       });
       Object.keys(bySection).forEach(function(k) {
         bySection[k].sort(function(a, b) { return (a.sort - b.sort) || a.name.localeCompare(b.name); });
       });
-      var enriched = (results[0].data || []).map(function(s) {
+      var enriched = (secRes.data || []).map(function(s) {
         return { ...s, dishes: (bySection[s.id] || []).map(function(d) { return d.name; }) };
       });
       // sort_order used to only rank a section among its own dept's rows
@@ -850,12 +867,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     if (!sec.catalogue_section_id || resyncing[sec.id]) return;
     setResyncing(function(p) { return { ...p, [sec.id]: true }; });
     try {
-      var res = await supabase.from('dishes_master')
-        .select('dish_name, is_active, sort_in_section')
-        .eq('section_id', sec.catalogue_section_id)
-        .order('sort_in_section', { ascending: true });
-      if (res.error) throw res.error;
-      var liveNames = (res.data || []).filter(function(d) { return d.is_active !== false; }).map(function(d) { return d.dish_name; });
+      var liveNames = liveDishesInCatalogueSection(sec.catalogue_section_id);
       var have = {}; (sec.dishes || []).forEach(function(d) { have[d] = true; });
       var toAdd = liveNames.filter(function(n) { return !have[n]; });
       if (toAdd.length === 0) { alert(T2('Already in sync')); return; }
@@ -1054,12 +1066,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     if (!sub.catalogue_section_id || resyncing[resyncKey]) return;
     setResyncing(function(p) { return { ...p, [resyncKey]: true }; });
     try {
-      var res = await supabase.from('dishes_master')
-        .select('dish_name, is_active, sort_in_section')
-        .eq('section_id', sub.catalogue_section_id)
-        .order('sort_in_section', { ascending: true });
-      if (res.error) throw res.error;
-      var liveNames = (res.data || []).filter(function(d) { return d.is_active !== false; }).map(function(d) { return d.dish_name; });
+      var liveNames = liveDishesInCatalogueSection(sub.catalogue_section_id);
       var have = {}; (sub.dishes || []).forEach(function(d) { have[d] = true; });
       var toAdd = liveNames.filter(function(n) { return !have[n]; });
       if (toAdd.length === 0) { alert(T2('Already in sync')); return; }
