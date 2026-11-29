@@ -37,6 +37,7 @@
 // dish_section_links instead.
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { supabase } from '../lib/supabase.js';
@@ -70,6 +71,56 @@ function SortableItem(props) {
     zIndex: s.isDragging ? 10 : 0,
   };
   return props.children({ ref: s.setNodeRef, style: style, dragAttrs: s.attributes, dragListeners: s.listeners });
+}
+
+// A section/dish row's "⋯" menu and "+ Add section" picker used to be plain
+// position:absolute popovers inside the row — every section card clips its
+// own content to its rounded corners (overflow:hidden), and the expanded
+// dish list is itself a scroll container (overflow-y:auto), so a popover
+// opened near the bottom of either got silently cut off instead of showing
+// on top. Portalling straight to document.body (position:fixed, placed from
+// the trigger button's own getBoundingClientRect() at open time) has no
+// clipping ancestor at all, so it always renders exactly where it should —
+// same fix already used for the date picker in StoreModule.jsx.
+function FloatingMenu({ anchorRect, onClose, width, minWidth, children }) {
+  // Position is captured once, at the triggering click — cheap, and good
+  // enough for a transient popover. But the section/dish list it's anchored
+  // to is its own scroll container, so scrolling it while the menu is open
+  // would otherwise leave the menu visually "stuck" at its old screen
+  // position while the button it belongs to scrolls away underneath.
+  // Closing on scroll (any nested scrollable ancestor, hence capture) is
+  // simpler and reads better than live-repositioning for a menu this small.
+  useEffect(function(){
+    function onScroll(){ onClose(); }
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return function(){
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  // eslint-disable-next-line
+  }, []);
+  if (!anchorRect) return null;
+  const style = {
+    position: 'fixed',
+    top: anchorRect.bottom + 4,
+    right: Math.max(8, window.innerWidth - anchorRect.right),
+    zIndex: 999,
+    background: C.surface,
+    border: '1px solid ' + C.border,
+    borderRadius: 9,
+    boxShadow: '0 6px 20px rgba(0,0,0,0.18)',
+    overflow: 'hidden',
+  };
+  if (width) style.width = width;
+  if (minWidth) style.minWidth = minWidth;
+  return createPortal(
+    <>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
+      <div onClick={function(e){ e.stopPropagation(); }} style={style}>{children}</div>
+    </>,
+    document.body
+  );
 }
 
 function DishSectionsEditor(props) {
@@ -127,7 +178,9 @@ function DishSectionsEditor(props) {
   // to…" <select>). One shared key scheme: 'sec:<id>' for a section's own
   // kebab, '<sectionId>::<dishName>' for a dish row's add picker.
   const [menuFor, setMenuFor] = useState(null);
+  const [menuPos, setMenuPos] = useState(null); // trigger button's getBoundingClientRect(), for FloatingMenu
   const [addPickerFor, setAddPickerFor] = useState(null);
+  const [addPickerPos, setAddPickerPos] = useState(null);
   const [addPickerSearch, setAddPickerSearch] = useState('');
   // V98 — a section's own "+ Add dish" (brings in a dish that's ALREADY in
   // some other section, or genuinely new/unassigned, without requiring you
@@ -1081,7 +1134,7 @@ function DishSectionsEditor(props) {
         )}
         {isAdmin && (
           <div style={{ position: 'relative', flexShrink: 0 }}>
-            <button onClick={function(){ setAddPickerFor(addPickerFor === rowKey ? null : rowKey); setAddPickerSearch(''); }}
+            <button onClick={function(e){ setAddPickerFor(addPickerFor === rowKey ? null : rowKey); setAddPickerSearch(''); setAddPickerPos(e.currentTarget.getBoundingClientRect()); }}
               title={isUnassigned ? 'Assign to a section' : 'Also add to another section'}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', background: 'transparent', border: '1px solid ' + C.border, borderRadius: 6, cursor: 'pointer', padding: '3px 10px', fontSize: 12.5, color: C.muted, lineHeight: 1.4 }}>+ Add section</button>
             {addPickerFor === rowKey && (function(){
@@ -1090,10 +1143,7 @@ function DishSectionsEditor(props) {
                 return !q || o.label.toLowerCase().indexOf(q) !== -1;
               });
               return (
-                <>
-                  <div onClick={function(){ setAddPickerFor(null); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-                  <div onClick={function(e){ e.stopPropagation(); }}
-                    style={{ position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 999, background: C.surface, border: '1px solid ' + C.border, borderRadius: 9, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', width: 230 }}>
+                <FloatingMenu anchorRect={addPickerPos} onClose={function(){ setAddPickerFor(null); }} width={230}>
                     <input autoFocus value={addPickerSearch} onChange={function(e){ setAddPickerSearch(e.target.value); }}
                       placeholder="Search sections…"
                       style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: 0, borderBottom: '1px solid ' + C.borderLight, fontSize: 13, outline: 'none', borderRadius: '9px 9px 0 0' }} />
@@ -1112,8 +1162,7 @@ function DishSectionsEditor(props) {
                         </div>
                       )}
                     </div>
-                  </div>
-                </>
+                </FloatingMenu>
               );
             })()}
           </div>
@@ -1122,13 +1171,10 @@ function DishSectionsEditor(props) {
           const menuItemStyle = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '9px 14px', fontSize: 13, color: C.text };
           return (
             <div style={{ position: 'relative', flexShrink: 0 }}>
-              <button onClick={function(){ setMenuFor(menuFor === dishMenuKey ? null : dishMenuKey); }} title="More actions"
+              <button onClick={function(e){ setMenuFor(menuFor === dishMenuKey ? null : dishMenuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions"
                 style={{ background: 'transparent', border: 0, cursor: 'pointer', padding: '3px 8px', fontSize: 16, color: C.muted, borderRadius: 5, lineHeight: 1 }}>⋯</button>
               {menuFor === dishMenuKey && (
-                <>
-                  <div onClick={function(){ setMenuFor(null); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-                  <div onClick={function(e){ e.stopPropagation(); }}
-                    style={{ position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 999, background: C.surface, border: '1px solid ' + C.border, borderRadius: 9, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', minWidth: 200, overflow: 'hidden' }}>
+                <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={200}>
                     {/* Same control as a section's, against dishes_master.image_url.
                         Does NOT appear in the printed menu — that has no per-dish
                         photograph — it's the picture on the dish card in Menu Builder. */}
@@ -1142,8 +1188,7 @@ function DishSectionsEditor(props) {
                         title={otherIds.length > 0 ? 'It stays in its other sections' : 'Falls to Unassigned'}
                         style={{ ...menuItemStyle, color: C.red }}>🗑 Remove from this section</button>
                     )}
-                  </div>
-                </>
+                </FloatingMenu>
               )}
             </div>
           );
@@ -1206,13 +1251,10 @@ function DishSectionsEditor(props) {
                 const menuItemStyle = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '9px 14px', fontSize: 13, color: C.text };
                 return (
                   <div style={{ position: 'relative', flexShrink: 0 }}>
-                    <button onClick={function(){ setMenuFor(menuFor === menuKey ? null : menuKey); }} title="More actions"
+                    <button onClick={function(e){ setMenuFor(menuFor === menuKey ? null : menuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions"
                       style={{ background: 'transparent', border: 0, cursor: 'pointer', padding: '3px 9px', fontSize: 16, color: C.muted, borderRadius: 5, lineHeight: 1 }}>⋯</button>
                     {menuFor === menuKey && (
-                      <>
-                        <div onClick={function(){ setMenuFor(null); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-                        <div onClick={function(e){ e.stopPropagation(); }}
-                          style={{ position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 999, background: C.surface, border: '1px solid ' + C.border, borderRadius: 9, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', minWidth: 220, overflow: 'hidden' }}>
+                      <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={220}>
                           <label style={{ ...menuItemStyle, borderTop: 0, cursor: photoBusy === sec.id ? 'wait' : 'pointer' }}>
                             <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoBusy === sec.id}
                               onChange={function(e){ uploadSectionPhoto(sec, e.target.files && e.target.files[0]); e.target.value = ''; setMenuFor(null); }} />
@@ -1231,8 +1273,7 @@ function DishSectionsEditor(props) {
                             disabled={otherCount === 0}
                             style={{ ...menuItemStyle, cursor: otherCount === 0 ? 'not-allowed' : 'pointer', opacity: otherCount === 0 ? 0.4 : 1 }}>⇄ Merge into another section</button>
                           <button onClick={function(){ setMenuFor(null); deleteSection(sec); }} style={{ ...menuItemStyle, color: C.red }}>🗑 Delete section</button>
-                        </div>
-                      </>
+                      </FloatingMenu>
                     )}
                   </div>
                 );
