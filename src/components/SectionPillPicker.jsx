@@ -1,31 +1,31 @@
-// Ambria FnB — two-level section picker (pill chips)
+// Ambria FnB — two-level section picker (expandable checklist)
 // Place in: src/components/SectionPillPicker.jsx
 //
-// Replaces a single flat row of pills (including breadcrumb-style labels like
-// "Beverages › Aerated Drinks" for every subsection) with: top-level sections
-// only, and a second row of that section's subsections once it's picked.
+// A vertical, collapsible checklist: top-level sections only, by default.
+// A section's subsections are never shown until that section is deliberately
+// expanded — replaces an earlier flat wall of pills where every catalogue
+// subsection not already active in the current menu fell back to a same-row
+// "— Name" pill, indistinguishable from a real top-level section. Reported
+// confusing by a sales user picking which section to tag a dish into.
 //
-// multiSelect (for tagging a dish to show under MORE THAN ONE section, e.g.
-// one that's already selected/native to a section and also needs to show
-// under a different, extra pill): `value` is an array of ids instead of a
-// single id, every click TOGGLES that one id's membership (never replaces
-// or collapses the rest), and there's no "Clear" pill — removing a tag is
-// just un-ticking it.
+// Clicking a row (its name/body, or its checkbox) always picks that row —
+// a section with subsections can still be tagged directly in one click, same
+// as before this rewrite. Its chevron is a DIFFERENT, independent click
+// target that only expands/collapses the row to browse its subsections —
+// clicking it never changes what's picked, so looking inside a section
+// never accidentally tags that section too.
 //
-// searchable: shows a small text filter above the pills — a long list (every
-// catalogue section, say) is slow to scan by eye. Typing narrows the TOP
-// pills to ones whose own name matches, OR that have at least one matching
-// subsection (kept, filtered down to just the matches); a hit on a
-// subsection's name auto-opens its parent so the match is visible with no
-// extra click.
+// multiSelect (tagging a dish to show under MORE THAN ONE section): `value`
+// is an array of ids instead of a single id, every click TOGGLES that one
+// id's membership (never replaces or collapses the rest). Selected ids show
+// as removable chips above the list, so the full current tag set is always
+// visible without having to scroll/expand to find it again.
 //
-// Opening a section that HAS subsections collapses the top-pill row down to
-// just that one pill (its subsection row renders right below it instead of
-// after the whole, possibly 20-30-pill-long, top list) — clicking it again
-// collapses back to the full list. A section with no subsections never
-// collapses anything (there's nothing to show below it), and typing in the
-// search box always shows the full filtered list regardless.
-import React, { useState, useEffect } from "react";
+// searchable: a text filter above the list — typing narrows top rows to
+// ones whose own name matches, OR that have at least one matching
+// subsection (kept, filtered down to just the matches, parent auto-opened
+// so the match is visible with no extra click).
+import React, { useState } from "react";
 import { C } from '../data/constants.js';
 
 // groups: [{ id, name, count?, subs: [{ id, name, count? }] }]
@@ -36,17 +36,17 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
     (g.subs || []).forEach(function (s) { ownerOf[s.id] = g.id; });
   });
 
-  var initialOwner = multiSelect
-    ? ((value || []).map(function (id) { return ownerOf[id]; }).filter(Boolean)[0] || null)
-    : (ownerOf[value] || null);
-  var [openId, setOpenId] = useState(function () { return initialOwner; });
-  useEffect(function () {
-    var owner = multiSelect
-      ? ((value || []).map(function (id) { return ownerOf[id]; }).filter(Boolean)[0] || null)
-      : ownerOf[value];
-    if (owner && owner !== openId) setOpenId(owner);
-  // eslint-disable-next-line
-  }, [value]);
+  var [openIds, setOpenIds] = useState(function () {
+    var owners = multiSelect
+      ? (value || []).map(function (id) { return ownerOf[id]; }).filter(Boolean)
+      : (ownerOf[value] ? [ownerOf[value]] : []);
+    var m = {};
+    owners.forEach(function (o) { m[o] = true; });
+    return m;
+  });
+  function toggleOpen(id) {
+    setOpenIds(function (m) { var next = { ...m }; if (next[id]) delete next[id]; else next[id] = true; return next; });
+  }
 
   var [query, setQuery] = useState('');
   var qLower = query.trim().toLowerCase();
@@ -58,82 +58,95 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
     return matchedSubs.length > 0 ? { ...g, subs: matchedSubs } : null;
   }
   var visibleGroups = qLower ? (groups || []).map(filterGroup).filter(Boolean) : (groups || []);
-  useEffect(function () {
-    if (!qLower) return;
-    var firstWithSubs = visibleGroups.find(function (g) { return g.subs && g.subs.length > 0; });
-    if (firstWithSubs) setOpenId(firstWithSubs.id);
-  // eslint-disable-next-line
-  }, [query]);
 
-  var openGroup = (qLower ? visibleGroups : (groups || [])).find(function (g) { return g.id === openId; });
+  function isChecked(id) { return multiSelect ? (value || []).indexOf(id) !== -1 : value === id; }
+  function pick(id) { onChange(id); }
 
-  function pillStyle(active) {
-    return {
-      padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: active ? 700 : 500, cursor: "pointer",
-      background: active ? color : "transparent", color: active ? "#fff" : C.text,
-      border: "1px solid " + (active ? color : C.border),
-    };
+  function labelFor(id) {
+    var found = null;
+    (groups || []).forEach(function (g) {
+      if (g.id === id) found = g.name;
+      (g.subs || []).forEach(function (s) { if (s.id === id) found = { parent: g.name, name: s.name }; });
+    });
+    return found;
   }
 
   var searchBox = searchable && (
     <input value={query} onChange={function (e) { setQuery(e.target.value); }}
       placeholder={T2('Search sections…')}
-      style={{ display: "block", width: "100%", maxWidth: 260, padding: "6px 10px", marginBottom: 10,
-        borderRadius: 8, border: "1px solid " + C.border, fontSize: 12.5, color: C.text, background: C.surface, boxSizing: "border-box" }} />
+      style={{ display: "block", width: "100%", padding: "8px 11px", marginBottom: 10,
+        borderRadius: 8, border: "1px solid " + C.border, fontSize: 12.5, color: C.text, background: C.bg, boxSizing: "border-box" }} />
   );
 
-  // Once a section WITH subsections is open, the rest of the top-level pills
-  // are just noise between it and its own subsection row (with 20-30+ top
-  // sections, the subrow used to land at the very bottom of the whole wall,
-  // nowhere near the pill that opened it) — collapse down to just that one
-  // pill + its subs. A search in progress always shows the full (filtered)
-  // list instead, so searching for a different section never requires
-  // collapsing back out by hand first.
-  var collapsedView = !qLower && !!(openGroup && openGroup.subs && openGroup.subs.length > 0);
-  var topGroups = collapsedView ? [openGroup] : visibleGroups;
+  var chips = multiSelect && (value || []).length > 0 && (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+      {(value || []).map(function (id) {
+        var l = labelFor(id);
+        var text = l && l.parent ? l.parent + ' › ' + l.name : (l || id);
+        return (
+          <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600,
+            padding: "4px 5px 4px 10px", borderRadius: 999, background: color + "18", color: color, border: "1px solid " + color + "55" }}>
+            {text}
+            <button type="button" onClick={function () { onChange(id); }}
+              style={{ appearance: "none", border: "none", background: "rgba(0,0,0,.08)", color: "inherit", width: 15, height: 15,
+                borderRadius: "50%", fontSize: 10, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+              ✕
+            </button>
+          </span>
+        );
+      })}
+    </div>
+  );
 
-  if (multiSelect) {
-    var selectedIds = value || [];
-    var isChecked = function (id) { return selectedIds.indexOf(id) !== -1; };
+  function Indicator({ checked }) {
+    return (
+      <span style={{ width: 17, height: 17, borderRadius: multiSelect ? 5 : "50%", flexShrink: 0,
+        border: "1.5px solid " + (checked ? color : C.border), background: checked ? color : C.surface,
+        display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 900 }}>
+        {checked ? '✓' : ''}
+      </span>
+    );
+  }
+
+  function Chevron({ open }) {
+    return (
+      <span style={{ width: 16, height: 16, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+        color: C.faint, fontSize: 11, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s ease" }}>
+        ▸
+      </span>
+    );
+  }
+
+  function Row({ item, depth, forceOpen }) {
+    var hasSubs = !!(item.subs && item.subs.length > 0);
+    var open = !!openIds[item.id] || forceOpen;
+    var checked = isChecked(item.id);
     return (
       <div>
-        {searchBox}
-        {qLower && visibleGroups.length === 0 && (
-          <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>{T2('No sections match')} "{query}"</div>
-        )}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: openGroup ? 8 : 18 }}>
-          {topGroups.map(function (g) {
-            var hasSubs = g.subs && g.subs.length > 0;
-            var isOpen = openId === g.id;
-            var checked = isChecked(g.id);
-            return (
-              <button key={g.id} type="button"
-                onClick={function () {
-                  // Already open — a second click just collapses back to the
-                  // full list; it doesn't touch what's checked.
-                  if (isOpen) { setOpenId(null); return; }
-                  onChange(g.id);
-                  if (hasSubs) setOpenId(g.id);
-                }}
-                style={{ ...pillStyle(checked), display: "inline-flex", alignItems: "center", gap: 5 }}>
-                {checked ? '✓ ' : ''}{g.name}{g.count != null ? ' (' + g.count + ')' : ''}
-                {hasSubs && (
-                  <span style={{ fontSize: 9, opacity: 0.8, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .15s" }}>▼</span>
-                )}
-              </button>
-            );
-          })}
+        <div
+          role="checkbox" aria-checked={checked} tabIndex={0}
+          onClick={function () { pick(item.id); }}
+          onKeyDown={function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(item.id); } }}
+          style={{ display: "flex", alignItems: "center", gap: 9, padding: depth ? "8px 10px 8px " + (10 + depth * 22) + "px" : "9px 10px",
+            cursor: "pointer", background: checked ? color + "10" : "transparent", borderTop: depth ? "1px solid " + C.borderLight : "none", outline: "none" }}
+          onMouseEnter={function (e) { if (!checked) e.currentTarget.style.background = C.surfaceHover; }}
+          onMouseLeave={function (e) { e.currentTarget.style.background = checked ? color + "10" : "transparent"; }}>
+          <Indicator checked={checked} />
+          <span style={{ flex: 1, fontSize: depth ? 12.5 : 13, fontWeight: checked ? 700 : 500, color: checked ? color : C.text }}>
+            {item.name}{item.count != null ? <span style={{ color: C.faint, fontWeight: 500 }}> ({item.count})</span> : null}
+          </span>
+          {hasSubs && (
+            <span onClick={function (e) { e.stopPropagation(); toggleOpen(item.id); }}
+              title={open ? T2('Hide subsections') : T2('Show subsections')}
+              style={{ padding: 6, margin: -6 }}>
+              <Chevron open={open} />
+            </span>
+          )}
         </div>
-        {openGroup && openGroup.subs && openGroup.subs.length > 0 && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 18, paddingLeft: 10, borderLeft: "2px solid " + C.borderLight }}>
-            {openGroup.subs.map(function (s) {
-              var checked = isChecked(s.id);
-              return (
-                <button key={s.id} type="button" onClick={function () { onChange(s.id); }}
-                  style={pillStyle(checked)}>
-                  {checked ? '✓ ' : ''}{s.name}{s.count != null ? ' (' + s.count + ')' : ''}
-                </button>
-              );
+        {hasSubs && open && (
+          <div>
+            {item.subs.map(function (s) {
+              return <Row key={s.id} item={s} depth={(depth || 0) + 1} forceOpen={false} />;
             })}
           </div>
         )}
@@ -141,61 +154,24 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
     );
   }
 
-  function clickTop(g) {
-    var hasSubs = g.subs && g.subs.length > 0;
-    // Already open — a second click just collapses back to the full list;
-    // it doesn't change what's selected (that's what the subsection pills,
-    // or picking a different top pill, are for).
-    if (openId === g.id) { setOpenId(null); return; }
-    if (hasSubs) {
-      setOpenId(g.id);
-      onChange(g.id);
-    } else {
-      setOpenId(null);
-      onChange(g.id);
-    }
-  }
-
   return (
     <div>
       {searchBox}
-      {qLower && visibleGroups.length === 0 && (
-        <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>{T2('No sections match')} "{query}"</div>
+      {!multiSelect && allowClear && value && (
+        <button type="button" onClick={function () { onChange(''); }}
+          style={{ display: "inline-block", marginBottom: 10, padding: 0, border: "none", background: "transparent",
+            color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}>
+          ✕ {clearLabel || T2('Clear selection')}
+        </button>
       )}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: openGroup ? 8 : 18 }}>
-        {topGroups.map(function (g) {
-          var hasSubs = g.subs && g.subs.length > 0;
-          var isOpen = openId === g.id;
-          var isActive = value === g.id || isOpen;
-          return (
-            <button key={g.id} type="button" onClick={function () { clickTop(g); }}
-              style={{ ...pillStyle(isActive), display: "inline-flex", alignItems: "center", gap: 5 }}>
-              {g.name}{g.count != null ? ' (' + g.count + ')' : ''}
-              {hasSubs && (
-                <span style={{ fontSize: 9, opacity: 0.8, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .15s" }}>▼</span>
-              )}
-            </button>
-          );
-        })}
-        {allowClear && value && (
-          <button type="button" onClick={function () { onChange(''); setOpenId(null); }}
-            style={{ padding: "6px 12px", borderRadius: 20, fontSize: 12, fontWeight: 500, cursor: "pointer",
-              background: "transparent", color: C.muted, border: "1px solid " + C.borderLight }}>
-            ✕ {clearLabel || T2('Clear')}
-          </button>
-        )}
-      </div>
-      {openGroup && openGroup.subs && openGroup.subs.length > 0 && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 18, paddingLeft: 10, borderLeft: "2px solid " + C.borderLight }}>
-          {openGroup.subs.map(function (s) {
-            var active = value === s.id;
-            return (
-              <button key={s.id} type="button"
-                onClick={function () { onChange(active ? openGroup.id : s.id); }}
-                style={pillStyle(active)}>
-                {s.name}{s.count != null ? ' (' + s.count + ')' : ''}
-              </button>
-            );
+      {chips}
+      {qLower && visibleGroups.length === 0 ? (
+        <div style={{ fontSize: 12, color: C.muted, padding: "10px 2px" }}>{T2('No sections match')} "{query}"</div>
+      ) : (
+        <div style={{ border: "1px solid " + C.border, borderRadius: 10, overflow: "hidden", maxHeight: 320, overflowY: "auto" }}>
+          {visibleGroups.map(function (g) {
+            var forceOpen = !!qLower && !(g.name || '').toLowerCase().includes(qLower) && (g.subs || []).length > 0;
+            return <Row key={g.id} item={g} depth={0} forceOpen={forceOpen} />;
           })}
         </div>
       )}

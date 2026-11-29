@@ -1144,47 +1144,60 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   var [pendingCustom, setPendingCustom] = useState(null); // { name, catId, sectionId } | null
   var [customSaving, setCustomSaving] = useState(false);
   // Tree form for SectionPillPicker: top-level pill first, its subsections
-  // (if any) only shown once that pill is picked — a flat breadcrumb row
-  // ("Beverages › Aerated Drinks" etc., one pill per subsection of every
-  // section) read as one long, confusing list.
+  // only shown once that pill is deliberately expanded. Built by merging
+  // THIS menu's own active pills (groupedByCat, package-named where it has
+  // one) with the FULL real catalogue tree (catalogueSectionGroups, already
+  // correctly nested) for anything not active yet — never catalogueSectionOptions'
+  // flat "— Name" list, which has no parent id to nest a subsection under and
+  // used to surface every inactive subsection as its own same-row pill,
+  // indistinguishable from a real top-level section (reported confusing).
   var placementGroups = useMemo(function(){
     var out = [];
-    var seen = {};       // by id
+    var topIdx = {};     // top-level id -> index in out
+    var seenSubIds = {}; // subsection ids already represented somewhere
     var seenTopNames = {}; // by normalized TOP-LEVEL pill name
     function norm(s){ return (s || '').toLowerCase().trim(); }
     groupedByCat.forEach(function(g){
-      var subs = (g.subGroups || []).map(function(sg){ seen[sg.id] = true; return { id: sg.id, name: sg.name }; });
+      var subs = (g.subGroups || []).map(function(sg){ seenSubIds[sg.id] = true; return { id: sg.id, name: sg.name }; });
       out.push({ id: g.id, name: g.name, subs: subs });
-      seen[g.id] = true; seenTopNames[norm(g.name)] = true;
+      topIdx[g.id] = out.length - 1; seenTopNames[norm(g.name)] = true;
     });
-    // Also offer every catalogue section routed to this dept that isn't
-    // already a pill in THIS menu — a custom section someone created in a
-    // different proposal/event (via "Add section from library") is a real,
-    // global dish_catalogue_sections row and should be placeable here right
-    // away, not hidden until someone separately "Add section from library"s
-    // it into this specific menu too.
+    // Merge in the rest of the real catalogue tree — every top-level section
+    // this dept routes to, whether or not it already has a dish picked for
+    // THIS menu. A subsection whose parent is already a pill above folds
+    // into that pill's own subs (never duplicated, never flattened to a
+    // same-row sibling); a section with nothing active yet is added as its
+    // own new pill, carrying its real subsections nested, not flattened.
     //
     // Caught by a Fable audit ("duplicate-looking placement chips"): an
     // UNLINKED, hand-built package section sharing its NAME (not its id)
-    // with a real catalogue section used to slip past the `seen[o.id]`
-    // check (different ids) and get offered as a SECOND, visually
-    // identical chip — picking either produced the same place on the
-    // printed sheet (pkgCatalogueSectionIds' own id-first/name-second
-    // seedFor already treats an unlinked top-level section's name match as
-    // THE SAME catalogue section elsewhere in this app), so the two chips
-    // were redundant, not a real choice, and indistinguishable to whoever
-    // is tagging a dish. Name-fallback applies ONLY to a TOP-LEVEL pill
-    // (seenTopNames), never a subsection's — matching that same precedent
-    // exactly (a subsection's name is never unique enough to merge on, and
-    // its catalogue option label is "— Name", never a bare name anyway).
-    (catalogueSectionOptions || []).forEach(function(o){
-      if (seen[o.id]) return;
-      if (seenTopNames[norm(o.label)]) return;
-      seen[o.id] = true;
-      out.push({ id: o.id, name: o.label, subs: [] });
+    // with a real catalogue section used to slip past the id check and get
+    // offered as a SECOND, visually identical chip — picking either produced
+    // the same place on the printed sheet (pkgCatalogueSectionIds' own
+    // id-first/name-second seedFor already treats an unlinked top-level
+    // section's name match as THE SAME catalogue section elsewhere in this
+    // app), so the two chips were redundant, not a real choice. Name-fallback
+    // applies ONLY to a TOP-LEVEL pill (seenTopNames) — its real subsections
+    // still get folded into whichever pill already claims that name.
+    (catalogueSectionGroups || []).forEach(function(cg){
+      var extraSubs = (cg.subs || []).filter(function(s){ return !seenSubIds[s.id]; });
+      var existingIdx = topIdx[cg.id];
+      if (existingIdx == null && seenTopNames[norm(cg.name)]) {
+        existingIdx = out.findIndex(function(o){ return norm(o.name) === norm(cg.name); });
+      }
+      if (existingIdx != null && existingIdx !== -1) {
+        if (extraSubs.length > 0) {
+          extraSubs.forEach(function(s){ seenSubIds[s.id] = true; });
+          out[existingIdx] = { ...out[existingIdx], subs: out[existingIdx].subs.concat(extraSubs) };
+        }
+        return;
+      }
+      (cg.subs || []).forEach(function(s){ seenSubIds[s.id] = true; });
+      out.push({ id: cg.id, name: cg.name, subs: cg.subs || [] });
+      topIdx[cg.id] = out.length - 1; seenTopNames[norm(cg.name)] = true;
     });
     return out;
-  }, [groupedByCat, catalogueSectionOptions]);
+  }, [groupedByCat, catalogueSectionGroups]);
   // Search the dish library as the user types, so "add dish" reuses an
   // existing dish (and its recipe/ingredients) instead of silently creating a
   // near-duplicate — same mistake that caused the "Khao Soey"/"Khao Sucsey"
