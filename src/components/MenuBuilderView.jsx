@@ -1315,6 +1315,47 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     }
   }
 
+  // A tag pointing straight at a top-level package section that itself has
+  // subGroups can't render as a flat dish push there (invisible once
+  // subGroups exist — see the subGroups/grp.dishes JSX branch below), so
+  // useMenuItemGrouping.js's groupedByPkgSection places it into a synthesized
+  // "<id>__unplaced" Other bucket instead — the RENDERED section id carries
+  // a suffix the STORED override value never has (it's always the bare
+  // section id). Matches the same stripping convention catalogueSection.js's
+  // own stripUnplaced already uses for resolving these ids elsewhere. Caught
+  // by adversarial review: without this, "Remove from here" silently never
+  // appeared on exactly this placement shape.
+  function stripUnplacedSuffix(id) {
+    var i = (id || '').indexOf('__unplaced');
+    return i >= 0 ? id.slice(0, i) : id;
+  }
+  // Untags a dish from exactly ONE of its 2+ tagged sections, leaving its
+  // other placement(s) alone — the per-card counterpart to "Add to section"'s
+  // multi-select, reached from a card showing specifically BECAUSE of a tag
+  // (never a dish's one native placement, which isAdHocRemovableFor below
+  // never grants this for). The dish's own checkbox is a single shared on/off
+  // for the WHOLE dish; using it here used to deselect it everywhere it was
+  // tagged, not just the section being looked at (reported).
+  function removeDishFromThisSection(name, targetId) {
+    var realId = stripUnplacedSuffix(targetId);
+    var current = normalizeOverrideIds(sectionOverrides && sectionOverrides[name]);
+    var next = current.filter(function(id){ return id !== realId; });
+    if (onRetagDish) onRetagDish(name, next).catch(function(e){ sayFail(T2('Could not update that dish\'s sections'), e); });
+  }
+  // True only when this dish is showing under sectionId BECAUSE of an
+  // explicit tag — never for its one native placement (which has nothing to
+  // "remove from" without removing the dish outright). A single tag is
+  // enough to qualify: a package-default dish natively pooled in one section
+  // PLUS tagged to just one more (the common case — e.g. Golden Coin native
+  // to Pass Around Snacks, additionally tagged to Assembly Menu) stores that
+  // as a lone scalar override (saveSectionOverride collapses a 1-item array
+  // down to one), not a 2+-element array — requiring 2+ targets here would
+  // have missed exactly this case.
+  function isAdHocRemovableFor(name, sectionId) {
+    var ids = normalizeOverrideIds(sectionOverrides && sectionOverrides[name]);
+    return ids.indexOf(stripUnplacedSuffix(sectionId)) !== -1;
+  }
+
   // V87 — add a whole catalogue section (with its subsections) at once,
   // placed under whichever pill the user picks.
   var [pendingSection, setPendingSection] = useState(null); // { catSectionId, targetId, customName } | null
@@ -1760,7 +1801,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
                       {sub.dishes.map(function(d){
-                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
+                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, sub.id) ? function(){ removeDishFromThisSection(d.name, sub.id); } : undefined} onToggle={onToggle} />;
                       })}
                     </div>
                   </div>
@@ -1776,7 +1817,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
               {grp.dishes.map(function(d){
-                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
+                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, grp.id) ? function(){ removeDishFromThisSection(d.name, grp.id); } : undefined} onToggle={onToggle} />;
               })}
             </div>
           </div>
@@ -2041,7 +2082,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
 
 // V86 — dish card, extracted so it can render inside a subGroups cluster
 // (grouped by catalogue subsection) as well as a plain flat grid.
-function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onToggle }) {
+function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onRemoveFromSection, onToggle }) {
   var inT = !!templateSet[d.name];
   var isSel = !!selectedSet[d.name];
   var isOut = !!(outsourcedSet && outsourcedSet[d.name]);
@@ -2164,6 +2205,23 @@ function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourc
               style={{ fontSize: 10, fontWeight: 700, padding: "3px 9px", borderRadius: K.rPill, cursor: "pointer",
                 background: "transparent", color: K.textFaint, border: "1px solid " + K.lineStrong }}>
               🏷️ Add to section
+            </span>
+          )}
+          {/* Shown ONLY on a card instance that's displaying here because of
+              a per-event section tag (2+ sections) — never on a dish's one
+              native placement, which has nothing to "remove from" without
+              removing the dish altogether (that's the checkbox's job). Lets
+              someone untag just this section without touching the dish's
+              other placement(s) or deselecting it — the checkbox looks like
+              it should do this per-card, but it's one shared on/off for the
+              whole dish; using it here used to silently remove the dish from
+              EVERY section it was tagged to, not just this one. Reported. */}
+          {onRemoveFromSection && !d.isPhantom && (
+            <span onClick={function(e){ e.stopPropagation(); onRemoveFromSection(d); }}
+              title="Remove from just this section — stays wherever else it's tagged"
+              style={{ fontSize: 10, fontWeight: 700, padding: "3px 9px", borderRadius: K.rPill, cursor: "pointer",
+                background: "transparent", color: K.danger, border: "1px solid " + K.dangerBorder }}>
+              ✕ Remove from here
             </span>
           )}
           {dietMeta && (
