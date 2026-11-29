@@ -11,6 +11,7 @@ import { fetchAllRows, dbSubscribe } from '../lib/db.js';
 import { TODAY } from '../utils/helpers.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import EventMenuBuilderView from './EventMenuBuilderView.jsx';
+import { MENU_PACKAGE_NAMES } from '../data/menuPackages.js';
 
 // events.date isn't always stored as ISO "YYYY-MM-DD" (LMS sync / manual entry
 // sometimes leaves "17-Oct-2025"-style strings), so a plain string sort/ORDER BY
@@ -56,6 +57,17 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
   var [menuBuilderTab, setMenuBuilderTab]     = useState('items');
   var [menuBuilderAutoPrint, setMenuBuilderAutoPrint] = useState(false);
   var [fpMap, setFpMap]         = useState({}); // event_id -> {locked, locked_by, sent_to_kitchen}
+  // MENU_PACKAGE_NAMES (this app's own `menu_packages` table) hydrates
+  // asynchronously after boot and is a plain mutable module binding, not
+  // React state — pkgVer forces the Package filter's options to recompute
+  // once that hydration (or a later Packages-tab save) actually lands,
+  // same pattern MenuBuilderView/MenuEditor/MenuPackagesView already use.
+  var [pkgVer, setPkgVer] = useState(0);
+  useEffect(function(){
+    var h = function(){ setPkgVer(function(v){ return v + 1; }); };
+    window.addEventListener('ambria:menu-packages-refreshed', h);
+    return function(){ window.removeEventListener('ambria:menu-packages-refreshed', h); };
+  }, []);
 
   // Only admins may open the Menu Builder from here — Head Chef (and
   // everyone else) can still view this list and jump into the Function
@@ -195,10 +207,17 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
     return Array.from(set).sort();
   }, [events]);
   var packageOptions = useMemo(function(){
+    // events.menu_package can also hold a raw LMS/contract package name
+    // (lms-sync stamps whatever string the LMS contract carried, which
+    // doesn't always match this app's own menu_packages naming — different
+    // spacing/hyphenation, or a package never created here at all) — only
+    // offer names that are genuinely one of this app's own packages, so the
+    // dropdown doesn't mix the two lists.
     var set = new Set();
-    events.forEach(function(e){ var p = e.menu_package || e.menuPackage; if (p) set.add(p); });
+    var appNames = new Set(MENU_PACKAGE_NAMES);
+    events.forEach(function(e){ var p = e.menu_package || e.menuPackage; if (p && appNames.has(p)) set.add(p); });
     return Array.from(set).sort();
-  }, [events]);
+  }, [events, pkgVer]);
   var madeByOptions = useMemo(function(){
     var set = new Set();
     events.forEach(function(e){ var mb = madeByFor(e); if (mb) set.add(mb); });

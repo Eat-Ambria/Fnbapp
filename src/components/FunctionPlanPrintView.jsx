@@ -320,6 +320,53 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     });
     return out;
   })();
+  // altGroupOf dishes used to print under their own department's "Options"
+  // sub-heading -- fine for a swap entirely within one dept, but a kitchen
+  // either/or and a beverage either/or then showed as two SEPARATE "Options"
+  // headings, one buried in each dept's own block, instead of reading as one
+  // list of the choices made on this FP. By request, pull every
+  // Kitchen/Beverage/Bakery alt_group dish out of its dept's own list and
+  // print them together, once, ahead of the per-dept blocks below -- Fruits/
+  // Service/Crockery/Transport are left on the old per-dept behavior (no
+  // alt_group dish has ever come from one of those depts in practice, and
+  // scoping the merge keeps this a narrow, request-matched change).
+  var OPTIONS_DEPT_IDS = ['kit', 'bev', 'bak'];
+  var optionEntries = (function(){
+    var out = [];
+    if (packageName) {
+      OPTIONS_DEPT_IDS.forEach(function(deptId){
+        var diff = menuDiffByDept && menuDiffByDept[deptId];
+        if (!diff) return;
+        (diff.added || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: '+' }); });
+        (diff.removed || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: '-' }); });
+      });
+    } else {
+      OPTIONS_DEPT_IDS.forEach(function(deptId){
+        ((itemsByDept && itemsByDept[deptId]) || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: null }); });
+      });
+    }
+    return out;
+  })();
+  var optionSignByName = {};
+  optionEntries.forEach(function(e){ optionSignByName[e.name] = e.sign; });
+  var optionNamesSorted = sortedByVeg(optionEntries.map(function(e){ return e.name; }), dishSectionOrder);
+  var optionsBlock = optionEntries.length === 0 ? null : (
+    <div>
+      <SubHead>{T2('Options')}</SubHead>
+      {optionNamesSorted.map(function(n){
+        var sign = optionSignByName[n];
+        return (
+          <Bullet key={'opt-' + n} dot={!packageName} changed={dishChanged(n)}>
+            {sign === '+'
+              ? <span style={{ color: "#1C7A3D", fontWeight: 700 }}>+ {n}{outTag(n)}</span>
+              : sign === '-'
+              ? <span style={{ color: "#B3281F", fontWeight: 700 }}>− {n}</span>
+              : <span>{n}{outTag(n)}</span>}
+          </Bullet>
+        );
+      })}
+    </div>
+  );
   // Expands an already-sorted dish-name list into one entry per (dish,
   // heading) pair — most dishes have exactly one placement (dishPrintPlacements
   // falls back to the single effective section for those, byte-identical to
@@ -671,7 +718,9 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                 {Object.keys(menuDiffByDept || {}).length === 0 ? (
                   <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555" }}>{T2("Menu matches the package exactly — no swaps or add-ons.")}</div>
                 ) : (
-                  orderedDepts.map(function(d){
+                  <>
+                    {optionsBlock}
+                    {orderedDepts.map(function(d){
                     var diff = menuDiffByDept && menuDiffByDept[d.id];
                     if (!diff) return null;
                     var meta = diff.kind ? DIFF_KIND_META[diff.kind] : null;
@@ -686,6 +735,12 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                           var combined = []
                             .concat((diff.added || []).map(function(n){ return { name: n, sign: '+' }; }))
                             .concat((diff.removed || []).map(function(n){ return { name: n, sign: '-' }; }));
+                          // Options dishes (Kitchen/Beverage/Bakery alt_group swaps)
+                          // print once in the consolidated block above instead.
+                          if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) {
+                            combined = combined.filter(function(x){ return !altGroupOf[x.name]; });
+                          }
+                          if (combined.length === 0) return null;
                           var signByName = {};
                           combined.forEach(function(x){ signByName[x.name] = x.sign; });
                           var flatEntries = expandPlacements(sortedByVeg(combined.map(function(x){ return x.name; }), dishSectionOrder));
@@ -751,13 +806,16 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                         })}
                       </div>
                     );
-                  })
+                    })}
+                  </>
                 )}
               </div>
             ) : (
               <div>
+                {optionsBlock}
                 {orderedDepts.map(function(d){
                   var names = (itemsByDept && itemsByDept[d.id]) || [];
+                  if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) names = names.filter(function(n){ return !altGroupOf[n]; });
                   if (names.length === 0) return null;
                   var flatEntries = expandPlacements(sortedByVeg(names, dishSectionOrder));
                   var lastSection; // undefined sentinel — first item always re-evaluates
