@@ -294,29 +294,39 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     var sid = dishSectionId && (n in dishSectionId) ? dishSectionId[n] : undefined;
     currentDishPlacement[n] = d + '|' + (sid !== undefined ? String(sid) : ((dishSectionName && dishSectionName[n]) || 'Extras'));
   }); });
-  // Dishes sharing a non-empty alt_group tag (baseline dishes_master.alt_group,
+  // Dishes carrying a non-empty alt_group tag (baseline dishes_master.alt_group,
   // overridden per-package via menu_package_alt_group_overrides — same
   // resolution MenuBuilderPreview.jsx's own altGroupLabel uses) are "either/or"
   // choices (e.g. Jeera Rice / Steam Rice, Sarson Ka Saag / Aloo Methi) — by
-  // request, these print FIRST under their own "Options" heading instead of
+  // request, these print under their own "Options" heading instead of
   // scattered into their normal catalogue section. Scoped to just the dishes
   // actually on THIS event's FP (currentDishNames), not the whole catalogue —
   // a tag only one of them carries here isn't a real choice on this sheet,
   // even if more dishes share it elsewhere in the library.
+  //
+  // This used to also require a SECOND currently-selected dish sharing the
+  // same tag (a visible swap pair, one "+" one "-") before treating either
+  // one as an Options dish — correct for a package-default SWAP (both sides
+  // print), but wrong for an add-on pick: the Menu Builder's own either-or
+  // picker (MenuBuilderView.jsx's altGroups) already resolves the choice
+  // between e.g. Jeera Rice/Steam Rice down to just the one picked dish, so
+  // the unpicked sibling is never on the menu at all to pair against — every
+  // one of these printed as a plain dish in its normal section instead of
+  // under Options. Caught by the user testing "Luxury Veg": every add-on
+  // dish shown (Jeera Rice, Palak Saag, Gajar ka Halwa, Citrus Iced Tea,
+  // Doodh Ki Kadhai Live) DOES carry a real per-package alt_group override,
+  // just with no sibling also on this particular menu. A dish being tagged
+  // at all is enough to say "this was picked from a named set of
+  // alternatives" — worth flagging on its own, not only when both sides of
+  // a swap happen to be visible.
   var altGroupOf = (function(){
-    var byGroup = {};
-    var tagByName = {};
+    var out = {};
     getAllDishes({ includeInactive: true }).forEach(function(d){
       if (!currentDishNames.has(d.dish_name)) return;
       var ov = packageName ? getAltGroupOverride(packageName, d.dish_name) : undefined;
       var tag = ov === undefined ? (d.alt_group || '') : ov;
       if (!tag) return;
-      tagByName[d.dish_name] = tag;
-      (byGroup[tag] = byGroup[tag] || []).push(d.dish_name);
-    });
-    var out = {};
-    Object.keys(tagByName).forEach(function(n){
-      if ((byGroup[tagByName[n]] || []).length >= 2) out[n] = tagByName[n];
+      out[d.dish_name] = tag;
     });
     return out;
   })();
