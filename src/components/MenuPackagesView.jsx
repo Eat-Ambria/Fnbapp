@@ -689,6 +689,22 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     });
   }
   function clearDishSelect() { setSelectedDishes({}); }
+  // Select/deselect every dish in ONE section or subsection's own (already
+  // search-filtered) visible list at once — additive against whatever's
+  // already picked elsewhere, same merge pattern toggleDishSelect itself
+  // uses, so selecting this section never clears another section's picks.
+  // A toggle: deselects this exact list when every one of its dishes is
+  // already picked, otherwise selects whatever of it isn't picked yet.
+  function toggleSelectAllInList(dishNames) {
+    if (!dishNames || dishNames.length === 0) return;
+    setSelectedDishes(function(prev) {
+      var allPicked = dishNames.every(function(n) { return !!prev[n]; });
+      var next = {};
+      Object.keys(prev).forEach(function(k) { next[k] = prev[k]; });
+      dishNames.forEach(function(n) { if (allPicked) delete next[n]; else next[n] = true; });
+      return next;
+    });
+  }
   // Flat, indented option list for the bulk "Move to" picker — a subsection
   // is a valid move target exactly like its parent, just addressed by its
   // own id (same shape DishSectionsEditor's flatSectionOptions uses).
@@ -2276,6 +2292,10 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                       var secMatchCount = pkgQ ? sec.dishes.filter(function(d) { return d.toLowerCase().indexOf(pkgQ) !== -1; }).length : sec.dishes.length;
                       if (pkgQ && secMatchCount === 0) return null; // no match in this section while searching — hide it
                       var isExpanded = pkgQ ? true : !!expandedSecs[sec.id]; // force-open while searching; V74: collapsed by default otherwise
+                      // "Select all" scope — only whatever's actually visible under the
+                      // current search, same list secMatchCount itself counts.
+                      var visibleSecDishes = pkgQ ? sec.dishes.filter(function(d) { return d.toLowerCase().indexOf(pkgQ) !== -1; }) : sec.dishes;
+                      var allSecPicked = visibleSecDishes.length > 0 && visibleSecDishes.every(function(d) { return !!selectedDishes[d]; });
                       return (
                         <SortableSection key={sec.id} id={sec.id} disabled={!pkgEditable}>
                         {function(dnd) { return (
@@ -2312,6 +2332,13 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                               style={{ padding: "3px 7px", borderRadius: 8, background: C.bg, border: "1px solid " + C.border, color: C.muted, cursor: "pointer", fontSize: 13, lineHeight: 1 }}>
                               ⚙
                             </button>
+                            {pkgEditable && visibleSecDishes.length > 0 && (
+                              <button data-noexpand onClick={function() { toggleSelectAllInList(visibleSecDishes); }}
+                                title={allSecPicked ? T2("Deselect all dishes in this section") : T2("Select all dishes in this section")}
+                                style={{ padding: "3px 7px", borderRadius: 8, background: allSecPicked ? C.blueBg : C.bg, border: "1px solid " + (allSecPicked ? C.blueBorder : C.border), color: allSecPicked ? C.blue : C.muted, cursor: "pointer", fontSize: 11, fontWeight: 600, lineHeight: 1 }}>
+                                {allSecPicked ? "☑" : "☐"} {T2("All")}
+                              </button>
+                            )}
                             <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>{pkgQ ? (secMatchCount + " / " + sec.dishes.length) : sec.dishes.length} {T2("dishes")}</span>
                             {pkgEditable && (
                               <button data-noexpand onClick={function() { deleteSection(sec.id); }}
@@ -2432,6 +2459,8 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
 
                             {/* V85 — Subsections (one level deep, e.g. Main Course > Hyderabadi Cuisine) */}
                             {(sec.subsections || []).map(function(sub) {
+                              var visibleSubDishes = pkgQ ? sub.dishes.filter(function(d) { return d.toLowerCase().indexOf(pkgQ) !== -1; }) : sub.dishes;
+                              var allSubPicked = visibleSubDishes.length > 0 && visibleSubDishes.every(function(d) { return !!selectedDishes[d]; });
                               return (
                                 <div key={sub.id} style={{ margin: "0 12px 10px", border: "1px solid " + C.borderLight, borderRadius: 8, background: C.bg, overflow: "hidden" }}>
                                   <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", background: C.darkCard }}>
@@ -2454,6 +2483,13 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                       style={{ padding: "2px 6px", borderRadius: 7, background: C.surface, border: "1px solid " + C.border, color: C.muted, cursor: "pointer", fontSize: 12, lineHeight: 1 }}>
                                       ⚙
                                     </button>
+                                    {pkgEditable && visibleSubDishes.length > 0 && (
+                                      <button onClick={function() { toggleSelectAllInList(visibleSubDishes); }}
+                                        title={allSubPicked ? T2("Deselect all dishes in this subsection") : T2("Select all dishes in this subsection")}
+                                        style={{ padding: "2px 6px", borderRadius: 7, background: allSubPicked ? C.blueBg : C.surface, border: "1px solid " + (allSubPicked ? C.blueBorder : C.border), color: allSubPicked ? C.blue : C.muted, cursor: "pointer", fontSize: 11, fontWeight: 600, lineHeight: 1 }}>
+                                        {allSubPicked ? "☑" : "☐"} {T2("All")}
+                                      </button>
+                                    )}
                                     <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>{sub.dishes.length} {T2("dishes")}</span>
                                     {pkgEditable && (
                                       <button onClick={function() { deleteSubsection(sec.id, sub.id); }}
