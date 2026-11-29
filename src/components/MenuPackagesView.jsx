@@ -749,6 +749,33 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     setDirty(true);
   }
 
+  // Bulk counterpart to removeDishFromSection/removeDishFromSubsection —
+  // strips every picked dish out of every section AND every subsection,
+  // reusing the exact same spread-preserving shape bulkMoveToSection's own
+  // strip step already uses (a bare {id,name,sop_category,dishes} rebuild
+  // here would silently drop sales_dept/catalogue_section_id/subsections off
+  // every section in the package, not just the ones actually touched).
+  function bulkRemoveSelected() {
+    if (!pkgEditable) return;
+    var names = Object.keys(selectedDishes);
+    if (names.length === 0) return;
+    if (!window.confirm(T2('Remove') + ' ' + names.length + ' ' + T2('dish(es) from this package?'))) return;
+    var picked = {}; names.forEach(function(n) { picked[n] = true; });
+    setEditorSections(function(prev) {
+      return prev.map(function(s) {
+        return {
+          ...s,
+          dishes: (s.dishes || []).filter(function(n) { return !picked[n]; }),
+          subsections: (s.subsections || []).map(function(sub) {
+            return { ...sub, dishes: (sub.dishes || []).filter(function(n) { return !picked[n]; }) };
+          }),
+        };
+      });
+    });
+    setSelectedDishes({});
+    setDirty(true);
+  }
+
   function addSection() {
     var newId = genSecId();
     setEditorSections(function(prev) {
@@ -2206,6 +2233,11 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                             return <option key={o.id} value={o.id}>{o.label}</option>;
                           })}
                         </select>
+                        <button onClick={bulkRemoveSelected}
+                          title={T2('Remove selected dishes from this package')}
+                          style={{ padding: '5px 12px', borderRadius: 6, background: C.surface, border: '1px solid ' + C.redBorder, color: C.red, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                          🗑 {T2('Remove')}
+                        </button>
                         <button onClick={clearDishSelect}
                           style={{ marginLeft: 'auto', padding: '5px 12px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
                           {T2('Clear')}
