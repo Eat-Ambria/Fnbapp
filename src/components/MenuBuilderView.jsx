@@ -1224,6 +1224,19 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // it's already naturally placed — see useMenuItemGrouping.js's
   // groupedByPkgSection for why a tag is purely additive).
   var alreadySelected = !!(matchedExisting && selectedSet[matchedExisting.name]);
+  // An existing dish that already has a real catalogue section (its own
+  // department, independent of whichever dept tab "Add dish" happened to be
+  // opened from) must land there, full stop — "Place in this menu" below is
+  // scoped to the CURRENT dept tab's own sections only (placementGroups),
+  // so for a dish genuinely native to a different department (e.g. adding
+  // "Assorted Pastries" — Bakery — while the Kitchen tab is open) it could
+  // only ever offer a same-dept pill, silently creating a per-event section
+  // override that permanently misrouted the dish to Kitchen instead of its
+  // real home. Reported: a dish added "from the catalogue" kept showing
+  // under the wrong department tab. A dish with no native section at all
+  // (genuinely unassigned in the catalogue) still goes through the normal
+  // picker below, same as a brand-new dish — there's nothing to default to.
+  var matchedExistingHasNativeSection = !!(matchedExisting && matchedExisting.section_id);
   // Resets to whatever this dish is CURRENTLY extra-tagged to (if anything)
   // every time a newly-matched already-selected dish comes into view, so
   // reopening/re-searching always starts from the dish's real current state
@@ -1254,7 +1267,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     setCustomSaving(true);
     try {
       if (matchedExisting && onAddExistingDish) {
-        await onAddExistingDish(matchedExisting.name, pendingCustom.sectionId || null);
+        await onAddExistingDish(matchedExisting.name, matchedExistingHasNativeSection ? null : (pendingCustom.sectionId || null));
       } else {
         await onAddCustomDish(pendingCustom.name.trim(), pendingCustom.catId || null, pendingCustom.sectionId || null, pendingCustom.catalogueSectionId || null);
       }
@@ -1878,7 +1891,13 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
               </>
             )}
 
-            {placementGroups.length > 0 && (
+            {matchedExistingHasNativeSection && !alreadySelected && (
+              <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 18, fontStyle: "italic" }}>
+                {T2("This dish already has its own section in the catalogue — it'll be added there. Use its card's \"Add to section\" button afterward if you also want it to show under another section.")}
+              </div>
+            )}
+
+            {placementGroups.length > 0 && !(matchedExistingHasNativeSection && !alreadySelected) && (
               <>
                 <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
                   {alreadySelected ? T2("Also show under these sections") : T2("Place in this menu")}
