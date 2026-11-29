@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { kitchenDishKey, kitchenDishState, isKitchenDishReady, kitchenTrackableDishes, isExcludedFromKitchenTracking, kitchenMenuArr, dishesTrackedByEvents, combinedBucketAfterPartialReset, clearDishEntryForRemoval, clearKitchenTrackingForRemovedDishes } from './kitchenDishKey.js';
 import { RECIPE_DB } from '../data/recipeData.js';
 import { MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
+import { excludeMarkerFor } from './catalogueSection.js';
 
 // getCatIdForDish falls back to matching a dish name against RECIPE_DB's own
 // recipes — register one fixture into the (already-present-by-default,
@@ -224,6 +225,23 @@ describe('isExcludedFromKitchenTracking', () => {
 
   it('an ad-hoc dish tagged via a per-event override to a bev-dept package section is excluded, even though it is in no section\'s own static dish list', () => {
     const ev = { event_items_initialized: true, menuPackage: PKG_NAME, menu_section_overrides: { [PKG_ADHOC_DISH]: 'sec_kt_test_bev' } };
+    expect(isExcludedFromKitchenTracking(PKG_ADHOC_DISH, ev)).toBe(true);
+  });
+
+  // --- A deselect handler (full-catalogue browsing's per-pill uncheck) can
+  // leave a per-event exclusion marker (catalogueSection.js's excludeMarkerFor)
+  // mixed into the same menu_section_overrides array as a genuine dept-
+  // affecting tag, or completely alone. Neither shape is a real placement id
+  // — realDeptExcludesDish must read through normalizeOverrideIds, not the
+  // raw array, or it silently mis-resolves. ---
+
+  it('a dish whose override is ONLY an exclusion marker (no real tag) falls through to the package scan, same as no override at all', () => {
+    const ev = { event_items_initialized: true, menuPackage: PKG_NAME, menu_section_overrides: { [PKG_KIT_DISH]: excludeMarkerFor('sec_kt_test_bev') } };
+    expect(isExcludedFromKitchenTracking(PKG_KIT_DISH, ev)).toBe(false);
+  });
+
+  it('a real tag mixed with an exclusion marker in the same array still resolves the real tag\'s department', () => {
+    const ev = { event_items_initialized: true, menuPackage: PKG_NAME, menu_section_overrides: { [PKG_ADHOC_DISH]: ['sec_kt_test_bev', excludeMarkerFor('sec_kt_test_kit')] } };
     expect(isExcludedFromKitchenTracking(PKG_ADHOC_DISH, ev)).toBe(true);
   });
 

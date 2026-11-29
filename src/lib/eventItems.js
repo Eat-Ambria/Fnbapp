@@ -19,6 +19,7 @@ import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { getAllDishes } from '../data/recipeData.js';
 import { DEFAULT_DEPT, pinnedDeptForDish } from '../data/salesConfig.js';
 import { resolveDeptForOverrideTarget } from './sectionDept.js';
+import { normalizeOverrideIds } from './catalogueSection.js';
 
 function normalizePkgName(s) {
   return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -54,13 +55,18 @@ function buildEventDeptContext(event, sectionsArr) {
   const sectionOverrides = event.menu_section_overrides || {};
   const sectionOverrideDept = {};
   Object.keys(sectionOverrides).forEach(name => {
-    const targetId = sectionOverrides[name];
-    // An array-valued tag is the newer, purely ADDITIVE multi-section shape
-    // (the dish also prints/shows under an extra pill, display-only) — it
-    // must never reroute a dish's real department here, same reasoning as
+    // normalizeOverrideIds, not the raw value — a per-event exclusion marker
+    // (catalogueSection.js's excludeMarkerFor) mixed into the same array
+    // must not be mistaken for a genuine 2+-id additive array (which would
+    // wrongly skip dept resolution) or fed to resolveDeptForOverrideTarget as
+    // if it were a real placement id.
+    const tagIds = normalizeOverrideIds(sectionOverrides[name]);
+    // A 2+-id array is the newer, purely ADDITIVE multi-section shape (the
+    // dish also prints/shows under an extra pill, display-only) — it must
+    // never reroute a dish's real department here, same reasoning as
     // useMenuItemGrouping.js's own sectionOverrideDept.
-    if (!targetId || Array.isArray(targetId)) return;
-    const dept = resolveDeptForOverrideTarget(targetId, pkgSecs, sectionsArr);
+    if (tagIds.length !== 1) return;
+    const dept = resolveDeptForOverrideTarget(tagIds[0], pkgSecs, sectionsArr);
     if (dept) sectionOverrideDept[name] = dept;
   });
   return { dishNameToPkgDept, sectionOverrideDept };

@@ -32,7 +32,7 @@ import { RECIPE_DB, getAllDishes, getCatIdForDish, resolveDishHindi, onDishDataC
 import { MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { DEFAULT_DEPT, DEFAULT_DIET, pinnedDeptForDish } from '../data/salesConfig.js';
 import { resolveDeptForOverrideTarget } from '../lib/sectionDept.js';
-import { normalizeOverrideIds } from '../lib/catalogueSection.js';
+import { normalizeOverrideIds, normalizeExcludedIds } from '../lib/catalogueSection.js';
 
 // A dish's diet tag: explicit sales_items_meta.diet_tag wins; otherwise fall
 // back to the dish library's own veg/non-veg/egg classification
@@ -273,15 +273,21 @@ export function useMenuItemGrouping(params) {
     var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
     var m = {};
     Object.keys(sectionOverrides || {}).forEach(function(name){
-      var targetId = sectionOverrides[name];
-      // An array-valued tag is the newer, purely ADDITIVE multi-section shape
+      // Reads through normalizeOverrideIds (not the raw value) so a per-event
+      // exclusion marker (see catalogueSection.js's excludeMarkerFor) mixed
+      // into the same array — e.g. ['realTag', '__excl__xyz'] — doesn't get
+      // mistaken for a genuine 2+-id additive array and skipped outright; the
+      // array-vs-scalar distinction below is about genuine tag COUNT, which
+      // normalizing first recovers correctly either way.
+      var tagIds = normalizeOverrideIds(sectionOverrides[name]);
+      // A 2+-id array is the newer, purely ADDITIVE multi-section shape
       // (groupedByPkgSection/newSectionsByDept show the dish under an extra
       // pill, display-only) — it must never reroute a dish's real department
       // (Store ordering, kitchen tracking, the mirror sync), so it's skipped
-      // here entirely; only a plain single-value tag (a genuine placement,
-      // same as always) affects dept resolution.
-      if (!targetId || Array.isArray(targetId)) return;
-      var dept = resolveDeptForOverrideTarget(targetId, pkgSecs, sections);
+      // here entirely; only a single real tag (a genuine placement, same as
+      // always) affects dept resolution.
+      if (tagIds.length !== 1) return;
+      var dept = resolveDeptForOverrideTarget(tagIds[0], pkgSecs, sections);
       if (dept) m[name] = dept;
     });
     return m;
@@ -405,7 +411,7 @@ export function useMenuItemGrouping(params) {
       var isSel = !!selectedSet[d.name];
       // "Add section from library" tags a whole section's dishes as
       // browsable-but-unselected — keep them visible regardless of showAddons.
-      var hasOverride = !!(sectionOverrides && sectionOverrides[d.name]);
+      var hasOverride = normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0;
       // Already-selected/overridden dishes bypass the diet filter — a
       // brand-new custom dish has no sales_meta yet, so dietForDish falls back
       // to the app default; on a non-veg menu that would otherwise silently
@@ -581,7 +587,7 @@ export function useMenuItemGrouping(params) {
     return allDishes.concat(phantomDishes).filter(function(d){
       var inT = !!templateSet[d.name];
       var isSel = !!selectedSet[d.name];
-      var hasOverride = !!(sectionOverrides && sectionOverrides[d.name]);
+      var hasOverride = normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0;
       var meta = salesMeta[d.name];
       var diet = dietForDish(d, meta);
       if (dietFilter !== 'all' && diet !== dietFilter && !isSel && !hasOverride) return false;
@@ -654,6 +660,17 @@ export function useMenuItemGrouping(params) {
     Object.keys(sectionOverrides || {}).forEach(function(name){
       if (normalizeOverrideIds(sectionOverrides[name]).length > 0) overriddenNames[name] = true;
     });
+    // A dish genuinely shown under 2+ pills (its own native placement, a
+    // DIFFERENT catalogue section it's linked to, or an additive tag) can be
+    // unchecked from just one of them — the deselect handler (MenuBuilderView
+    // .jsx/EventMenuBuilderView.jsx) records that as a per-event exclusion
+    // marker (catalogueSection.js's excludeMarkerFor) instead of deselecting
+    // the dish outright, keyed to the specific section id it was unchecked
+    // from. This is the single check every pooling path below filters
+    // through before pinning/pooling a dish into a given id's dish list.
+    function isExcludedFromSection(name, sectionId) {
+      return normalizeExcludedIds(sectionOverrides && sectionOverrides[name]).indexOf(sectionId) !== -1;
+    }
 
     function iconFor(sopCat) {
       if (!sopCat) return '🍽';
@@ -702,6 +719,15 @@ export function useMenuItemGrouping(params) {
       var pkgDishNameSet = {};
       pkgDishNames.forEach(function(n){ pkgDishNameSet[n] = true; });
       function notRedundantlyOverridden(d) { return !overriddenNames[d.name] || pkgDishNameSet[d.name]; }
+      // A dish deselected from THIS specific id's pill (see isExcludedFromSection
+      // above) must drop out of whichever bucket actually renders under that
+      // id — which id that is depends on the shape below: the catalogue
+      // section's own id when it's pooled as a nested subGroup (the
+      // `catSubs.length > 0` branch), or `labelSec.id` (the package section's
+      // own id) when this whole list renders flat under one pill instead.
+      function notExcludedFrom(sectionId) {
+        return function(d){ return !isExcludedFromSection(d.name, sectionId); };
+      }
       var directCatDishesRaw = catalogueSectionId ? byCatSectionId[catalogueSectionId] : null;
       var directCatDishes = directCatDishesRaw ? directCatDishesRaw.filter(notRedundantlyOverridden) : directCatDishesRaw;
       // The linked catalogue section may itself have subsections (Dish
@@ -722,37 +748,63 @@ export function useMenuItemGrouping(params) {
       // by adversarial review (confirmed empirically, not just by inspection:
       // the first fix only looked correct in the narrow case where an
       // unrelated downstream dedup in MenuBuilderView.jsx happened to mask
-      // the duplicate; real package/catalogue drift exposed it).
+      // the duplicate; real package/catalogue drift exposed it). This is a
+      // DIFFERENT mechanism than notExcludedFrom above: excludeSubIds skips a
+      // whole subsection unconditionally (coverage), notExcludedFrom drops
+      // one specific DISH from one specific id's pool (per-event deselect).
       var catSubs = catalogueSectionId ? (catSubsByParent[catalogueSectionId] || []) : [];
       if (excludeSubIds) catSubs = catSubs.filter(function(sub){ return !excludeSubIds[sub.id]; });
       var list, subGroups = null;
       if (catSubs.length > 0) {
+        var directCatDishesExcl = directCatDishes ? directCatDishes.filter(notExcludedFrom(catalogueSectionId)) : directCatDishes;
         subGroups = [];
-        var allCatDishes = (directCatDishes || []).slice();
-        if (directCatDishes && directCatDishes.length > 0) {
-          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishes, pkgDishNames, catalogueSectionId) });
+        var allCatDishes = (directCatDishesExcl || []).slice();
+        if (directCatDishesExcl && directCatDishesExcl.length > 0) {
+          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishesExcl, pkgDishNames, catalogueSectionId) });
         }
         catSubs.forEach(function(sub){
-          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden);
+          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden).filter(notExcludedFrom(sub.id));
           if (subDishes.length === 0) return;
           allCatDishes = allCatDishes.concat(subDishes);
           subGroups.push({ id: sub.id, name: sub.name, dishes: pinnedRest(subDishes, pkgDishNames, sub.id) });
         });
         var foundInSubs = {};
         allCatDishes.forEach(function(d){ foundInSubs[d.name] = true; });
-        var missingFromSubs = pkgDishNames.filter(function(n){ return !foundInSubs[n]; }).map(function(n){ return resolveOrSynth(n, labelSec); });
+        // A dish excluded from catalogueSectionId's or one of these catSubs'
+        // own pool (above) correctly drops out of allCatDishes/foundInSubs —
+        // but pkgDishNames was only ever pre-filtered against labelSec.id by
+        // the caller, so without this check it looked "missing" here and got
+        // RE-SYNTHESIZED as a phantom card in the "Other" bucket below,
+        // defeating the whole point of excluding it (caught by a previous
+        // adversarial review round). byCatSectionId only ever pools a dish
+        // under ONE id (its single primary d.section_id), so it can only
+        // ever have been "found" via at most one of these checks; checking
+        // all of them for every name is simply never-excluded for the rest,
+        // never over-broad.
+        var missingFromSubs = pkgDishNames.filter(function(n){
+          if (foundInSubs[n]) return false;
+          if (isExcludedFromSection(n, catalogueSectionId)) return false;
+          for (var i = 0; i < catSubs.length; i++) { if (isExcludedFromSection(n, catSubs[i].id)) return false; }
+          return true;
+        }).map(function(n){ return resolveOrSynth(n, labelSec); });
         if (missingFromSubs.length > 0) subGroups.unshift({ id: labelSec.id + '__unplaced', name: T2('Other'), dishes: missingFromSubs });
         if (subGroups.length === 0) subGroups = null;
         list = missingFromSubs.concat(allCatDishes);
       } else if (directCatDishes && directCatDishes.length > 0) {
+        // Flat rendering (no catalogue subsectioning): this whole list ends
+        // up under labelSec.id (the pkgSecs.forEach/catOnlyTop.forEach
+        // caller's own `own.list`/`subResolved.list` fallback below), so
+        // exclusion here is checked against labelSec.id, same as pkgDishNames
+        // already is (pre-filtered by the caller before this function runs).
+        var directCatDishesExcl2 = directCatDishes.filter(notExcludedFrom(labelSec.id));
         // Package dish names that don't exist among this catalogue section's
         // own dishes (name mismatch, or added to the package from elsewhere)
         // — resolve or synthesize them too, so the package's own count is
         // never short.
         var foundNames = {};
-        directCatDishes.forEach(function(d){ foundNames[d.name] = true; });
+        directCatDishesExcl2.forEach(function(d){ foundNames[d.name] = true; });
         var missing = pkgDishNames.filter(function(n){ return !foundNames[n]; }).map(function(n){ return resolveOrSynth(n, labelSec); });
-        list = missing.concat(pinnedRest(directCatDishes, pkgDishNames, catalogueSectionId));
+        list = missing.concat(pinnedRest(directCatDishesExcl2, pkgDishNames, catalogueSectionId));
       } else {
         list = pkgDishNames.map(function(name){ return resolveOrSynth(name, labelSec); });
       }
@@ -802,7 +854,13 @@ export function useMenuItemGrouping(params) {
       var subGroups = null;
 
       if (ownMatches) {
-        var own = resolveOwnDishes(sec.dishes, sec.catalogue_section_id, sec);
+        // Filtered against sec.id — the id a dish deselected from THIS
+        // package section's own (flat, no-catalogue-subsectioning) pill
+        // would have been excluded from; resolveOwnDishes's own internal
+        // filtering handles every OTHER id shape (a linked catalogue
+        // section/subsection) on its own.
+        var ownDishNames = (sec.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sec.id); });
+        var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec);
         pooled = pooled.concat(own.list);
         if (own.subGroups) {
           subGroups = (subGroups || []).concat(own.subGroups);
@@ -816,7 +874,8 @@ export function useMenuItemGrouping(params) {
       }
 
       matchingSubs.forEach(function(sub){
-        var subResolved = resolveOwnDishes(sub.dishes, sub.catalogue_section_id, sub);
+        var subDishNames = (sub.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sub.id); });
+        var subResolved = resolveOwnDishes(subDishNames, sub.catalogue_section_id, sub);
         if (subResolved.list.length === 0) return;
         pooled = pooled.concat(subResolved.list);
         subGroups = (subGroups || []).concat(subResolved.subGroups || [{ id: sub.id, name: sub.name, dishes: subResolved.list }]);

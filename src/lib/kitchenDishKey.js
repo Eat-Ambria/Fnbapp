@@ -3,6 +3,7 @@ import { pinnedDeptForDish } from '../data/salesConfig.js';
 import { mergeDishState, DISH_STEP_MAPS } from '../utils/helpers.js';
 import { MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { resolveDeptForOverrideTarget } from './sectionDept.js';
+import { normalizeOverrideIds } from './catalogueSection.js';
 
 // Ambria FnB — the one place that knows kitchen_tracking's per-dish key shape.
 //
@@ -140,9 +141,19 @@ function realDeptExcludesDish(name, ev) {
   const pkgName = ev.menuPackage || ev.menu_package;
   const pkgSecs = pkgName ? (MENU_PACKAGE_SECTIONS[pkgName] || []) : [];
   const overrides = ev.menu_section_overrides || {};
-  const targetId = overrides[name];
-  if (targetId) {
-    const dept = resolveDeptForOverrideTarget(targetId, pkgSecs, null);
+  // normalizeOverrideIds, not the raw value — a per-event exclusion marker
+  // (MenuBuilderView.jsx's/EventMenuBuilderView.jsx's deselect handler, see
+  // catalogueSection.js's excludeMarkerFor) can be mixed into the same array
+  // as a genuine single tag (e.g. ['realTag', '__excl__xyz']);
+  // resolveDeptForOverrideTarget only does strict-string comparisons, so
+  // passing it the raw array/marker silently matches nothing and falls
+  // through to the "last match wins" package scan below — wrongly dropping
+  // the dish's real per-event tag. A 2+-id array (real tags only, after
+  // exclusion markers are stripped) is purely additive/display, so it skips
+  // dept resolution the same as before.
+  const tagIds = normalizeOverrideIds(overrides[name]);
+  if (tagIds.length === 1) {
+    const dept = resolveDeptForOverrideTarget(tagIds[0], pkgSecs, null);
     // A target that resolves to nothing synchronously (most often a real
     // catalogue section id, which needs an async fetch this pure function
     // doesn't have) is genuinely ambiguous — treated as "no signal from

@@ -27,7 +27,7 @@
 import { supabase } from './supabase.js';
 import { getAllDishes } from '../data/recipeData.js';
 import { MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
-import { normalizeOverrideIds } from './catalogueSection.js';
+import { normalizeOverrideIds, normalizeExcludedIds, excludeMarkerFor } from './catalogueSection.js';
 import { fetchDishNamesInSections } from './dishSections.js';
 
 // Dishes that should never be bulk-added as package "defaults" — the whole
@@ -264,14 +264,37 @@ export async function saveSectionOverride(config, sectionOverrides, dishName, se
   // a GENUINE multi-id tag), and an empty array means "clear", same as a
   // falsy scalar — it can't just be a truthiness check on sectionId itself,
   // since `!![]` is true in JS.
-  if (Array.isArray(sectionId) && sectionId.length === 1) sectionId = sectionId[0];
-  var hasVal = Array.isArray(sectionId) ? sectionId.length > 0 : !!sectionId;
+  //
+  // Every caller EXCEPT MenuBuilderView.jsx's/EventMenuBuilderView.jsx's own
+  // deselect handler deals only in real tag ids — their `sectionId` is built
+  // from normalizeOverrideIds-seeded UI state, so it never carries an
+  // exclusion marker (catalogueSection.js's excludeMarkerFor, the per-event
+  // "this dish's otherwise-visible placement in section X is suppressed"
+  // record). A bare `next[dishName] = sectionId` used to silently DROP any
+  // marker the dish already had the moment it was touched by ANY other retag
+  // action (add a tag, remove a different tag, bulk "add section from
+  // library") — quietly undoing a deselect with no error. `valueFor`
+  // re-merges whatever marker(s) are present on the value actually being
+  // written FROM (the deselect handler's own `sectionId`, or the live stored
+  // value otherwise) with the real ids this call intends, so no write here
+  // ever has to know about markers to avoid losing one.
+  var realIds = normalizeOverrideIds(sectionId);
+  var callerMarkers = normalizeExcludedIds(sectionId);
+  function valueFor(map) {
+    var preserved = normalizeExcludedIds(map[dishName]);
+    var allMarkers = Array.from(new Set(preserved.concat(callerMarkers)));
+    var combined = realIds.concat(allMarkers.map(excludeMarkerFor));
+    if (combined.length === 0) return null;
+    return combined.length === 1 ? combined[0] : combined;
+  }
   var next = { ...sectionOverrides };
-  if (hasVal) next[dishName] = sectionId; else delete next[dishName];
+  var localVal = valueFor(sectionOverrides || {});
+  if (localVal) next[dishName] = localVal; else delete next[dishName];
   onOptimistic(next);
   try {
     var toWrite = await mergeOverridesForWrite(config, function(fresh){
-      if (hasVal) fresh[dishName] = sectionId; else delete fresh[dishName];
+      var freshVal = valueFor(fresh);
+      if (freshVal) fresh[dishName] = freshVal; else delete fresh[dishName];
       return fresh;
     });
     var res = await supabase.from(config.parentTable).update({ menu_section_overrides: toWrite }).eq('id', config.parentIdValue);
@@ -310,10 +333,16 @@ export async function addSectionFromLibrary(config, sectionOverrides, catSection
   // can already carry its own multi-section tag (e.g. separately tagged to
   // an extra pill via the Add-dish retag flow); a bare `next[n] = targetId`
   // would silently wipe that out from under it. Caught by adversarial review.
+  // Also re-appends any exclusion marker the dish already carries (see
+  // saveSectionOverride's own comment above) — this bulk sweep has no idea
+  // which dishes it's touching also carry one, so it must preserve blindly,
+  // not just when it's the ONLY thing changing a dish's value.
   function addTag(map, n) {
     var cur = normalizeOverrideIds(map[n]);
     if (cur.indexOf(targetId) === -1) cur.push(targetId);
-    map[n] = cur.length === 1 ? cur[0] : cur;
+    var markers = normalizeExcludedIds(map[n]);
+    var combined = cur.concat(markers.map(excludeMarkerFor));
+    map[n] = combined.length === 1 ? combined[0] : combined;
   }
   var next = { ...sectionOverrides };
   names.forEach(function(n){ addTag(next, n); });
@@ -365,7 +394,13 @@ export async function removeAdHocSection(config, sectionOverrides, grp, onOptimi
       var kept = cur.filter(function(id){ return ids.indexOf(id) === -1; });
       if (kept.length === cur.length) return;
       ch = true;
-      if (kept.length === 0) delete map[name]; else map[name] = kept.length === 1 ? kept[0] : kept;
+      // Re-append any exclusion marker (see saveSectionOverride's own
+      // comment) — this only ever strips REAL tag ids pointing at the
+      // removed pill; a marker for a completely unrelated section must
+      // survive even when a dish's real tags all get cleared here.
+      var markers = normalizeExcludedIds(map[name]);
+      var combined = kept.concat(markers.map(excludeMarkerFor));
+      if (combined.length === 0) delete map[name]; else map[name] = combined.length === 1 ? combined[0] : combined;
     });
     return ch;
   }

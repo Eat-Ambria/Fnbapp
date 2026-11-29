@@ -8,7 +8,7 @@ import { T } from '../data/translations.js';
 import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, getAltGroupOverride } from '../data/menuPackages.js';
 import { detectPackageDiet } from '../utils/helpers.js';
 import { RECIPE_DB, createCustomDishInLibrary, findRecipeForDish, isDishNoSopMarked } from '../data/recipeData.js';
-import { resolveOverrideToCatalogueSectionId, normalizeOverrideIds } from '../lib/catalogueSection.js';
+import { resolveOverrideToCatalogueSectionId, normalizeOverrideIds, excludeMarkerFor } from '../lib/catalogueSection.js';
 import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET, DEFAULT_DEPT, DEPT_CONFIGS } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
@@ -908,7 +908,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     if (!isSearching) return [];
     var q = (searchQ || '').trim().toLowerCase();
     return (deptDishes || []).filter(function(d){
-      if (templateSet[d.name] || selectedSet[d.name] || (sectionOverrides && sectionOverrides[d.name])) return false;
+      if (templateSet[d.name] || selectedSet[d.name] || normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0) return false;
       return d.name.toLowerCase().indexOf(q) !== -1 || (d.hindi || '').toLowerCase().indexOf(q) !== -1;
     });
   }, [isSearching, searchQ, deptDishes, templateSet, selectedSet, sectionOverrides]);
@@ -977,7 +977,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // dept, most of which nobody was ever going to touch.
   var altGroupCandidates = useMemo(function () {
     return (visibleDishes || []).filter(function (d) {
-      return !!templateSet[d.name] || !!selectedSet[d.name] || !!(sectionOverrides && sectionOverrides[d.name]);
+      return !!templateSet[d.name] || !!selectedSet[d.name] || normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0;
     });
   }, [visibleDishes, templateSet, selectedSet, sectionOverrides]);
   var altGroups = useMemo(function () {
@@ -1329,17 +1329,34 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     var i = (id || '').indexOf('__unplaced');
     return i >= 0 ? id.slice(0, i) : id;
   }
-  // Untags a dish from exactly ONE of its 2+ tagged sections, leaving its
-  // other placement(s) alone — the per-card counterpart to "Add to section"'s
-  // multi-select, reached from a card showing specifically BECAUSE of a tag
-  // (never a dish's one native placement, which isAdHocRemovableFor below
-  // never grants this for). The dish's own checkbox is a single shared on/off
-  // for the WHOLE dish; using it here used to deselect it everywhere it was
-  // tagged, not just the section being looked at (reported).
+  // Removes a dish from exactly ONE of the sections it's showing under,
+  // leaving every other placement alone — the per-card counterpart to "Add
+  // to section"'s multi-select. The dish's own checkbox is a single shared
+  // on/off for the WHOLE dish; using it here used to deselect it everywhere
+  // it was tagged or natively placed, not just the section being looked at
+  // (reported).
+  //
+  // Two different placement shapes need two different storage moves, both
+  // written to the same sectionOverrides[name] array:
+  //  - an existing additive TAG (plain id in the array — "Add to section"'s
+  //    doing) is simply removed; nothing else about the dish changes.
+  //  - a NATIVE placement (package-default, or genuinely linked via the
+  //    catalogue, now that the whole catalogue is browsable here) has no tag
+  //    to remove; that's shared/permanent data, so this one event instead
+  //    records a per-event EXCLUSION marker (catalogueSection.js's
+  //    excludeMarkerFor) asking the grouping to stop pooling the dish there,
+  //    without touching the catalogue/package or any other event.
   function removeDishFromThisSection(name, targetId) {
     var realId = stripUnplacedSuffix(targetId);
-    var current = normalizeOverrideIds(sectionOverrides && sectionOverrides[name]);
-    var next = current.filter(function(id){ return id !== realId; });
+    var raw = sectionOverrides && sectionOverrides[name];
+    var rawArr = Array.isArray(raw) ? raw.slice() : (raw ? [raw] : []);
+    var next;
+    if (rawArr.indexOf(realId) !== -1) {
+      next = rawArr.filter(function(id){ return id !== realId; });
+    } else {
+      var marker = excludeMarkerFor(realId);
+      next = rawArr.indexOf(marker) !== -1 ? rawArr : rawArr.concat([marker]);
+    }
     if (onRetagDish) onRetagDish(name, next).catch(function(e){ sayFail(T2('Could not update that dish\'s sections'), e); });
   }
   // True only when this dish is showing under sectionId BECAUSE of an
@@ -1350,10 +1367,49 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // to Pass Around Snacks, additionally tagged to Assembly Menu) stores that
   // as a lone scalar override (saveSectionOverride collapses a 1-item array
   // down to one), not a 2+-element array — requiring 2+ targets here would
-  // have missed exactly this case.
+  // have missed exactly this case. Still gates the EXISTING, separate "✕
+  // Remove from here" badge only — unrelated to smartToggle below, which
+  // handles the generalized (native-or-tagged, any pill) case via the dish's
+  // own checkbox instead.
   function isAdHocRemovableFor(name, sectionId) {
     var ids = normalizeOverrideIds(sectionOverrides && sectionOverrides[name]);
     return ids.indexOf(stripUnplacedSuffix(sectionId)) !== -1;
+  }
+
+  // Every real (non-Extras) section/subGroup id this dish currently renders
+  // under, in the ACTIVE department tab — the ids a DishCard is actually
+  // keyed by in the JSX below (sub.id when nested, grp.id when flat), so
+  // this lines up exactly with what removeDishFromThisSection expects.
+  // Deliberately scoped to the current dept tab only, not a dish's
+  // placements in OTHER departments (reachable only via an explicit
+  // cross-dept "Add to section" tag) — unchecking such a dish still fully
+  // removes it today, same as before this feature; a known, documented
+  // narrowing, not a regression (baseline behavior for that case already
+  // was a full removal regardless of other placements).
+  function visiblePlacementIdsFor(name) {
+    var ids = [];
+    (groupedByCat || []).forEach(function(g){
+      if (g.id === '__extras__') return;
+      if (g.subGroups && g.subGroups.length > 0) {
+        g.subGroups.forEach(function(sg){
+          if ((sg.dishes || []).some(function(d){ return d.name === name; })) ids.push(sg.id);
+        });
+      } else if ((g.dishes || []).some(function(d){ return d.name === name; })) {
+        ids.push(g.id);
+      }
+    });
+    return ids;
+  }
+  // The actual deselect wiring: unchecking a dish that's visible under 2+
+  // placements excludes it from just the one pill being looked at, leaving
+  // it selected under the rest; unchecking its one and only placement (or
+  // checking it on in the first place) behaves exactly as before.
+  function smartToggle(name, sectionId) {
+    if (selectedSet[name] && visiblePlacementIdsFor(name).length > 1) {
+      removeDishFromThisSection(name, sectionId);
+      return;
+    }
+    onToggle(name);
   }
 
   // V87 — add a whole catalogue section (with its subsections) at once,
@@ -1801,7 +1857,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
                       {sub.dishes.map(function(d){
-                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, sub.id) ? function(){ removeDishFromThisSection(d.name, sub.id); } : undefined} onToggle={onToggle} />;
+                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, sub.id) ? function(){ removeDishFromThisSection(d.name, sub.id); } : undefined} onToggle={function(){ smartToggle(d.name, sub.id); }} />;
                       })}
                     </div>
                   </div>
@@ -1817,7 +1873,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
               {grp.dishes.map(function(d){
-                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, grp.id) ? function(){ removeDishFromThisSection(d.name, grp.id); } : undefined} onToggle={onToggle} />;
+                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, grp.id) ? function(){ removeDishFromThisSection(d.name, grp.id); } : undefined} onToggle={function(){ smartToggle(d.name, grp.id); }} />;
               })}
             </div>
           </div>

@@ -7,7 +7,7 @@
 // buildOverrideResolver directly instead of keeping its own copy.
 
 import { describe, it, expect } from 'vitest';
-import { resolveOverrideToCatalogueSectionId, buildOverrideResolver, packageCatalogueLinkFor } from './catalogueSection.js';
+import { resolveOverrideToCatalogueSectionId, buildOverrideResolver, packageCatalogueLinkFor, normalizeOverrideIds, normalizeExcludedIds, excludeMarkerFor } from './catalogueSection.js';
 
 const CATALOGUE = [
   { id: 'cat-chaat', name: 'Chaat Station' },
@@ -164,5 +164,32 @@ describe('packageCatalogueLinkFor', () => {
     expect(packageCatalogueLinkFor('__extras__', PKG_SECTIONS)).toBeNull();
     expect(packageCatalogueLinkFor('', PKG_SECTIONS)).toBeNull();
     expect(packageCatalogueLinkFor('sec_2', PKG_SECTIONS)).toBeNull();
+  });
+});
+
+describe('normalizeOverrideIds / normalizeExcludedIds / excludeMarkerFor', () => {
+  it('normalizeOverrideIds wraps a scalar and passes through a plain array, dropping falsy entries', () => {
+    expect(normalizeOverrideIds('sec_1')).toEqual(['sec_1']);
+    expect(normalizeOverrideIds(['sec_1', 'sec_2'])).toEqual(['sec_1', 'sec_2']);
+    expect(normalizeOverrideIds(null)).toEqual([]);
+    expect(normalizeOverrideIds(undefined)).toEqual([]);
+    expect(normalizeOverrideIds([null, 'sec_1', ''])).toEqual(['sec_1']);
+  });
+
+  it('normalizeOverrideIds filters out exclusion markers, scalar or mixed into an array', () => {
+    expect(normalizeOverrideIds(excludeMarkerFor('sec_1'))).toEqual([]);
+    expect(normalizeOverrideIds(['sec_2', excludeMarkerFor('sec_1')])).toEqual(['sec_2']);
+  });
+
+  it('normalizeExcludedIds returns only the unprefixed excluded ids, scalar or array', () => {
+    expect(normalizeExcludedIds(excludeMarkerFor('sec_1'))).toEqual(['sec_1']);
+    expect(normalizeExcludedIds(['sec_2', excludeMarkerFor('sec_1')])).toEqual(['sec_1']);
+    expect(normalizeExcludedIds('sec_2')).toEqual([]);
+    expect(normalizeExcludedIds(null)).toEqual([]);
+  });
+
+  it('a real section id is never itself mistaken for an exclusion marker', () => {
+    expect(normalizeOverrideIds('sec_1')).toEqual(['sec_1']);
+    expect(normalizeExcludedIds('sec_1')).toEqual([]);
   });
 });

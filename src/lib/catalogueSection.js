@@ -47,9 +47,41 @@
 // every one of these pills" — see useMenuItemGrouping.js's groupedByPkgSection
 // override-placement loop). Every reader normalizes through this so neither
 // shape has to be special-cased at each call site.
+//
+// An entry can ALSO carry EXCLUDE_PREFIX-marked strings (see excludeMarkerFor/
+// normalizeExcludedIds below) — a per-event "this dish's otherwise-visible
+// placement in section X is suppressed for this one event" marker, written
+// when staff uncheck a dish from one specific pill while it's still shown
+// under at least one other placement (see the full-catalogue-browsing plan —
+// MenuBuilderView.jsx's/EventMenuBuilderView.jsx's deselect handler, and
+// useMenuItemGrouping.js's groupedByPkgSection, which is now the PRIMARY
+// consumer of this convention rather than an edge case: with the whole
+// catalogue always browsable as pills, a dish routinely has 2+ visible
+// placements). normalizeOverrideIds filters these out so every EXISTING
+// additive-tag reader keeps working unchanged without needing to know this
+// convention exists; only the handful of places that actually resolve a
+// dish's EFFECTIVE placement (groupedByPkgSection's pooling, and every
+// independent dept-routing/print-section resolver that reads
+// sectionOverrides directly instead of through this function) need
+// normalizeExcludedIds too.
+var EXCLUDE_PREFIX = '__excl__';
 export function normalizeOverrideIds(raw) {
   if (!raw) return [];
-  return (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
+  return (Array.isArray(raw) ? raw : [raw]).filter(Boolean)
+    .filter(function(id){ return typeof id !== 'string' || id.indexOf(EXCLUDE_PREFIX) !== 0; });
+}
+
+// The companion read for the marker above: which section ids (unprefixed)
+// this dish's placement is suppressed from for this one event.
+export function normalizeExcludedIds(raw) {
+  if (!raw) return [];
+  return (Array.isArray(raw) ? raw : [raw]).filter(Boolean)
+    .filter(function(id){ return typeof id === 'string' && id.indexOf(EXCLUDE_PREFIX) === 0; })
+    .map(function(id){ return id.slice(EXCLUDE_PREFIX.length); });
+}
+
+export function excludeMarkerFor(sectionId) {
+  return EXCLUDE_PREFIX + sectionId;
 }
 
 function stripUnplaced(id) {

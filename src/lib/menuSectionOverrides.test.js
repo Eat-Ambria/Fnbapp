@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { overridesWithoutOldPackageLocalIds } from './menuSectionOverrides.js';
+import { excludeMarkerFor } from './catalogueSection.js';
 
 const OLD_PKG_SECTIONS = [
   { id: 'sec_1', name: 'Rice Factory', dishes: [] },
@@ -123,6 +124,42 @@ describe('overridesWithoutOldPackageLocalIds', () => {
   it('a multi-section tag where every id goes stale drops the whole dish, same as a scalar tag going stale', () => {
     const r = overridesWithoutOldPackageLocalIds({ 'Steam Rice': ['sec_1', 'sub_1'] }, OLD_PKG_SECTIONS, NEW_PKG_SECTIONS);
     expect(r.overrides).toEqual({});
+    expect(r.changed).toBe(true);
+  });
+
+  // --- Per-event exclusion markers (catalogueSection.js's excludeMarkerFor
+  // — full-catalogue browsing's per-pill deselect) must go stale the same
+  // way a real tag does, checked against the id they're EXCLUDING, not the
+  // marker string itself. Caught by adversarial review: without this, a
+  // marker targeting an old-package-only id survived every package switch
+  // forever, and could silently suppress a dish in an unrelated second
+  // package that happens to reuse the same (never-edited, deterministic)
+  // section id. ---
+
+  it('drops an exclusion marker whose target id belonged only to the old package', () => {
+    const r = overridesWithoutOldPackageLocalIds({ 'Dahi Ke Sholey': excludeMarkerFor('sec_1') }, OLD_PKG_SECTIONS, NEW_PKG_SECTIONS);
+    expect(r.overrides).toEqual({});
+    expect(r.changed).toBe(true);
+  });
+
+  it('keeps an exclusion marker whose target id still exists in the new package', () => {
+    const sharedId = 'sec_shared';
+    const oldWithShared = OLD_PKG_SECTIONS.concat([{ id: sharedId, name: 'Shared', dishes: [] }]);
+    const newWithShared = NEW_PKG_SECTIONS.concat([{ id: sharedId, name: 'Shared', dishes: [] }]);
+    const r = overridesWithoutOldPackageLocalIds({ 'Dahi Ke Sholey': excludeMarkerFor(sharedId) }, oldWithShared, newWithShared);
+    expect(r.overrides).toEqual({ 'Dahi Ke Sholey': excludeMarkerFor(sharedId) });
+    expect(r.changed).toBe(false);
+  });
+
+  it('keeps a marker pointing at a real catalogue id (never stale — not a package-local id at all)', () => {
+    const r = overridesWithoutOldPackageLocalIds({ 'Dahi Ke Sholey': excludeMarkerFor('cat-snacks') }, OLD_PKG_SECTIONS, NEW_PKG_SECTIONS);
+    expect(r.overrides).toEqual({ 'Dahi Ke Sholey': excludeMarkerFor('cat-snacks') });
+    expect(r.changed).toBe(false);
+  });
+
+  it('a real tag mixed with an exclusion marker drops only the stale real tag, keeping the still-valid marker', () => {
+    const r = overridesWithoutOldPackageLocalIds({ 'Dahi Ke Sholey': ['sec_1', excludeMarkerFor('cat-snacks')] }, OLD_PKG_SECTIONS, NEW_PKG_SECTIONS);
+    expect(r.overrides).toEqual({ 'Dahi Ke Sholey': [excludeMarkerFor('cat-snacks')] });
     expect(r.changed).toBe(true);
   });
 });

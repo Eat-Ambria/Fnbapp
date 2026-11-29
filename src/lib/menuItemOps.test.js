@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setDishMaster } from '../data/recipeData.js';
 import { MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
+import { excludeMarkerFor } from './catalogueSection.js';
 
 var noAutoSectionIds = [];
 var dbCalls = [];
@@ -340,6 +341,41 @@ describe('saveSectionOverride', () => {
     const next = await saveSectionOverride(ITEMS_CONFIG, {}, 'Custom Dish', ['cat-tandoor'], vi.fn());
     expect(next).toEqual({ 'Custom Dish': 'cat-tandoor' });
   });
+
+  // --- A deselect handler records a per-event exclusion marker
+  // (catalogueSection.js's excludeMarkerFor) for a dish shown under 2+
+  // pills. Every OTHER caller of this function (confirmTag, confirmCustom)
+  // seeds its `ids` from normalizeOverrideIds, which never includes a
+  // marker — so retagging a dish for any unrelated reason used to silently
+  // wipe out its exclusion, with no error, the first time the dish was
+  // touched again. ---
+
+  it('preserves an existing exclusion marker when the dish is retagged for an unrelated reason', async () => {
+    const existing = { 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') };
+    freshOverridesRow = existing; // the persisted row this marker was already written to
+    const onOptimistic = vi.fn();
+    const next = await saveSectionOverride(ITEMS_CONFIG, existing, 'Dahi Ke Sholey', ['cat-new-tag'], onOptimistic);
+    expect(next).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-snacks')] });
+    const update = dbCalls.find(c => c.op === 'update');
+    expect(update.fields.menu_section_overrides).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-snacks')] });
+  });
+
+  it('preserves an existing exclusion marker even when the caller clears every real tag', async () => {
+    const existing = { 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') };
+    freshOverridesRow = existing;
+    const next = await saveSectionOverride(ITEMS_CONFIG, existing, 'Dahi Ke Sholey', null, vi.fn());
+    expect(next).toEqual({ 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') });
+    const update = dbCalls.find(c => c.op === 'update');
+    expect(update.fields.menu_section_overrides).toEqual({ 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') });
+  });
+
+  it('merges a marker against a FRESH read too, not just the stale snapshot — another tab\'s deselect survives', async () => {
+    freshOverridesRow = { 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') }; // added elsewhere since this caller's snapshot was taken
+    const onOptimistic = vi.fn();
+    await saveSectionOverride(ITEMS_CONFIG, {}, 'Dahi Ke Sholey', ['cat-new-tag'], onOptimistic);
+    const update = dbCalls.find(c => c.op === 'update');
+    expect(update.fields.menu_section_overrides).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-snacks')] });
+  });
 });
 
 describe('addSectionFromLibrary', () => {
@@ -390,6 +426,15 @@ describe('addSectionFromLibrary', () => {
     expect(onOptimistic).not.toHaveBeenCalled();
     expect(dbCalls.length).toBe(0);
   });
+
+  it('preserves an exclusion marker on a dish swept into this bulk tag', async () => {
+    setDishMaster({ 'Steam Rice': { is_active: true } });
+    dishSectionLinksRows = [{ dish_name: 'Steam Rice' }];
+    const onOptimistic = vi.fn();
+    const existing = { 'Steam Rice': excludeMarkerFor('sec-old-home') };
+    await addSectionFromLibrary(ITEMS_CONFIG, existing, 'cat-rice-factory', 'cat-rice-factory', [], onOptimistic);
+    expect(onOptimistic).toHaveBeenCalledWith({ 'Steam Rice': ['cat-rice-factory', excludeMarkerFor('sec-old-home')] });
+  });
 });
 
 describe('removeAdHocSection', () => {
@@ -431,5 +476,12 @@ describe('removeAdHocSection', () => {
     const onOptimistic = vi.fn();
     await removeAdHocSection(ITEMS_CONFIG, { 'Hummus': 'cat-other' }, { id: 'cat-lebanese' }, onOptimistic);
     expect(onOptimistic).not.toHaveBeenCalled();
+  });
+
+  it('preserves an exclusion marker for an unrelated section when this pill\'s own tags are stripped away', async () => {
+    const onOptimistic = vi.fn();
+    const existing = { 'Steam Rice': ['cat-driver-food', excludeMarkerFor('sec-unrelated')] };
+    await removeAdHocSection(ITEMS_CONFIG, existing, { id: 'cat-driver-food' }, onOptimistic);
+    expect(onOptimistic).toHaveBeenCalledWith({ 'Steam Rice': excludeMarkerFor('sec-unrelated') }); // collapsed to scalar — only the marker survives
   });
 });

@@ -12,7 +12,7 @@ import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES } 
 import { APP_SETTINGS } from '../data/appSettings.js';
 import { detectPackageDiet } from '../utils/helpers.js';
 import { RECIPE_DB, createCustomDishInLibrary, getAllDishes, flattenSectionsToDishes } from '../data/recipeData.js';
-import { resolveOverrideToCatalogueSectionId, buildOverrideResolver, normalizeOverrideIds } from '../lib/catalogueSection.js';
+import { resolveOverrideToCatalogueSectionId, buildOverrideResolver, normalizeOverrideIds, normalizeExcludedIds } from '../lib/catalogueSection.js';
 import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET, DEFAULT_DEPT, DEPT_CONFIGS, pinnedDeptForDish } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
@@ -1033,24 +1033,35 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     // which renames dishes_master's dish_name to .name — NOT the raw
     // getAllDishes() rows (those do use .dish_name).
     (allDishes || []).forEach(function(d){
-      var raw = sectionOverrides && sectionOverrides[d.name];
-      // A plain single-value tag (string) is a deliberate PLACEMENT, same as
-      // always — it wins over the dish's native section, however it got
-      // there (addCustomDish/addExistingDish's own sectionId, or a single
-      // retag). An ARRAY tag is the newer, purely ADDITIVE multi-section
-      // shape (useMenuItemGrouping.js's groupedByPkgSection / newSectionsByDept
-      // above show the dish under every extra pill in the array) — it never
-      // relocates a dish's canonical sort/print section away from wherever
-      // it already lives, so a dish with a real native section keeps that as
-      // canonical even while also being tagged elsewhere; only a dish with no
-      // native section of its own falls through to its (array) tag's first id.
-      if (!Array.isArray(raw)) {
-        if (raw) { out[d.name] = resolveOv(raw); return; } // '__extras__' and anything unresolved both correctly give null
+      // Reads through normalizeOverrideIds (not the raw value) so a per-event
+      // exclusion marker (MenuBuilderView.jsx's/EventMenuBuilderView.jsx's
+      // deselect handler, see catalogueSection.js's excludeMarkerFor) mixed
+      // into the same array doesn't get mistaken for a genuine 2+-id
+      // additive array, or treated as a scalar placement tag if it's the
+      // only entry: either would silently relocate the dish to this bogus,
+      // unresolvable id instead of leaving its real native section (or lack
+      // of one) alone. Print deliberately keeps its existing single-tie-break
+      // resolution otherwise — an exclusion marker only affects the BUILDER's
+      // own pill display, not which heading a still-selected dish prints
+      // under; this is contamination-safety, not active subtraction.
+      var tagIds = normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]);
+      // A single real tag is a deliberate PLACEMENT, same as always — it wins
+      // over the dish's native section, however it got there (addCustomDish/
+      // addExistingDish's own sectionId, or a single retag). 2+ real tags are
+      // the newer, purely ADDITIVE multi-section shape (useMenuItemGrouping.js's
+      // groupedByPkgSection / newSectionsByDept above show the dish under
+      // every extra pill) — it never relocates a dish's canonical sort/print
+      // section away from wherever it already lives, so a dish with a real
+      // native section keeps that as canonical even while also being tagged
+      // elsewhere; only a dish with no native section of its own falls
+      // through to its (array) tag's first id.
+      if (tagIds.length <= 1) {
+        if (tagIds.length === 1) { out[d.name] = resolveOv(tagIds[0]); return; } // '__extras__' and anything unresolved both correctly give null
         out[d.name] = (d.section_id && byId[d.section_id]) ? d.section_id : null;
         return;
       }
       if (d.section_id && byId[d.section_id]) { out[d.name] = d.section_id; return; }
-      out[d.name] = raw.length > 0 ? resolveOv(raw[0]) : null;
+      out[d.name] = resolveOv(tagIds[0]);
     });
     return out;
   }, [allDishes, sections, sectionOverrides, templateInfo.name]);
@@ -1128,11 +1139,14 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
     var out = {};
     (allDishes || []).forEach(function(d){
-      var raw = sectionOverrides && sectionOverrides[d.name];
-      if (Array.isArray(raw) && raw.length > 1) {
+      // normalizeOverrideIds, not the raw value — see effectiveSectionIdByDish's
+      // own comment above for why an exclusion marker mixed into this array
+      // must never be mistaken for a genuine additive placement id.
+      var ids = normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]);
+      if (ids.length > 1) {
         var seen = {};
         var placements = [];
-        raw.forEach(function(id){
+        ids.forEach(function(id){
           var resolved = resolveOv(id);
           if (resolved && byId[resolved] && !seen[resolved]) {
             seen[resolved] = true;

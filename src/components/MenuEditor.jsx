@@ -6,7 +6,7 @@ import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { RECIPE_DB, getCatIdForDish, getExplicitCatIdForDish, getAllDishes, resolveDishHindi, resolveDishStore, upsertDishCat, createCustomDishInLibrary } from '../data/recipeData.js';
 import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, isMenuPackageSectionsHydrated } from '../data/menuPackages.js';
-import { resolveOverrideToCatalogueSectionId, packageCatalogueLinkFor } from '../lib/catalogueSection.js';
+import { resolveOverrideToCatalogueSectionId, packageCatalogueLinkFor, normalizeOverrideIds, normalizeExcludedIds } from '../lib/catalogueSection.js';
 import { supabase } from '../lib/supabase.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
 import { SectionPillPicker } from './SectionPillPicker.jsx';
@@ -205,13 +205,27 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
     var bySecId = {};
     var extras = [];
     displayNames.forEach(function(name) {
-      var ov = sectionOverrides[name];
-      // A multi-section tag (array — see useMenuItemGrouping.js's
+      // normalizeOverrideIds also strips any per-event exclusion marker
+      // (MenuBuilderView.jsx's/EventMenuBuilderView.jsx's deselect handler,
+      // used once the whole catalogue is browsable in the Items tab — see
+      // catalogueSection.js's excludeMarkerFor) — without it a dish with only
+      // such a marker would bucket under a bogus, unresolvable key here and
+      // vanish from every pill instead of falling to Extras.
+      var ovIds = normalizeOverrideIds(sectionOverrides[name]);
+      // A multi-section tag (2+ ids — see useMenuItemGrouping.js's
       // groupedByPkgSection) isn't rendered as multiple pills in THIS editor;
       // take its first id so a dish never vanishes or buckets under a bogus
       // stringified-array key here.
-      if (Array.isArray(ov)) ov = ov[0] || null;
-      var secId = dishToNativeSection[name] || ov || null;
+      var ov = ovIds.length > 0 ? ovIds[0] : null;
+      var nativeSecId = dishToNativeSection[name] || null;
+      // A dish's native package placement loses to an exclusion marker for
+      // that SAME id — without this check, this screen (an independent,
+      // older reader of the same menu_section_overrides data, never migrated
+      // to useMenuItemGrouping.js's own exclusion-aware pooling) kept showing
+      // a dish under a section staff had just unchecked it from on the Items
+      // tab.
+      var excludedFromNative = !!(nativeSecId && normalizeExcludedIds(sectionOverrides[name]).indexOf(nativeSecId) !== -1);
+      var secId = (nativeSecId && !excludedFromNative) ? nativeSecId : ov;
       if (secId) { if (!bySecId[secId]) bySecId[secId] = []; bySecId[secId].push(name); }
       else extras.push(name);
     });
@@ -602,7 +616,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
                           🏷 {explicitCat ? catName(explicitCat) : T2('Uncategorized')}
                         </button>
                         {g.isExtras && pkgGroups && onSectionOverridesChange && (
-                          <select value={(Array.isArray(sectionOverrides[name]) ? sectionOverrides[name][0] : sectionOverrides[name]) || ''} onClick={function(e) { e.stopPropagation(); }}
+                          <select value={normalizeOverrideIds(sectionOverrides[name])[0] || ''} onClick={function(e) { e.stopPropagation(); }}
                             onChange={function(e) { onSectionOverridesChange({ ...sectionOverrides, [name]: e.target.value || undefined }); }}
                             title={T2('Tag which package section this shows under (this event only)')}
                             style={{ fontSize: 10, padding: "2px 4px", borderRadius: 5, border: "1px solid " + C.greenBorder, color: C.green, background: C.surface, marginRight: 8, maxWidth: 110 }}>
