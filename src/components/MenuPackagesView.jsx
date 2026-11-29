@@ -4,7 +4,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_ALT_GROUP_OVERRIDES, refreshMenuPackages, describeEventMenu } from '../data/menuPackages.js';
+import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_ALT_GROUP_OVERRIDES, refreshMenuPackages, describeEventMenu, getPackageLock, setPackageLock } from '../data/menuPackages.js';
+import { APP_SETTINGS } from '../data/appSettings.js';
 import { getCatIdForDish, RECIPE_DB, getSectionsForPackage, setPackageSections, flattenSectionsToDishes, getAllDishes, resolveDishHindi, resolveDishStore, findRecipeForDish, upsertDishHindi, upsertDishStoreMap, upsertDishMaster, resolveDishDiet, createCustomDishInLibrary, onDishDataChange } from '../data/recipeData.js';
 import { buildCsvImportSections, resolveCsvCatalogueSectionId } from '../lib/csvImportSection.js';
 import { TODAY, TOMORROW, safeArr } from '../utils/helpers.js';
@@ -513,6 +514,17 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // ════════════════════════════════════════════════════════════
   var [selPkg, setSelPkg] = useState(null);
 
+  // Package lock — once an admin locks a package, its own definition (dishes,
+  // sections, pricing) can't be edited by anyone, admins included, until it's
+  // unlocked with the shared package_unlock_code (Access Manager). Does NOT
+  // affect any event/proposal already built from this package — only this
+  // template. pkgEditable replaces isAdmin for every control that actually
+  // mutates the selected package; isAdmin alone still gates things unrelated
+  // to a specific package (creating a brand-new one, Duplicate, which clones
+  // into a fresh unlocked copy rather than touching the locked original).
+  var pkgLock = selPkg ? getPackageLock(selPkg) : { locked: false, locked_by: null, locked_at: null };
+  var pkgEditable = isAdmin && !pkgLock.locked;
+
   useEffect(function() {
     var h = function() {
       setPkgListVer(function(v) { return v + 1; });
@@ -692,7 +704,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   }
 
   function bulkMoveToSection(targetSecId) {
-    if (!targetSecId) return;
+    if (!targetSecId || !pkgEditable) return;
     var names = Object.keys(selectedDishes);
     if (names.length === 0) return;
     var picked = {}; names.forEach(function(n) { picked[n] = true; });
@@ -1113,7 +1125,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // which would silently discard unsaved section/dish edits still sitting in local state.
   var [dishCacheTick, setDishCacheTick] = useState(0);
   async function cycleDishVeg(dishName, current) {
-    if (!isAdmin) return;
+    if (!pkgEditable) return;
     var next = current == null ? 'veg' : current === 'veg' ? 'nonveg' : current === 'nonveg' ? 'egg' : null;
     try {
       var res = await supabase.from('dishes_master').upsert({ dish_name: dishName, diet: next }, { onConflict: 'dish_name' });
@@ -1179,6 +1191,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // the overwrite.
   async function savePackage(force) {
     if (!selPkg || saving) return;
+    if (pkgLock.locked) return; // locked — nothing should have gone dirty in the first place
     if (!force && lastKnownPkgRef.current) {
       try {
         var checkRes = await supabase.from('menu_packages').select('sections, dishes').eq('name', selPkg).single();
@@ -1258,7 +1271,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // user stops making changes, not on every keystroke/reorder.
   var autosaveTimerRef = useRef(null);
   useEffect(function() {
-    if (!dirty || !isAdmin || saving) return;
+    if (!dirty || !pkgEditable || saving) return;
     if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
     autosaveTimerRef.current = setTimeout(function() { savePackage(); }, 1200);
     return function() { if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current); };
@@ -1271,7 +1284,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // keystroke woke it up. Listing `saving` makes that false->true->false
   // transition itself re-check "still dirty? schedule it" right away.
   // eslint-disable-next-line
-  }, [dirty, editorSections, isAdmin, saving]);
+  }, [dirty, editorSections, pkgEditable, saving]);
 
   // Switching packages while an edit is still debouncing would otherwise
   // silently drop it (the editor reloads from source on selPkg change) — flush
@@ -1357,6 +1370,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
 
   async function deletePackage() {
     if (!selPkg) return;
+    if (pkgLock.locked) { alert('This package is locked. Unlock it first.'); return; }
     if (dirty) { alert('Save or discard current changes first.'); return; }
     var usage = pkgUsageCount(selPkg);
     var warn = 'Permanently delete package "' + selPkg + '"?';
@@ -1379,6 +1393,57 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       alert('Delete failed: ' + (e.message || e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  // ── Package lock (V95) ─────────────────────────────────────────────
+  // Locking needs no code — any admin can freeze a package they just
+  // finished. Unlocking does, so a frozen package stays frozen for anyone
+  // who doesn't know the shared code, admins included. No code configured
+  // yet (Access Manager's Package Unlock Code is blank) falls back to a
+  // plain confirmation, same fallback pattern as the FP re-open code.
+  var [pkgUnlockPrompt, setPkgUnlockPrompt] = useState(null); // { attempt, error } | null
+  var [pkgLockSaving, setPkgLockSaving] = useState(false);
+  async function lockSelectedPackage() {
+    if (!selPkg || pkgLock.locked || pkgLockSaving) return;
+    if (dirty) { alert('Save or discard current changes first.'); return; }
+    setPkgLockSaving(true);
+    try {
+      await setPackageLock(selPkg, true, currentUser?.name || null);
+      // A pending bulk-move selection is itself a half-finished edit —
+      // clear it along with the lock so the (now-hidden) toolbar can't be
+      // left pointing at stale picks.
+      setSelectedDishes({});
+    } catch (e) {
+      alert('Could not lock: ' + (e.message || e));
+    } finally {
+      setPkgLockSaving(false);
+    }
+  }
+  function openUnlockPrompt() {
+    if (!selPkg || !pkgLock.locked) return;
+    setPkgUnlockPrompt({ attempt: '', error: '' });
+  }
+  async function confirmUnlockSelectedPackage() {
+    if (!selPkg || pkgLockSaving) return;
+    var required = (APP_SETTINGS.package_unlock_code || '').trim();
+    if (required) {
+      var typed = ((pkgUnlockPrompt && pkgUnlockPrompt.attempt) || '').trim();
+      if (typed !== required) {
+        setPkgUnlockPrompt(function(p) { return { ...(p || { attempt: '' }), error: 'Wrong code.' }; });
+        return;
+      }
+    } else if (!window.confirm('Unlock package "' + selPkg + '"?')) {
+      return;
+    }
+    setPkgLockSaving(true);
+    try {
+      await setPackageLock(selPkg, false, null);
+      setPkgUnlockPrompt(null);
+    } catch (e) {
+      alert('Could not unlock: ' + (e.message || e));
+    } finally {
+      setPkgLockSaving(false);
     }
   }
 
@@ -1503,8 +1568,10 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     if (csvSaving || csvRows.length === 0) return;
     var pkgs = csvPackagesAffected();
     var existing = pkgs.filter(function(p) { return p.existing; }).map(function(p) { return p.name; });
+    var lockedNames = pkgs.filter(function(p) { return p.existing && getPackageLock(p.name).locked; }).map(function(p) { return p.name; });
     var warn = 'Import ' + csvRows.length + ' rows into ' + pkgs.length + ' package(s)?';
     if (existing.length > 0) warn += '\n\n⚠ REPLACES existing packages: ' + existing.join(', ') + '. Sections/dishes not in the CSV will be removed from these packages.';
+    if (lockedNames.length > 0) warn += '\n\n🔒 Locked, will be SKIPPED: ' + lockedNames.join(', ') + '. Unlock first to include them.';
     warn += '\n\nInventory mappings and Hindi are written for resolved rows. Ops items not found → dish imports without inventory mapping (can map later in Dish library).';
     if (!window.confirm(warn)) return;
 
@@ -1518,6 +1585,18 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       // re-import (see csvImportSection.js's header for the bug this fixes).
       var byPkg = buildCsvImportSections(csvRows, function(pkgName) {
         return MENU_PACKAGES[pkgName] ? getSectionsForPackage(pkgName) : [];
+      });
+      // A locked package's own definition can't be touched by anyone until
+      // unlocked — CSV import is a bulk write straight onto menu_packages
+      // and used to go around that guard entirely (it's the only mutation
+      // path here that spans many packages in one go, not just the
+      // currently-open one, so the per-control pkgEditable gates elsewhere
+      // in this file never saw it). Drop locked packages from the import
+      // set before any write happens; every other package in the same CSV
+      // still imports normally.
+      var lockedSkippedNames = [];
+      Object.keys(byPkg).forEach(function(pkgName) {
+        if (getPackageLock(pkgName).locked) { lockedSkippedNames.push(pkgName); delete byPkg[pkgName]; }
       });
 
       // 2. Ensure every dish exists in dishes_master, via the same shared
@@ -1596,6 +1675,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       await refreshMenuPackages();
       var issueCount = Object.keys(subStepIssues).length;
       var doneMsg = 'Import complete: ' + csvRows.length + ' rows into ' + Object.keys(byPkg).length + ' package(s).';
+      if (lockedSkippedNames.length > 0) doneMsg += ' Skipped (locked): ' + lockedSkippedNames.join(', ') + '.';
       if (issueCount > 0) doneMsg += ' Note: ' + issueCount + ' row(s) had Hindi name or store-mapping save issues — check console for details.';
       alert(doneMsg);
       setCsvOpen(false);
@@ -2048,16 +2128,21 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                       {!dirty && !saving && (
                         <span style={{ fontSize: 11, color: C.green, padding: "3px 8px", borderRadius: 10, background: C.greenBg, border: "1px solid " + C.greenBorder, fontWeight: 600 }}>✓ {T2("saved")}</span>
                       )}
+                      {pkgLock.locked && (
+                        <span title={pkgLock.locked_by ? T2("Locked by") + " " + pkgLock.locked_by : T2("Locked")}
+                          style={{ fontSize: 11, color: C.red, padding: "3px 8px", borderRadius: 10, background: C.redBg, border: "1px solid " + C.redBorder, fontWeight: 600 }}>🔒 {T2("Locked")}</span>
+                      )}
+
                       {dirty && isAdmin && (
                         <button onClick={discardChanges}
                           style={{ padding: "6px 12px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{T2("Discard")}</button>
                       )}
 
-                      {isAdmin && (
+                      {pkgEditable && (
                         <button onClick={addSection}
                           style={{ padding: "6px 12px", borderRadius: 6, background: C.wine, border: "none", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>+ {T2("Section")}</button>
                       )}
-                      {isAdmin && (
+                      {pkgEditable && (
                         <button onClick={function(){ setCatPickerOpen(true); loadCatalogueForPicker(); }}
                           title={T2("Pull a section (and its dishes) in from the master catalogue")}
                           style={{ padding: "6px 12px", borderRadius: 6, background: C.surface, border: "1px solid " + C.wine, color: C.wine, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
@@ -2066,10 +2151,19 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                       )}
                       {isAdmin && (
                         <button onClick={duplicatePackage} disabled={saving || dirty}
-                          title={dirty ? T2("Save changes first") : T2("Duplicate package")}
+                          title={dirty ? T2("Save changes first") : T2("Duplicate package — clones into a new, unlocked copy")}
                           style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>⧉ {T2("Duplicate")}</button>
                       )}
-                      {isAdmin && (
+                      {isAdmin && !pkgLock.locked && (
+                        <button onClick={lockSelectedPackage} disabled={saving || dirty || pkgLockSaving}
+                          title={dirty ? T2("Save changes first") : T2("Lock this package — freezes it until unlocked with the code")}
+                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: (saving || dirty || pkgLockSaving) ? "not-allowed" : "pointer", opacity: (saving || dirty || pkgLockSaving) ? 0.5 : 1 }}>🔒 {T2("Lock")}</button>
+                      )}
+                      {isAdmin && pkgLock.locked && (
+                        <button onClick={openUnlockPrompt} disabled={pkgLockSaving}
+                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: pkgLockSaving ? "not-allowed" : "pointer", opacity: pkgLockSaving ? 0.5 : 1 }}>🔓 {T2("Unlock")}</button>
+                      )}
+                      {pkgEditable && (
                         <button onClick={deletePackage} disabled={saving || dirty}
                           title={dirty ? T2("Save changes first") : T2("Delete package")}
                           style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 12, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>🗑 {T2("Delete")}</button>
@@ -2090,7 +2184,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
 
                   {/* V66: Bulk-move toolbar — no longer needs position:sticky; it now lives
                       inside the non-scrolling header chrome, always visible already. */}
-                  {(function() {
+                  {pkgEditable && (function() {
                     var pickedNames = Object.keys(selectedDishes);
                     if (pickedNames.length === 0) return null;
                     return (
@@ -2144,7 +2238,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                       if (pkgQ && secMatchCount === 0) return null; // no match in this section while searching — hide it
                       var isExpanded = pkgQ ? true : !!expandedSecs[sec.id]; // force-open while searching; V74: collapsed by default otherwise
                       return (
-                        <SortableSection key={sec.id} id={sec.id} disabled={!isAdmin}>
+                        <SortableSection key={sec.id} id={sec.id} disabled={!pkgEditable}>
                         {function(dnd) { return (
                         <div ref={dnd.setNodeRef} style={{ ...dnd.style, border: "1px solid " + C.border, borderRadius: 10, background: C.surface, marginBottom: 10 }}>
                           {/* Section header — always visible; click anywhere on the row (except
@@ -2155,7 +2249,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                             <span style={{ color: C.muted, fontSize: 11, width: 14, textAlign: "center", flexShrink: 0, userSelect: "none" }}>
                               {isExpanded ? "▾" : "▸"}
                             </span>
-                            {isAdmin && (
+                            {pkgEditable && (
                               <span data-noexpand {...dnd.attributes} {...dnd.listeners}
                                 title={T2("Drag to reorder")}
                                 style={{ cursor: dnd.isDragging ? 'grabbing' : 'grab', color: C.muted, fontSize: 14, padding: '0 4px', userSelect: 'none', touchAction: 'none' }}>⋮⋮</span>
@@ -2165,7 +2259,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                               onChange={function(e) { renameSection(sec.id, e.target.value); }}
                               onClick={function(e) { e.stopPropagation(); }}
                               placeholder={T2("Section name")}
-                              disabled={!isAdmin}
+                              disabled={!pkgEditable}
                               style={{ padding: "4px 8px", borderRadius: 5, border: "1px solid " + C.border, background: C.surface, fontSize: 13, fontWeight: 600, color: C.text, minWidth: 140, flex: "0 1 auto" }}
                             />
                             {sec.catalogue_section_id && (
@@ -2180,7 +2274,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                               ⚙
                             </button>
                             <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>{pkgQ ? (secMatchCount + " / " + sec.dishes.length) : sec.dishes.length} {T2("dishes")}</span>
-                            {isAdmin && (
+                            {pkgEditable && (
                               <button data-noexpand onClick={function() { deleteSection(sec.id); }}
                                 title={T2("Delete section")}
                                 style={{ padding: "2px 8px", background: "transparent", border: "none", color: C.red, cursor: "pointer", fontSize: 16, lineHeight: 1 }}>×</button>
@@ -2214,24 +2308,24 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                               var isPicked = !!selectedDishes[d];
                               var isEditingThis = !!editingDish && !editingDish.subId && editingDish.secId === sec.id && editingDish.name === d;
                               return (
-                                <SortableDish key={d} id={d} disabled={!isAdmin}>
+                                <SortableDish key={d} id={d} disabled={!pkgEditable}>
                                 {function(dnd2) { return (
                                 <div ref={dnd2.setNodeRef} style={{ ...dnd2.style, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px", borderTop: "1px solid " + C.borderLight, gap: 8, cursor: 'pointer', background: isPicked ? C.blueBg : (dnd2.isDragging ? C.bg : 'transparent') }}
                                   onClick={function(e) { if (e.target.closest('[data-nomap]')) return; setMappingDish(d); }}
                                   title={T2('Click to edit Hindi / SOP / Inventory mapping')}>
                                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0, flex: 1 }}>
-                                    {isAdmin && (
+                                    {pkgEditable && (
                                       <span data-nomap {...dnd2.attributes} {...dnd2.listeners}
                                         title={T2("Drag to reorder")}
                                         style={{ cursor: dnd2.isDragging ? 'grabbing' : 'grab', color: C.faint, fontSize: 12, padding: '0 2px', userSelect: 'none', touchAction: 'none', flexShrink: 0 }}>⋮⋮</span>
                                     )}
-                                    {isAdmin && (
+                                    {pkgEditable && (
                                       <input data-nomap type="checkbox" checked={isPicked}
                                         onChange={function() { toggleDishSelect(d); }}
                                         onClick={function(e) { e.stopPropagation(); }}
                                         style={{ margin: 0, cursor: 'pointer', flexShrink: 0 }} />
                                     )}
-                                    {isAdmin ? (
+                                    {pkgEditable ? (
                                       <button data-nomap onClick={function() { cycleDishVeg(d, diet); }}
                                         title={dietLabel + ' — click to mark ' + dietNext}
                                         style={{ width: 10, height: 10, borderRadius: "50%", flexShrink: 0, padding: 0, cursor: "pointer",
@@ -2253,7 +2347,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                     ) : (
                                       <span style={{ fontSize: 13, color: C.text }}>{d}</span>
                                     )}
-                                    {isAdmin && !isEditingThis && (
+                                    {pkgEditable && !isEditingThis && (
                                       <button data-nomap onClick={function(e) { e.stopPropagation(); startEditDish(sec.id, d); }}
                                         title={T2("Rename in this package")}
                                         style={{ padding: "1px 4px", background: "transparent", border: "none", color: C.faint, cursor: "pointer", fontSize: 11, lineHeight: 1, flexShrink: 0 }}>✎</button>
@@ -2263,7 +2357,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                     {sopRecipe && <span title={T2('Mapped SOP recipe') + (sopRecipe.cat ? ' · ' + sopRecipe.cat.name : '')} style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>→ {sopRecipe.n}</span>}
                                     <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 4, background: badgeBg, color: badgeC }}>{badgeLbl}</span>
                                   </div>
-                                  {isAdmin && (
+                                  {pkgEditable && (
                                     <button data-nomap onClick={function() { removeDishFromSection(sec.id, d); }}
                                       title={T2("Remove")}
                                       style={{ padding: "2px 8px", background: "transparent", border: "none", color: C.muted, cursor: "pointer", fontSize: 16, lineHeight: 1, flexShrink: 0 }}>×</button>
@@ -2277,7 +2371,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                             </DndContext>
 
                             {/* Add dish row */}
-                            {isAdmin && (
+                            {pkgEditable && (
                               <div style={{ padding: "8px 12px", borderTop: "1px solid " + C.borderLight, background: C.bg, borderRadius: "0 0 10px 10px" }}>
                                 <div style={{ display: "flex", gap: 6 }}>
                                   <input
@@ -2307,7 +2401,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                       value={sub.name}
                                       onChange={function(e) { renameSubsection(sec.id, sub.id, e.target.value); }}
                                       placeholder={T2("Subsection name")}
-                                      disabled={!isAdmin}
+                                      disabled={!pkgEditable}
                                       style={{ padding: "3px 7px", borderRadius: 5, border: "1px solid " + C.border, background: C.surface, fontSize: 12, fontWeight: 600, color: C.text, minWidth: 120, flex: "0 1 auto" }}
                                     />
                                     {sub.catalogue_section_id && (
@@ -2322,7 +2416,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                       ⚙
                                     </button>
                                     <span style={{ fontSize: 11, color: C.muted, marginLeft: "auto" }}>{sub.dishes.length} {T2("dishes")}</span>
-                                    {isAdmin && (
+                                    {pkgEditable && (
                                       <button onClick={function() { deleteSubsection(sec.id, sub.id); }}
                                         title={T2("Delete subsection")}
                                         style={{ padding: "2px 8px", background: "transparent", border: "none", color: C.red, cursor: "pointer", fontSize: 15, lineHeight: 1 }}>×</button>
@@ -2351,13 +2445,13 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                         onClick={function(e) { if (e.target.closest('[data-nomap]')) return; setMappingDish(d); }}
                                         title={T2('Click to edit Hindi / SOP / Inventory mapping')}>
                                         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0, flex: 1 }}>
-                                          {isAdmin && (
+                                          {pkgEditable && (
                                             <input data-nomap type="checkbox" checked={isPicked}
                                               onChange={function() { toggleDishSelect(d); }}
                                               onClick={function(e) { e.stopPropagation(); }}
                                               style={{ margin: 0, cursor: 'pointer', flexShrink: 0 }} />
                                           )}
-                                          {isAdmin ? (
+                                          {pkgEditable ? (
                                             <button data-nomap onClick={function(e) { e.stopPropagation(); cycleDishVeg(d, diet); }}
                                               title={dietLabel + ' — click to mark ' + dietNext}
                                               style={{ width: 10, height: 10, borderRadius: "50%", flexShrink: 0, padding: 0, cursor: "pointer",
@@ -2379,7 +2473,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                           ) : (
                                             <span style={{ fontSize: 12, color: C.text }}>{d}</span>
                                           )}
-                                          {isAdmin && !isEditingThis && (
+                                          {pkgEditable && !isEditingThis && (
                                             <button data-nomap onClick={function(e) { e.stopPropagation(); startEditDish(sec.id, d, sub.id); }}
                                               title={T2("Rename in this package")}
                                               style={{ padding: "1px 4px", background: "transparent", border: "none", color: C.faint, cursor: "pointer", fontSize: 11, lineHeight: 1, flexShrink: 0 }}>✎</button>
@@ -2389,7 +2483,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                           {sopRecipe && <span title={T2('Mapped SOP recipe') + (sopRecipe.cat ? ' · ' + sopRecipe.cat.name : '')} style={{ fontSize: 11, color: C.muted, fontStyle: 'italic' }}>→ {sopRecipe.n}</span>}
                                           <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 4, background: badgeBg, color: badgeC }}>{badgeLbl}</span>
                                         </div>
-                                        {isAdmin && (
+                                        {pkgEditable && (
                                           <button data-nomap onClick={function(e) { e.stopPropagation(); removeDishFromSubsection(sec.id, sub.id, d); }}
                                             title={T2("Remove")}
                                             style={{ padding: "1px 7px", background: "transparent", border: "none", color: C.muted, cursor: "pointer", fontSize: 14, lineHeight: 1, flexShrink: 0 }}>×</button>
@@ -2397,7 +2491,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                       </div>
                                     );
                                   })}
-                                  {isAdmin && (
+                                  {pkgEditable && (
                                     <div style={{ display: "flex", gap: 6, padding: "6px 10px", borderTop: "1px solid " + C.borderLight }}>
                                       <input
                                         list={"dishopts_" + sec.id}
@@ -2414,7 +2508,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                                 </div>
                               );
                             })}
-                            {isAdmin && (
+                            {pkgEditable && (
                               <div style={{ padding: "0 12px 10px" }}>
                                 <button onClick={function() { addSubsection(sec.id); }}
                                   style={{ padding: "5px 12px", borderRadius: 6, background: "transparent", border: "1px dashed " + C.border, color: C.muted, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
@@ -2526,8 +2620,8 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                 <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>{T2('SOP / Inventory default')}</div>
                 <select value={sec.sop_category || ''}
                   onChange={function(e) { setSectionCategory(sec.id, e.target.value); }}
-                  disabled={!isAdmin}
-                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.blueBorder, background: C.blueBg, fontSize: 12, color: C.blue, fontWeight: 600, cursor: isAdmin ? "pointer" : "default" }}>
+                  disabled={!pkgEditable}
+                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.blueBorder, background: C.blueBg, fontSize: 12, color: C.blue, fontWeight: 600, cursor: pkgEditable ? "pointer" : "default" }}>
                   <option value="">— {T2("pick default")} —</option>
                   {catOptions.map(function(c) { return <option key={c} value={c}>SOP · {c}</option>; })}
                   <option value="__inventory__">{T2("Inventory (Stores)")}</option>
@@ -2538,8 +2632,8 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                 <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>{T2('Proposal builder tab')}</div>
                 <select value={sec.sales_dept || 'kit'}
                   onChange={function(e) { setSectionDept(sec.id, e.target.value); }}
-                  disabled={!isAdmin}
-                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.goldBorder, background: C.goldBg, fontSize: 12, color: C.gold, fontWeight: 600, cursor: isAdmin ? "pointer" : "default" }}>
+                  disabled={!pkgEditable}
+                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.goldBorder, background: C.goldBg, fontSize: 12, color: C.gold, fontWeight: 600, cursor: pkgEditable ? "pointer" : "default" }}>
                   {SALES_DEPTS.map(function(d) { return <option key={d.id} value={d.id}>{d.icon} {d.name}</option>; })}
                 </select>
                 <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>{T2("Which dept tab this section's dishes show up under when building a proposal from this package.")}</div>
@@ -2550,7 +2644,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                   <div style={{ fontSize: 11, fontWeight: 600, color: C.text, marginBottom: 6 }}>
                     🔗 {T2('Linked to catalogue section')}{catSecNames[sec.catalogue_section_id] ? ': ' + catSecNames[sec.catalogue_section_id] : ''}
                   </div>
-                  {isAdmin && (
+                  {pkgEditable && (
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={function() { resyncSection(sec); }} disabled={!!resyncing[sec.id]}
                         style={{ flex: 1, padding: "7px 10px", borderRadius: 7, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: resyncing[sec.id] ? "wait" : "pointer" }}>
@@ -2563,7 +2657,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                     </div>
                   )}
                 </div>
-              ) : isAdmin && (
+              ) : pkgEditable && (
                 <div style={{ padding: "10px 12px", borderRadius: 8, background: C.bg, border: "1px dashed " + C.border }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: C.text, marginBottom: 2 }}>{T2('Not linked to a catalogue section')}</div>
                   <div style={{ fontSize: 10, color: C.faint, marginBottom: 8 }}>
@@ -2609,8 +2703,8 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                 <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>{T2('Proposal builder tab')}</div>
                 <select value={sub.sales_dept || ''}
                   onChange={function(e) { setSubsectionDept(sec.id, sub.id, e.target.value); }}
-                  disabled={!isAdmin}
-                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.goldBorder, background: C.goldBg, fontSize: 12, color: C.gold, fontWeight: 600, cursor: isAdmin ? "pointer" : "default" }}>
+                  disabled={!pkgEditable}
+                  style={{ width: '100%', padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.goldBorder, background: C.goldBg, fontSize: 12, color: C.gold, fontWeight: 600, cursor: pkgEditable ? "pointer" : "default" }}>
                   <option value="">{'— ' + T2('inherit from') + ' "' + sec.name + '" (' + (SALES_DEPT_MAP[sec.sales_dept || 'kit'] || {}).name + ') —'}</option>
                   {SALES_DEPTS.map(function(d) { return <option key={d.id} value={d.id}>{d.icon} {d.name}</option>; })}
                 </select>
@@ -2622,7 +2716,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                   <div style={{ fontSize: 11, fontWeight: 600, color: C.text, marginBottom: 6 }}>
                     🔗 {T2('Linked to catalogue section')}{catSecNames[sub.catalogue_section_id] ? ': ' + catSecNames[sub.catalogue_section_id] : ''}
                   </div>
-                  {isAdmin && (
+                  {pkgEditable && (
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={function() { resyncSubsection(sec, sub); }} disabled={!!resyncing[resyncKey]}
                         style={{ flex: 1, padding: "7px 10px", borderRadius: 7, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: resyncing[resyncKey] ? "wait" : "pointer" }}>
@@ -2635,7 +2729,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                     </div>
                   )}
                 </div>
-              ) : isAdmin && (
+              ) : pkgEditable && (
                 <div style={{ padding: "10px 12px", borderRadius: 8, background: C.bg, border: "1px dashed " + C.border }}>
                   <div style={{ fontSize: 11, fontWeight: 600, color: C.text, marginBottom: 2 }}>{T2('Not linked to a catalogue section')}</div>
                   <div style={{ fontSize: 10, color: C.faint, marginBottom: 8 }}>
@@ -2815,6 +2909,39 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
               <button onClick={function() { setPkgConflict(null); savePackage(true); }}
                 style={{ padding: "7px 16px", borderRadius: 8, background: C.red, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
                 {T2("Overwrite anyway")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pkgUnlockPrompt && (
+        <div onClick={function() { if (!pkgLockSaving) setPkgUnlockPrompt(null); }}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div onClick={function(e) { e.stopPropagation(); }}
+            style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 360, width: "100%", boxShadow: "0 12px 40px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: C.text, marginBottom: 8 }}>🔓 {T2("Unlock")} "{selPkg}"</div>
+            {(APP_SETTINGS.package_unlock_code || '').trim() ? (
+              <>
+                <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 10 }}>{T2("Enter the package unlock code (set in Access Manager).")}</div>
+                <input autoFocus type="password" value={pkgUnlockPrompt.attempt}
+                  onChange={function(e) { setPkgUnlockPrompt(function(p) { return { ...p, attempt: e.target.value, error: '' }; }); }}
+                  onKeyDown={function(e) { if (e.key === 'Enter') confirmUnlockSelectedPackage(); }}
+                  placeholder={T2("Code")}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid " + C.border, fontSize: 13, color: C.text, background: C.bg, boxSizing: "border-box", marginBottom: 6 }} />
+                {pkgUnlockPrompt.error && <div style={{ fontSize: 11.5, color: C.red, marginBottom: 8 }}>{pkgUnlockPrompt.error}</div>}
+              </>
+            ) : (
+              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 14 }}>{T2("No unlock code is set yet — confirm to unlock.")}</div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
+              <button onClick={function() { setPkgUnlockPrompt(null); }} disabled={pkgLockSaving}
+                style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                {T2("Cancel")}
+              </button>
+              <button onClick={confirmUnlockSelectedPackage} disabled={pkgLockSaving}
+                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: pkgLockSaving ? "wait" : "pointer", opacity: pkgLockSaving ? 0.6 : 1 }}>
+                {pkgLockSaving ? T2("Unlocking…") : T2("Unlock")}
               </button>
             </div>
           </div>

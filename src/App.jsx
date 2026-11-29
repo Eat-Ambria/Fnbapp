@@ -10,7 +10,7 @@ import { getQueueSize, replayQueue, getLostWriteCount, clearLostWriteCount, enqu
 
 // Data
 import { C, hydrateConstants } from './data/constants.js';
-import { MENU_PACKAGES, hydrateMenuPackages, hydrateMenuPackageSections, hydrateMenuPackageNoAutoOverrides, hydrateMenuPackageAltGroupOverrides, refreshMenuPackages } from './data/menuPackages.js';
+import { MENU_PACKAGES, hydrateMenuPackages, hydrateMenuPackageSections, hydrateMenuPackageNoAutoOverrides, hydrateMenuPackageAltGroupOverrides, hydrateMenuPackageLocks, refreshMenuPackages } from './data/menuPackages.js';
 import { hydrateSalesConfigs } from './data/salesConfig.js';
 import { EMPLOYEE_DB_INIT, hydrateStaffData } from './data/staffData.js';
 import { hydrateRecipeData, subscribeRecipeRealtime, subscribeDishMetaRealtime, RECIPE_DB } from './data/recipeData.js';
@@ -872,6 +872,7 @@ export default function App() {
         hydrateMenuPackageSections(cfg.menuSections);
         hydrateMenuPackageNoAutoOverrides(cfg.menuNoAutoOverrides);
         hydrateMenuPackageAltGroupOverrides(cfg.menuAltGroupOverrides);
+        hydrateMenuPackageLocks(cfg.menuPackageLocks);
         hydrateSalesConfigs(cfg.salesConfigs);
         hydrateStaffData({ groomingChecks: (cfg.checklists || {}).grooming || [], homeVenues: cfg.homeVenues });
         hydratePermissions(cfg.roleDefinitions);

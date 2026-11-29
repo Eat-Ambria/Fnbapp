@@ -43,6 +43,43 @@ let MENU_PACKAGE_NO_AUTO_OVERRIDES = {};
 // catalogue default. Hydrated from menu_packages.alt_group_overrides.
 let MENU_PACKAGE_ALT_GROUP_OVERRIDES = {};
 
+// Per-package lock state — a locked package's own definition (dishes,
+// sections, pricing) can't be edited until unlocked with the shared
+// package_unlock_code (Access Manager's Security card, app_settings table —
+// same pattern as the existing FP re-open code). Deliberately does NOT
+// affect any event/proposal already built from this package — those stay
+// editable in their own Menu Builder regardless; locking only freezes the
+// template itself. Shape: { [pkgName]: { locked, locked_by, locked_at } }.
+// Hydrated on boot via hydrateMenuPackageLocks(cfg.menuPackageLocks), kept
+// fresh by refreshMenuPackages() and by setPackageLock's own write below.
+let MENU_PACKAGE_LOCKS = {};
+
+function hydrateMenuPackageLocks(locksMap) {
+  if (!locksMap || typeof locksMap !== 'object') return;
+  Object.keys(MENU_PACKAGE_LOCKS).forEach(k => delete MENU_PACKAGE_LOCKS[k]);
+  Object.assign(MENU_PACKAGE_LOCKS, locksMap);
+  notifyMenuPackagesRefreshed();
+}
+
+function getPackageLock(pkgName) {
+  return (pkgName && MENU_PACKAGE_LOCKS[pkgName]) || { locked: false, locked_by: null, locked_at: null };
+}
+
+// locked: true to lock, false to unlock. lockedByName is recorded only when
+// locking (who froze it) — unlocking clears it rather than attributing the
+// unlock, since the unlock code is shared/admin-wide, not personal.
+async function setPackageLock(pkgName, locked, lockedByName) {
+  if (!pkgName) return;
+  var patch = locked
+    ? { locked: true, locked_by: lockedByName || null, locked_at: new Date().toISOString() }
+    : { locked: false, locked_by: null, locked_at: null };
+  var res = await supabase.from('menu_packages').update(patch).eq('name', pkgName);
+  if (res.error) throw res.error;
+  var wholeMap = Object.assign({}, MENU_PACKAGE_LOCKS);
+  wholeMap[pkgName] = patch;
+  hydrateMenuPackageLocks(wholeMap);
+}
+
 // True from the first real hydrateMenuPackageSections() call onward (boot's
 // own call included) — lets a consumer tell "this package genuinely has no
 // custom sections" apart from "sections haven't loaded yet", which an empty
@@ -192,10 +229,12 @@ async function refreshMenuPackages() {
     const sections = {};
     const noAutoOverrides = {};
     const altGroupOverrides = {};
+    const locks = {};
     rows.forEach(r => {
       pkgMap[r.name] = typeof r.dishes === 'string' ? JSON.parse(r.dishes || '[]') : (r.dishes || []);
       groups[r.name] = typeof r.dish_groups === 'string' ? JSON.parse(r.dish_groups || '{}') : (r.dish_groups || {});
       meta[r.name]   = { tier: r.tier || null, id: r.id || null };
+      locks[r.name]  = { locked: !!r.locked, locked_by: r.locked_by || null, locked_at: r.locked_at || null };
       if (r.sections != null) {
         try {
           sections[r.name] = typeof r.sections === 'string' ? JSON.parse(r.sections) : r.sections;
@@ -216,6 +255,7 @@ async function refreshMenuPackages() {
     hydrateMenuPackageSections(sections);
     hydrateMenuPackageNoAutoOverrides(noAutoOverrides);
     hydrateMenuPackageAltGroupOverrides(altGroupOverrides);
+    hydrateMenuPackageLocks(locks);
     return true;
   } catch (e) {
     console.warn('[menuPackages] refresh err:', e);
@@ -256,14 +296,18 @@ export {
   MENU_PACKAGE_META,
   MENU_PACKAGE_NO_AUTO_OVERRIDES,
   MENU_PACKAGE_ALT_GROUP_OVERRIDES,
+  MENU_PACKAGE_LOCKS,
   hydrateMenuPackages,
   hydrateMenuPackageSections,
   hydrateMenuPackageNoAutoOverrides,
   hydrateMenuPackageAltGroupOverrides,
+  hydrateMenuPackageLocks,
   getNoAutoSelectOverride,
   setNoAutoSelectOverride,
   getAltGroupOverride,
   setAltGroupOverride,
+  getPackageLock,
+  setPackageLock,
   isMenuPackageSectionsHydrated,
   refreshMenuPackages,
   describeEventMenu

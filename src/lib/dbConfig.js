@@ -392,6 +392,7 @@ export async function loadAllConfig() {
     menuSections:       (function() { var s = {}; (menuPackagesRaw||[]).filter(function(r){return r.is_active!==false;}).forEach(function(r){ var raw = r.sections; if (raw == null) return; try { s[r.name] = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(e) { console.warn('[menu_packages] sections parse failed for', r.name, e); } }); return s; })(),
     menuNoAutoOverrides: (function() { var o = {}; (menuPackagesRaw||[]).filter(function(r){return r.is_active!==false;}).forEach(function(r){ var raw = r.no_auto_select_overrides; if (raw == null) return; try { o[r.name] = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(e) { console.warn('[menu_packages] no_auto_select_overrides parse failed for', r.name, e); } }); return o; })(),
     menuAltGroupOverrides: (function() { var o = {}; (menuPackagesRaw||[]).filter(function(r){return r.is_active!==false;}).forEach(function(r){ var raw = r.alt_group_overrides; if (raw == null) return; try { o[r.name] = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch(e) { console.warn('[menu_packages] alt_group_overrides parse failed for', r.name, e); } }); return o; })(),
+    menuPackageLocks:   (function() { var o = {}; (menuPackagesRaw||[]).filter(function(r){return r.is_active!==false;}).forEach(function(r){ o[r.name] = { locked: !!r.locked, locked_by: r.locked_by || null, locked_at: r.locked_at || null }; }); return o; })(),
     vendors,
     recipeCategories,
     recipes:            transformRecipes(recipesRaw),

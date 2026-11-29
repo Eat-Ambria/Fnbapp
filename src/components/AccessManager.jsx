@@ -250,6 +250,25 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     setFpCodeSaving(false);
   }
 
+  // ── Menu package unlock code — same shared-code pattern as the FP re-open
+  // code above, just for the Menu Packages tab's own package-lock feature:
+  // once an admin locks a package, anyone (including other admins) needs
+  // this code to unlock it again and go back to editing its dishes/sections/
+  // pricing. Leave blank to allow unlocking with just a confirmation. ──
+  const [pkgCodeDraft, setPkgCodeDraft] = useState(APP_SETTINGS.package_unlock_code || "");
+  const [pkgCodeSaving, setPkgCodeSaving] = useState(false);
+  async function savePkgCode(){
+    var code = pkgCodeDraft.trim();
+    setPkgCodeSaving(true);
+    try{
+      var {error} = await supabase.from('app_settings').upsert({key:'package_unlock_code', value:code||null, updated_at:new Date().toISOString()}, {onConflict:'key'});
+      if(error) throw error;
+      setAppSetting('package_unlock_code', code);
+      logActivity('access', code?'Package unlock code updated':'Package unlock code cleared','package_code_update',{},currentUser?.id);
+    }catch(e){ window.alert('Save failed: '+e.message); }
+    setPkgCodeSaving(false);
+  }
+
   function updateDept(deptId, patch){
     var d = TEAM_DEPTS.find(x=>x.id===deptId);
     if(!d) return;
@@ -780,6 +799,22 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           <button onClick={saveFpCode} disabled={fpCodeSaving||fpCodeDraft.trim()===(APP_SETTINGS.fp_unlock_code||"")}
             style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",opacity:(fpCodeSaving||fpCodeDraft.trim()===(APP_SETTINGS.fp_unlock_code||""))?.5:1}}>
             {fpCodeSaving?T2("Saving…"):T2("Save")}
+          </button>
+        </div>
+      )}
+
+      {/* ══════ SECURITY — Menu package unlock code ══════ */}
+      {canAdd&&(
+        <div style={{background:C.darkCard,borderRadius:12,padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",border:`1px solid ${C.border}`}}>
+          <div style={{flex:"1 1 220px",minWidth:0}}>
+            <div style={{fontSize:13,fontWeight:700,color:C.text}}>📦 {T2("Package Unlock Code")}</div>
+            <div style={{fontSize:11,color:C.muted,marginTop:2}}>{T2("Required to unlock a menu package that's been locked in the Packages tab. Leave blank to allow unlocking with just a confirmation.")}</div>
+          </div>
+          <input value={pkgCodeDraft} onChange={e=>setPkgCodeDraft(e.target.value)} placeholder={T2("e.g. 4821")}
+            style={{width:140,padding:"9px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg}}/>
+          <button onClick={savePkgCode} disabled={pkgCodeSaving||pkgCodeDraft.trim()===(APP_SETTINGS.package_unlock_code||"")}
+            style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",opacity:(pkgCodeSaving||pkgCodeDraft.trim()===(APP_SETTINGS.package_unlock_code||""))?.5:1}}>
+            {pkgCodeSaving?T2("Saving…"):T2("Save")}
           </button>
         </div>
       )}
