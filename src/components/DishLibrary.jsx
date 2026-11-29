@@ -970,6 +970,23 @@ function DishLibrary(props) {
     try {
       var res = await supabase.from('dishes_master').insert({ dish_name: name }).select();
       if (res.error && res.error.code !== '23505') { alert('Save failed: ' + res.error.message); return; }
+      if (res.error && res.error.code === '23505') {
+        // A dish with this exact name already exists — almost always a
+        // retired one someone is trying to bring back by "adding" it again
+        // (the restore button not being obvious enough). Used to just patch
+        // the LOCAL is_active cache here and call it done, while the real
+        // row sitting in Supabase stayed retired — looked restored until
+        // the next reload (a new deploy, a different device, even just
+        // reopening the tab) re-fetched the true row and reverted it right
+        // back to retired, with no error ever shown. Reported as "I added
+        // it again but it keeps getting retired after every code change."
+        var restoreRes = await supabase.from('dishes_master').update({ is_active: true }).eq('dish_name', name).select();
+        if (restoreRes.error) throw restoreRes.error;
+        if (!restoreRes.data || restoreRes.data.length === 0) {
+          alert(T2('No existing dish named exactly "') + name + T2('" was found to restore — check spelling/capitalization.'));
+          return;
+        }
+      }
       upsertDishMaster(name, { is_active: true });
       setLocalBump(function(n) { return n + 1; });
       setDetailFor(name);
@@ -980,8 +997,16 @@ function DishLibrary(props) {
   async function handleRestore(name) {
     if (!isAdmin) return;
     try {
-      var res = await supabase.from('dishes_master').update({ is_active: true }).eq('dish_name', name);
+      // .select() so a name mismatch (retired under a slightly different
+      // spelling/capitalization) fails loudly instead of silently updating
+      // zero rows while the optimistic local-cache write below still makes
+      // it LOOK restored until the next reload reverts it.
+      var res = await supabase.from('dishes_master').update({ is_active: true }).eq('dish_name', name).select();
       if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) {
+        alert(T2('No dish named exactly "') + name + T2('" was found — check spelling/capitalization.'));
+        return;
+      }
       upsertDishMaster(name, { is_active: true });
       setLocalBump(function(n) { return n + 1; });
     } catch (e) { alert('Restore failed: ' + e.message); }
@@ -994,8 +1019,12 @@ function DishLibrary(props) {
     if (!isAdmin) return;
     if (!window.confirm(T2('Retire "') + name + T2('"?'))) return;
     try {
-      var res = await supabase.from('dishes_master').update({ is_active: false }).eq('dish_name', name);
+      var res = await supabase.from('dishes_master').update({ is_active: false }).eq('dish_name', name).select();
       if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) {
+        alert(T2('No dish named exactly "') + name + T2('" was found — check spelling/capitalization.'));
+        return;
+      }
       deactivateDish(name);
       setLocalBump(function(n) { return n + 1; });
     } catch (e) { alert('Retire failed: ' + e.message); }
