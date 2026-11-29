@@ -47,6 +47,9 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
   function toggleOpen(id) {
     setOpenIds(function (m) { var next = { ...m }; if (next[id]) delete next[id]; else next[id] = true; return next; });
   }
+  function forceOpenRow(id) {
+    setOpenIds(function (m) { if (m[id]) return m; return { ...m, [id]: true }; });
+  }
 
   var [query, setQuery] = useState('');
   var qLower = query.trim().toLowerCase();
@@ -125,23 +128,23 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
       <div>
         <div
           role="checkbox" aria-checked={checked} tabIndex={0}
-          onClick={function () { pick(item.id); }}
-          onKeyDown={function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(item.id); } }}
+          onClick={function () { pick(item.id); if (hasSubs) forceOpenRow(item.id); }}
+          onKeyDown={function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(item.id); if (hasSubs) forceOpenRow(item.id); } }}
           style={{ display: "flex", alignItems: "center", gap: 9, padding: depth ? "8px 10px 8px " + (10 + depth * 22) + "px" : "9px 10px",
             cursor: "pointer", background: checked ? color + "10" : "transparent", borderTop: depth ? "1px solid " + C.borderLight : "none", outline: "none" }}
           onMouseEnter={function (e) { if (!checked) e.currentTarget.style.background = C.surfaceHover; }}
           onMouseLeave={function (e) { e.currentTarget.style.background = checked ? color + "10" : "transparent"; }}>
           <Indicator checked={checked} />
-          <span style={{ flex: 1, fontSize: depth ? 12.5 : 13, fontWeight: checked ? 700 : 500, color: checked ? color : C.text }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: depth ? 12.5 : 13, fontWeight: checked ? 700 : 500, color: checked ? color : C.text }}>
             {item.name}{item.count != null ? <span style={{ color: C.faint, fontWeight: 500 }}> ({item.count})</span> : null}
+            {hasSubs && (
+              <span onClick={function (e) { e.stopPropagation(); toggleOpen(item.id); }}
+                title={open ? T2('Hide subsections') : T2('Show subsections')}
+                style={{ padding: 6, margin: -6 }}>
+                <Chevron open={open} />
+              </span>
+            )}
           </span>
-          {hasSubs && (
-            <span onClick={function (e) { e.stopPropagation(); toggleOpen(item.id); }}
-              title={open ? T2('Hide subsections') : T2('Show subsections')}
-              style={{ padding: 6, margin: -6 }}>
-              <Chevron open={open} />
-            </span>
-          )}
         </div>
         {hasSubs && open && (
           <div>
