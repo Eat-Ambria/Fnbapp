@@ -1920,6 +1920,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
               {hasItems && activeDeptTab === 'items' && (
                 <ItemsTab
                   T2={T2}
+                  currentUser={currentUser}
                   activeDept={activeDept}
                   searchQ={searchQ} setSearchQ={setSearchQ}
                   dietFilter={dietFilter} setDietFilter={setDietFilter}

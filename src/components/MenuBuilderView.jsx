@@ -693,6 +693,7 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
               {hasItems && activeSubTab === 'items' && (
                 <ItemsTab
                   T2={T2}
+                  currentUser={currentUser}
                   activeDept={activeDept}
                   searchQ={searchQ} setSearchQ={setSearchQ}
                   dietFilter={dietFilter} setDietFilter={setDietFilter}
@@ -872,8 +873,15 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 // ITEMS TAB — works for any item-having dept (kit/bev/bak/frt)
 // ═══════════════════════════════════════════════════════════════
-function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection }) {
+function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection }) {
   var isMobile = useIsMobile();
+  // "Add dish" (free-text create) and "Add section" are the only two places
+  // left that can create brand-new master catalogue data (a dish or a
+  // section) by typo or near-duplicate — admin only, by request. Everyone
+  // else still gets "Add to section" below, which only ever tags an EXISTING
+  // catalogue dish into an extra section for this event; it can never create
+  // a dish or touch the master catalogue.
+  var isAdmin = !!(currentUser && currentUser.role === 'admin');
   var deptTotal = deptCounts ? deptCounts.total : 0;
   // Read only by the template summary bar, which is commented out further down.
   // Kept here rather than deleted so uncommenting that block is a single edit:
@@ -1245,6 +1253,42 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
     }
   }
 
+  // "Add to section" — a lighter, non-admin-safe sibling of the "Add dish"
+  // modal above: fixed to one EXISTING catalogue dish (no editable name
+  // field, so it can never slide into create-a-new-dish), picked straight
+  // off that dish's own card instead of re-typing its name into search.
+  // Already selected in this menu → purely additive retag (onRetagDish),
+  // same as "Also show under these sections" above. Not yet selected →
+  // selects it AND tags it in one step (onAddExistingDish, which already
+  // accepts an array — see saveSectionOverride's canonicalization), never
+  // touching dish_section_links/the master catalogue either way.
+  var [pendingTag, setPendingTag] = useState(null); // { name, ids, initialIds, isSel } | null
+  var [tagSaving, setTagSaving] = useState(false);
+  function openAddToSection(d){
+    var isSelNow = !!selectedSet[d.name];
+    var current = isSelNow ? normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]) : [];
+    setPendingTag({ name: d.name, ids: current, initialIds: current, isSel: isSelNow });
+  }
+  async function confirmTag(){
+    if (!pendingTag || tagSaving) return;
+    var ids = pendingTag.ids || [];
+    var hadAny = (pendingTag.initialIds || []).length > 0;
+    if (ids.length === 0 && !hadAny) { setPendingTag(null); return; }
+    setTagSaving(true);
+    try {
+      if (pendingTag.isSel) {
+        if (onRetagDish) await onRetagDish(pendingTag.name, ids);
+      } else {
+        if (onAddExistingDish) await onAddExistingDish(pendingTag.name, ids);
+      }
+      setPendingTag(null);
+    } catch (e) {
+      sayFail(T2('Could not update that dish\'s sections'), e);
+    } finally {
+      setTagSaving(false);
+    }
+  }
+
   // V87 — add a whole catalogue section (with its subsections) at once,
   // placed under whichever pill the user picks.
   var [pendingSection, setPendingSection] = useState(null); // { catSectionId, targetId, customName } | null
@@ -1356,13 +1400,13 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
             active so a brand-new dish lands somewhere sensible by default.
             Hidden while an either-or pick is pending — "changing the menu
             further" is exactly what this does. */}
-        {!gated && (
+        {!gated && isAdmin && (
           <KButton size="sm" icon="plus" onClick={function(){ setPendingCustom({ name: '', catId: '', sectionId: activeSectionId || '', catalogueSectionId: '' }); }}
             style={{ padding: "10px 15px", borderRadius: K.rPill, fontSize: 13, flexShrink: 0, background: "#FFFFFF", borderColor: K.cardWarmLine }}>
             {T2("Add dish")}
           </KButton>
         )}
-        {!gated && onAddSectionFromLibrary && (
+        {!gated && isAdmin && onAddSectionFromLibrary && (
           <KButton size="sm" icon="layers" onClick={openSectionModal}
             style={{ padding: "10px 15px", borderRadius: K.rPill, fontSize: 13, flexShrink: 0, background: "#FFFFFF", borderColor: K.cardWarmLine }}>
             {T2("Add section")}
@@ -1665,7 +1709,7 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
             {displayAltGroup.dishes.map(function(d){
-              return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onToggle={onToggle} />;
+              return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
             })}
           </div>
         </div>
@@ -1690,7 +1734,7 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
                       {sub.dishes.map(function(d){
-                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onToggle={onToggle} />;
+                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
                       })}
                     </div>
                   </div>
@@ -1706,7 +1750,7 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
               {grp.dishes.map(function(d){
-                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onToggle={onToggle} />;
+                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
               })}
             </div>
           </div>
@@ -1733,7 +1777,7 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
                   {grp.dishes.map(function(d){
-                    return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onToggle={function(){ addFromCatalogueSearch(d); }} />;
+                    return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={function(){ addFromCatalogueSearch(d); }} />;
                   })}
                 </div>
               </div>
@@ -1856,6 +1900,51 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
         </div>
       )}
 
+      {/* "Add to section" — fixed-dish version of the modal above, opened
+          directly from a dish card. No name field, so there's no path from
+          here into creating a new dish. */}
+      {pendingTag && (
+        <div onClick={function(){ if (!tagSaving) setPendingTag(null); }}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div onClick={function(e){ e.stopPropagation(); }}
+            style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 420, width: "100%", maxHeight: "80vh", overflow: "auto", boxShadow: "0 12px 40px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: C.text, marginBottom: 4 }}>{T2("Add to section")}</div>
+            <div style={{ fontSize: 13, color: C.muted, marginBottom: 16 }}>{pendingTag.name}</div>
+            {placementGroups.length > 0 ? (
+              <>
+                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                  {pendingTag.isSel ? T2("Also show under these sections") : T2("Show this dish under")}
+                </div>
+                <div style={{ marginBottom: 18 }}>
+                  <SectionPillPicker groups={placementGroups} value={pendingTag.ids || []} multiSelect searchable
+                    onChange={function(id){ setPendingTag(function(p){
+                      var cur = p.ids || [];
+                      var next = cur.indexOf(id) === -1 ? cur.concat([id]) : cur.filter(function(x){ return x !== id; });
+                      return { ...p, ids: next };
+                    }); }}
+                    T2={T2} accent={C.wine} />
+                </div>
+              </>
+            ) : (
+              <div style={{ fontSize: 12.5, color: C.muted, marginBottom: 18 }}>{T2("No other sections to place it under yet.")}</div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button onClick={function(){ setPendingTag(null); }} disabled={tagSaving}
+                style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                {T2("Cancel")}
+              </button>
+              <button onClick={confirmTag}
+                disabled={tagSaving || ((pendingTag.ids || []).length === 0 && (pendingTag.initialIds || []).length === 0)}
+                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700,
+                  cursor: tagSaving ? "wait" : "pointer",
+                  opacity: (tagSaving || ((pendingTag.ids || []).length === 0 && (pendingTag.initialIds || []).length === 0)) ? 0.6 : 1 }}>
+                {tagSaving ? T2("Saving…") : (pendingTag.isSel ? T2("Update sections") : T2("Add to menu"))}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* V87 — add a whole Dish Library catalogue section (its own dishes plus
           any subsections') at once, placed under a chosen pill. */}
       {pendingSection && (
@@ -1920,7 +2009,7 @@ function ItemsTab({ T2, activeDept, setActiveDept, searchQ, setSearchQ, showAddo
 
 // V86 — dish card, extracted so it can render inside a subGroups cluster
 // (grouped by catalogue subsection) as well as a plain flat grid.
-function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle }) {
+function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onToggle }) {
   var inT = !!templateSet[d.name];
   var isSel = !!selectedSet[d.name];
   var isOut = !!(outsourcedSet && outsourcedSet[d.name]);
@@ -2035,6 +2124,14 @@ function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourc
                 background: isFoc ? K.ok : "transparent", color: isFoc ? "#FFFFFF" : K.textFaint,
                 border: "1px solid " + (isFoc ? K.ok : K.lineStrong) }}>
               🎁 {isFoc ? "FOC" : "Mark FOC"}
+            </span>
+          )}
+          {onAddToSection && !d.isPhantom && (
+            <span onClick={function(e){ e.stopPropagation(); onAddToSection(d); }}
+              title="Also show this dish under another catalogue section, for this menu only — never changes the master catalogue"
+              style={{ fontSize: 10, fontWeight: 700, padding: "3px 9px", borderRadius: K.rPill, cursor: "pointer",
+                background: "transparent", color: K.textFaint, border: "1px solid " + K.lineStrong }}>
+              🏷️ Add to section
             </span>
           )}
           {dietMeta && (
