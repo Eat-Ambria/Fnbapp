@@ -194,18 +194,27 @@ Deno.serve(async (req) => {
       // The matching menu_packages row (by name, same punctuation/case-
       // insensitive match the client uses elsewhere) — its flat dish list
       // for the print's "added beyond the package template" diff and
-      // department grouping, AND its `sections` overlay (package-specific
+      // department grouping, its `sections` overlay (package-specific
       // section definitions, hydrated client-side into MENU_PACKAGE_SECTIONS
       // by PublicFPHub.jsx) -- without it, a dish whose menu_section_overrides
       // tag points at one of THIS package's own section ids (rather than a
       // raw dish_catalogue_sections id) can never resolve, and silently
-      // lands in "Extras" instead of the section it was actually tagged to.
+      // lands in "Extras" instead of the section it was actually tagged to --
+      // AND its no_auto_select_overrides/alt_group_overrides (package-specific
+      // either-or substitutions, e.g. this package's own "Steam Rice ↔ Jeera
+      // Rice" swap, distinct from either dish's catalogue-wide no_auto_select/
+      // alt_group flag). Without these two, the diff drifted from the
+      // authenticated app's: a dish this package marks "pick one of several,
+      // never a silent default" printed as "removed" the moment the OTHER
+      // option in its pair was picked instead, and the picked option itself
+      // never printed as an addition — both wrong, and inconsistent with each
+      // other, since the authenticated app DOES have this override data.
       // Not found is not an error: an event can legitimately have no
       // resolvable package (free text, LMS mismatch).
-      let menuPackage: { name: string; dishes: string[]; sections: any } | null = null;
+      let menuPackage: { name: string; dishes: string[]; sections: any; noAutoSelectOverrides: any; altGroupOverrides: any } | null = null;
       const rawPkgName = event.menu_package;
       if (rawPkgName) {
-        const pkgRows = await fetchAllRows(() => sb.from("menu_packages").select("name, dishes, sections").eq("is_active", true));
+        const pkgRows = await fetchAllRows(() => sb.from("menu_packages").select("name, dishes, sections, no_auto_select_overrides, alt_group_overrides").eq("is_active", true));
         const wanted = normalizePkgName(rawPkgName);
         const match = pkgRows.find((r: any) => r.name === rawPkgName) ||
           pkgRows.find((r: any) => normalizePkgName(r.name) === wanted);
@@ -216,7 +225,17 @@ Deno.serve(async (req) => {
             try { sections = typeof match.sections === "string" ? JSON.parse(match.sections) : match.sections; }
             catch (_e) { sections = null; }
           }
-          menuPackage = { name: match.name, dishes, sections };
+          let noAutoSelectOverrides: any = null;
+          if (match.no_auto_select_overrides != null) {
+            try { noAutoSelectOverrides = typeof match.no_auto_select_overrides === "string" ? JSON.parse(match.no_auto_select_overrides) : match.no_auto_select_overrides; }
+            catch (_e) { noAutoSelectOverrides = null; }
+          }
+          let altGroupOverrides: any = null;
+          if (match.alt_group_overrides != null) {
+            try { altGroupOverrides = typeof match.alt_group_overrides === "string" ? JSON.parse(match.alt_group_overrides) : match.alt_group_overrides; }
+            catch (_e) { altGroupOverrides = null; }
+          }
+          menuPackage = { name: match.name, dishes, sections, noAutoSelectOverrides, altGroupOverrides };
         }
       }
 

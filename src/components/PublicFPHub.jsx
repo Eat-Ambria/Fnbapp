@@ -28,7 +28,7 @@ import { supabase } from '../lib/supabase.js';
 import { safeArr, TODAY, TOMORROW, localDateStr } from '../utils/helpers.js';
 import { EventMenuBuilderView } from './EventMenuBuilderView.jsx';
 import { buildDishMasterMap, buildDeptConfigs } from '../lib/dbConfig.js';
-import { hydrateMenuPackages, hydrateMenuPackageSections } from '../data/menuPackages.js';
+import { hydrateMenuPackages, hydrateMenuPackageSections, hydrateMenuPackageNoAutoOverrides, hydrateMenuPackageAltGroupOverrides } from '../data/menuPackages.js';
 import { hydrateRecipeData } from '../data/recipeData.js';
 import { hydrateSalesConfigs } from '../data/salesConfig.js';
 
@@ -139,6 +139,15 @@ export function PublicFPHub({ lang = "en" }) {
           // section it was actually tagged to (EventMenuBuilderView's
           // effectiveSectionIdByDish resolves through MENU_PACKAGE_SECTIONS).
           if (data.menuPackage.sections) hydrateMenuPackageSections({ [data.menuPackage.name]: data.menuPackage.sections });
+          // Without these two, a package-specific either-or substitution (this
+          // package's own "pick Steam Rice OR Jeera Rice, never both as a
+          // silent default" -- distinct from either dish's catalogue-wide
+          // no_auto_select/alt_group flag) was invisible here: the diff
+          // printed the unpicked option as "removed" and never showed the
+          // picked one as an addition, drifting from the authenticated app's
+          // identical computation, which does have this override data.
+          if (data.menuPackage.noAutoSelectOverrides) hydrateMenuPackageNoAutoOverrides({ [data.menuPackage.name]: data.menuPackage.noAutoSelectOverrides });
+          if (data.menuPackage.altGroupOverrides) hydrateMenuPackageAltGroupOverrides({ [data.menuPackage.name]: data.menuPackage.altGroupOverrides });
         }
         // buildDishMasterMap needs dish_section_links (the true many-to-many
         // join table) as its second argument to bake in a correct
