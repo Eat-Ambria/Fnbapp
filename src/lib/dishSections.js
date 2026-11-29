@@ -57,6 +57,21 @@ export function sectionIdsFor(dishName, map) {
   return rows.map(function(r) { return r.section_id; });
 }
 
+// { [section_id]: sort_order }, one entry per section the dish belongs to —
+// each membership can be reordered independently (the Sections tab's
+// drag-reorder writes this), so a dish's position in "Chaat Station" and in
+// "Guest Welcome" are two different numbers, not one shared scalar. This is
+// the replacement for the legacy dishes_master.sort_in_section column, which
+// stopped being written the moment a dish could belong to more than one
+// section — any consumer still reading sort_in_section alone is reading a
+// value that's been frozen since before that migration.
+export function sectionSortMapFor(dishName, map) {
+  var rows = (map && map[dishName]) || [];
+  var out = {};
+  rows.forEach(function(r) { out[r.section_id] = r.sort_order; });
+  return out;
+}
+
 // Every dish belonging to any of `sectionIds` (deduplicated), replacing the
 // old `.in('section_id', ids)` scalar-column query. Mirrors
 // menuItemOps.js's existing error-handling convention (throw on a real

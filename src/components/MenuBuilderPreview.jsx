@@ -361,13 +361,15 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     return m;
   }, [sections]);
 
-  // Dish → { section_id, sort_in_section } lookup, built once from hydrated master.
+  // Dish → { section_id, sort_in_section, section_sort } lookup, built once
+  // from hydrated master.
   var dishSectionMap = useMemo(function(){
     var m = {};
     (getAllDishes ? getAllDishes({ includeInactive: true }) : []).forEach(function(d){
       m[d.dish_name] = {
         section_id:      d.section_id || null,
         sort_in_section: (d.sort_in_section == null ? null : d.sort_in_section),
+        section_sort:    d.section_sort || {},
       };
     });
     return m;
@@ -394,7 +396,18 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       return (cat && cat.icon) ? cat.icon : '';
     }
 
-    function sortWithin(list) {
+    // Per-section order (dish_section_links.sort_order via the Sections
+    // tab's own drag-reorder) — falls back to the legacy sort_in_section
+    // scalar only when a dish has no section_sort entry at all. Matches
+    // useMenuItemGrouping.js's identical fix.
+    function sortOrderFor(it, sectionId) {
+      var map = dishSectionMap[it.dish_name];
+      if (!map) return 999999;
+      var key = sectionId != null ? sectionId : map.section_id;
+      if (map.section_sort && key != null && map.section_sort[key] != null) return map.section_sort[key];
+      return map.sort_in_section == null ? 999999 : map.sort_in_section;
+    }
+    function sortWithin(list, sectionId) {
       var pinned = [];
       var rest = [];
       list.forEach(function(it){
@@ -403,10 +416,8 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       });
       pinned.sort(function(a, b){ return pkgOrder[a.dish_name] - pkgOrder[b.dish_name]; });
       rest.sort(function(a, b){
-        var ma = dishSectionMap[a.dish_name];
-        var mb = dishSectionMap[b.dish_name];
-        var sa = (ma && ma.sort_in_section != null) ? ma.sort_in_section : 999999;
-        var sb = (mb && mb.sort_in_section != null) ? mb.sort_in_section : 999999;
+        var sa = sortOrderFor(a, sectionId);
+        var sb = sortOrderFor(b, sectionId);
         if (sa !== sb) return sa - sb;
         return a.dish_name.localeCompare(b.dish_name);
       });
@@ -450,7 +461,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       deptSections.forEach(function(s){
         var list = bySection[s.id] || [];
         if (list.length === 0) return;
-        out.push({ id: s.id, name: s.name, icon: iconFor(s), image: s.image_url || null, items: sortWithin(list) });
+        out.push({ id: s.id, name: s.name, icon: iconFor(s), image: s.image_url || null, items: sortWithin(list, s.id) });
       });
       if (extras.length > 0) {
         out.push({ id: '__extras__', name: '', icon: '', items: sortWithin(extras) });

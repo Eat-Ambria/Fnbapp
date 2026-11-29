@@ -21,6 +21,11 @@ describe('buildDishMasterMap', () => {
     expect(map['Paneer Tikka'].section_ids).toEqual(['sec-starters']);
   });
 
+  it('also bakes in section_sort (per-membership sort_order) from linkRows', () => {
+    const map = buildDishMasterMap(ROWS, LINKS);
+    expect(map['Paneer Tikka'].section_sort).toEqual({ 'sec-starters': 0 });
+  });
+
   it('an explicit empty array (genuinely no memberships) resolves to no section, silently', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const map = buildDishMasterMap(ROWS, []);

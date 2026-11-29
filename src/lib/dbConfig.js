@@ -25,7 +25,7 @@
 
 import { supabase } from './supabase.js';
 import { fetchAllRows } from './db.js';
-import { buildDishSectionsMap, primarySectionFor, sectionIdsFor } from './dishSections.js';
+import { buildDishSectionsMap, primarySectionFor, sectionIdsFor, sectionSortMapFor } from './dishSections.js';
 
 // ── Generic loader with localStorage fallback ──
 async function loadTable(table, fallback = [], transform = null) {
@@ -165,6 +165,7 @@ export function buildDishMasterMap(rows, linkRows) {
         section_id:      primarySectionFor(r.dish_name, sectionsMap),
         section_ids:     sectionIdsFor(r.dish_name, sectionsMap),
         sort_in_section: (r.sort_in_section == null ? null : r.sort_in_section),
+        section_sort:    sectionSortMapFor(r.dish_name, sectionsMap),
         diet:            r.diet || null,
         no_auto_select:  !!r.no_auto_select,
         alt_group:       r.alt_group || null

@@ -127,6 +127,7 @@ export function useMenuItemGrouping(params) {
         notes:           d.notes || '',
         section_id:      d.section_id || null,
         sort_in_section: (d.sort_in_section == null ? null : d.sort_in_section),
+        section_sort:    d.section_sort || {},
         diet:            d.diet || null,
         hasRecipe:       !!d.hasRecipe,
       };
@@ -504,7 +505,20 @@ export function useMenuItemGrouping(params) {
       if (!placedAny) extras.push(d);
     });
 
-    function sortWithin(list) {
+    // A dish's position within ONE section (dish_section_links.sort_order,
+    // reorderable per-membership via the Sections tab's own drag-reorder) —
+    // falls back to the legacy sort_in_section scalar only for a dish with
+    // no section_sort entry at all (a phantom/synthesized dish with no real
+    // catalogue link). sectionId is the bucket actually being sorted; when
+    // omitted (a pooled, multi-section list — see groupedBySection's own
+    // `pooled` below) each dish falls back to its OWN primary section's order
+    // instead, since there's no one catalogue position shared across sections.
+    function sortOrderFor(d, sectionId) {
+      var key = sectionId != null ? sectionId : d.section_id;
+      if (d.section_sort && key != null && d.section_sort[key] != null) return d.section_sort[key];
+      return d.sort_in_section == null ? 999999 : d.sort_in_section;
+    }
+    function sortWithin(list, sectionId) {
       var pinned = [];
       var rest = [];
       list.forEach(function(d){
@@ -513,8 +527,8 @@ export function useMenuItemGrouping(params) {
       });
       pinned.sort(function(a, b){ return pkgOrder[a.name] - pkgOrder[b.name]; });
       rest.sort(function(a, b){
-        var sa = a.sort_in_section == null ? 999999 : a.sort_in_section;
-        var sb = b.sort_in_section == null ? 999999 : b.sort_in_section;
+        var sa = sortOrderFor(a, sectionId);
+        var sb = sortOrderFor(b, sectionId);
         if (sa !== sb) return sa - sb;
         return a.name.localeCompare(b.name);
       });
@@ -537,17 +551,17 @@ export function useMenuItemGrouping(params) {
       var subGroups = null;
       if (subs.length > 0) {
         subGroups = [];
-        if (direct.length > 0) subGroups.push({ id: s.id, name: s.name, dishes: sortWithin(direct) });
+        if (direct.length > 0) subGroups.push({ id: s.id, name: s.name, dishes: sortWithin(direct, s.id) });
         subs.forEach(function(sub){
           var subList = bySection[sub.id] || [];
           if (subList.length === 0) return;
           pooled = pooled.concat(subList);
-          subGroups.push({ id: sub.id, name: sub.name, dishes: sortWithin(subList) });
+          subGroups.push({ id: sub.id, name: sub.name, dishes: sortWithin(subList, sub.id) });
         });
         if (subGroups.length === 0) subGroups = null;
       }
       if (pooled.length === 0) return; // skip empty sections
-      out.push({ id: s.id, name: s.name, icon: iconFor(s), catSectionId: s.id, dishes: sortWithin(pooled), subGroups: subGroups });
+      out.push({ id: s.id, name: s.name, icon: iconFor(s), catSectionId: s.id, dishes: sortWithin(pooled, subs.length > 0 ? undefined : s.id), subGroups: subGroups });
     });
     if (extras.length > 0) {
       out.push({ id: '__extras__', name: 'Extras', icon: '✨', dishes: sortWithin(extras) });
@@ -657,13 +671,20 @@ export function useMenuItemGrouping(params) {
         image: '', notes: '', section_id: null, sort_in_section: null };
     }
 
-    function pinnedRest(dishList, pkgDishNames) {
+    // Same per-section lookup as groupedBySection's own sortOrderFor — see
+    // its comment for why this isn't just a.sort_in_section anymore.
+    function sortOrderFor(d, sectionId) {
+      var key = sectionId != null ? sectionId : d.section_id;
+      if (d.section_sort && key != null && d.section_sort[key] != null) return d.section_sort[key];
+      return d.sort_in_section == null ? 999999 : d.sort_in_section;
+    }
+    function pinnedRest(dishList, pkgDishNames, sectionId) {
       var pinned = [], rest = [];
       dishList.forEach(function(d){ (pkgDishNames.indexOf(d.name) >= 0 ? pinned : rest).push(d); });
       pinned.sort(function(a, b){ return pkgDishNames.indexOf(a.name) - pkgDishNames.indexOf(b.name); });
       rest.sort(function(a, b){
-        var sa = a.sort_in_section == null ? 999999 : a.sort_in_section;
-        var sb = b.sort_in_section == null ? 999999 : b.sort_in_section;
+        var sa = sortOrderFor(a, sectionId);
+        var sb = sortOrderFor(b, sectionId);
         if (sa !== sb) return sa - sb;
         return a.name.localeCompare(b.name);
       });
@@ -695,13 +716,13 @@ export function useMenuItemGrouping(params) {
         subGroups = [];
         var allCatDishes = (directCatDishes || []).slice();
         if (directCatDishes && directCatDishes.length > 0) {
-          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishes, pkgDishNames) });
+          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishes, pkgDishNames, catalogueSectionId) });
         }
         catSubs.forEach(function(sub){
           var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden);
           if (subDishes.length === 0) return;
           allCatDishes = allCatDishes.concat(subDishes);
-          subGroups.push({ id: sub.id, name: sub.name, dishes: pinnedRest(subDishes, pkgDishNames) });
+          subGroups.push({ id: sub.id, name: sub.name, dishes: pinnedRest(subDishes, pkgDishNames, sub.id) });
         });
         var foundInSubs = {};
         allCatDishes.forEach(function(d){ foundInSubs[d.name] = true; });
@@ -717,7 +738,7 @@ export function useMenuItemGrouping(params) {
         var foundNames = {};
         directCatDishes.forEach(function(d){ foundNames[d.name] = true; });
         var missing = pkgDishNames.filter(function(n){ return !foundNames[n]; }).map(function(n){ return resolveOrSynth(n, labelSec); });
-        list = missing.concat(pinnedRest(directCatDishes, pkgDishNames));
+        list = missing.concat(pinnedRest(directCatDishes, pkgDishNames, catalogueSectionId));
       } else {
         list = pkgDishNames.map(function(name){ return resolveOrSynth(name, labelSec); });
       }

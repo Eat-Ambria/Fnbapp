@@ -4,7 +4,7 @@
 
 import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS } from './menuPackages.js';
 import INGREDIENT_HINDI from './ingredientHindi.js';
-import { buildDishSectionsMap, primarySectionFor, sectionIdsFor } from '../lib/dishSections.js';
+import { buildDishSectionsMap, primarySectionFor, sectionIdsFor, sectionSortMapFor } from '../lib/dishSections.js';
 
    // Raw dish_section_links rows (the true many-to-many dish<->catalogue-
    // section join table) -- kept live here, separately from DISH_MASTER
@@ -22,6 +22,7 @@ import { buildDishSectionsMap, primarySectionFor, sectionIdsFor } from '../lib/d
        ...DISH_MASTER[dishName],
        section_id: primarySectionFor(dishName, map),
        section_ids: sectionIdsFor(dishName, map),
+       section_sort: sectionSortMapFor(dishName, map),
      };
    }
 
@@ -533,6 +534,7 @@ function subscribeDishMetaRealtime(supabase) {
         section_id:      primarySectionFor(r.dish_name, map),
         section_ids:     sectionIdsFor(r.dish_name, map),
         sort_in_section: (r.sort_in_section == null ? null : r.sort_in_section),
+        section_sort:    sectionSortMapFor(r.dish_name, map),
         diet:            r.diet || null,
         no_auto_select:  !!r.no_auto_select,
         alt_group:       r.alt_group || null
@@ -949,6 +951,7 @@ function getAllDishes(opts) {
       section_id:      row.section_id || null,
       section_ids:     row.section_ids || [],
       sort_in_section: (row.sort_in_section == null ? null : row.sort_in_section),
+      section_sort:    row.section_sort || {},
       diet:            row.diet || null,
       no_auto_select:  !!row.no_auto_select,
       alt_group:       row.alt_group || null

@@ -18,7 +18,7 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 
-const { buildDishSectionsMap, primarySectionFor, sectionIdsFor, fetchDishNamesInSections } = await import('./dishSections.js');
+const { buildDishSectionsMap, primarySectionFor, sectionIdsFor, sectionSortMapFor, fetchDishNamesInSections } = await import('./dishSections.js');
 
 describe('buildDishSectionsMap', () => {
   it('groups rows by dish name', () => {
@@ -79,6 +79,20 @@ describe('sectionIdsFor', () => {
 
   it('returns an empty array, never null, for a dish with no memberships', () => {
     expect(sectionIdsFor('Unmapped Dish', {})).toEqual([]);
+  });
+});
+
+describe('sectionSortMapFor', () => {
+  it('maps each section id a dish belongs to, to that membership\'s own sort_order', () => {
+    const map = buildDishSectionsMap([
+      { dish_name: 'Papad', section_id: 'sec-apc', sort_order: 30, created_at: '2026-01-02T00:00:00Z' },
+      { dish_name: 'Papad', section_id: 'sec-main', sort_order: 10, created_at: '2026-01-01T00:00:00Z' },
+    ]);
+    expect(sectionSortMapFor('Papad', map)).toEqual({ 'sec-apc': 30, 'sec-main': 10 });
+  });
+
+  it('returns {} for a dish with no memberships', () => {
+    expect(sectionSortMapFor('Unmapped Dish', {})).toEqual({});
   });
 });
 
