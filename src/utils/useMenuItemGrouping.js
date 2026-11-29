@@ -697,7 +697,7 @@ export function useMenuItemGrouping(params) {
     // pool its full catalogue (package dishes pinned first), or just fall
     // back to its own package dish list. `labelSec` only supplies name/
     // sop_category for display/synthesis — never read for dept routing.
-    function resolveOwnDishes(ownDishes, catalogueSectionId, labelSec) {
+    function resolveOwnDishes(ownDishes, catalogueSectionId, labelSec, excludeSubIds) {
       var pkgDishNames = (ownDishes || []).filter(Boolean);
       var pkgDishNameSet = {};
       pkgDishNames.forEach(function(n){ pkgDishNameSet[n] = true; });
@@ -710,7 +710,21 @@ export function useMenuItemGrouping(params) {
       // whatever's directly on the parent row — otherwise a fully-
       // subsectioned catalogue section (0 dishes of its own) resolves to
       // nothing to browse at all.
+      //
+      // `excludeSubIds`, when given (only the catalogue-only pass below
+      // passes this — every package-section call omits it, unchanged), skips
+      // a subsection a DIFFERENT pill already owns — e.g. a package section
+      // linked directly to catalogue SUBSECTION X: X is excluded from this
+      // parent's own catalogue-only pooling here, not just from the
+      // `matchingSubs` loop below that builds its own separate subGroup
+      // entries. Without this, X's dishes were still being pooled a second
+      // time through THIS traversal even after that loop was fixed — caught
+      // by adversarial review (confirmed empirically, not just by inspection:
+      // the first fix only looked correct in the narrow case where an
+      // unrelated downstream dedup in MenuBuilderView.jsx happened to mask
+      // the duplicate; real package/catalogue drift exposed it).
       var catSubs = catalogueSectionId ? (catSubsByParent[catalogueSectionId] || []) : [];
+      if (excludeSubIds) catSubs = catSubs.filter(function(sub){ return !excludeSubIds[sub.id]; });
       var list, subGroups = null;
       if (catSubs.length > 0) {
         subGroups = [];
@@ -746,6 +760,17 @@ export function useMenuItemGrouping(params) {
     }
 
     var out = [];
+    // Which catalogue ids are already shown via one of THIS dept tab's own
+    // package-section pills, built incrementally below (not from the
+    // package's full, all-department section list) — a package section
+    // linked from a DIFFERENT dept doesn't render here at all, so it must
+    // never suppress that same catalogue section from showing up as its own
+    // catalogue-only pill on THIS tab (caught by adversarial review: a
+    // catalogue section's own subsection can carry a dept different from
+    // whatever package section links to its parent, and that subsection's
+    // dishes were going invisible on its own correct tab because the
+    // coverage check didn't know which dept actually covered it).
+    var coveredCatIds = {};
     pkgSecs.forEach(function(sec){
       // A package subsection (Packages tab's own "one level of subsections",
       // e.g. "Refreshing Station"/"Fresh Juice" under "Pour Atelier") can
@@ -764,6 +789,14 @@ export function useMenuItemGrouping(params) {
       var matchingSubs = subs.filter(function(sub){ return (sub.sales_dept || secDept) === activeDept; });
       var ownMatches = secDept === activeDept;
       if (!ownMatches && matchingSubs.length === 0) return; // nothing of this section belongs on this tab at all
+
+      // Mark coverage for exactly the catalogue ids THIS pass actually
+      // renders — a subsection not in matchingSubs (wrong dept, or simply
+      // not linked) is never marked, so it stays eligible to surface under
+      // its own catalogue-only pill (possibly nested under a DIFFERENT
+      // top-level catalogue section than this package section's own).
+      if (ownMatches && sec.catalogue_section_id) coveredCatIds[sec.catalogue_section_id] = true;
+      matchingSubs.forEach(function(sub){ if (sub.catalogue_section_id) coveredCatIds[sub.catalogue_section_id] = true; });
 
       var pooled = [];
       var subGroups = null;
@@ -813,6 +846,67 @@ export function useMenuItemGrouping(params) {
       // the link the pill grouping (catalogueTree) reads.
       out.push({ id: sec.id, name: sec.name, icon: iconFor(sec.sop_category), catSectionId: (ownMatches && sec.catalogue_section_id) || null, dishes: list, subGroups: subGroups });
     });
+
+    // Append every OTHER catalogue section — one not already shown via one of
+    // THIS dept tab's own package-section pills above — as its own pill,
+    // after the package's own pills, so the whole Dish Library catalogue is
+    // always browsable here, not just via the separate catalogue-wide text
+    // search. Reuses resolveOwnDishes with an empty `ownDishes` list (there's
+    // no package-default dish list to pin or enforce here, just the catalogue
+    // section's own real membership), so this is the exact same pooling/
+    // subsectioning/search-filtering logic the package's own catalogue-linked
+    // sections above already use — nothing new to get right twice. Placed
+    // BEFORE the `out.length === 0` check below (not after) so a package with
+    // literally zero sections for THIS dept tab still gets every catalogue
+    // section that DOES belong to this dept, not a silent empty view just
+    // because the package itself has nothing here.
+    var catOnlyTop = (sections || []).filter(function(s){ return !s.parent_section_id && !coveredCatIds[s.id]; });
+    catOnlyTop.sort(function(a, b){ return (a.sort_order || 0) - (b.sort_order || 0) || (a.name || '').localeCompare(b.name || ''); });
+    catOnlyTop.forEach(function(s){
+      var secDept = sectionSalesDeptMap[s.id] || 'kit';
+      var subs = catSubsByParent[s.id] || [];
+      // A subsection already covered by a package section's own direct link
+      // (e.g. a package section linking straight to "Tandoori Snacks" rather
+      // than its parent "Pass Around Snacks") must not be pooled a SECOND
+      // time here under its parent's catalogue-only pill — caught by
+      // adversarial review (the parent itself still correctly gets its own
+      // pill for its OTHER, uncovered subsections/direct dishes).
+      var matchingSubs = subs.filter(function(sub){ return (sub.sales_dept || secDept) === activeDept && !coveredCatIds[sub.id]; });
+      var ownMatches = secDept === activeDept;
+      if (!ownMatches && matchingSubs.length === 0) return;
+
+      var pooled = [];
+      var subGroupsForS = null;
+      if (ownMatches) {
+        // coveredCatIds here doubles as the "skip this subsection, a
+        // different pill already owns it" set — see resolveOwnDishes's own
+        // comment above for why its internal catSubs traversal needs this
+        // too, not just the matchingSubs loop below.
+        var own = resolveOwnDishes([], s.id, s, coveredCatIds);
+        pooled = pooled.concat(own.list);
+        if (own.subGroups) subGroupsForS = (subGroupsForS || []).concat(own.subGroups);
+      }
+      matchingSubs.forEach(function(sub){
+        var subResolved = resolveOwnDishes([], sub.id, sub, coveredCatIds);
+        if (subResolved.list.length === 0) return;
+        pooled = pooled.concat(subResolved.list);
+        subGroupsForS = (subGroupsForS || []).concat(subResolved.subGroups || [{ id: sub.id, name: sub.name, dishes: subResolved.list }]);
+      });
+
+      var listForS = pooled;
+      if (qLower) {
+        var matchesQ2 = function(d){ return d.name.toLowerCase().includes(qLower) || (d.hindi || '').toLowerCase().includes(qLower); };
+        listForS = listForS.filter(matchesQ2);
+        if (subGroupsForS) {
+          subGroupsForS = subGroupsForS.map(function(sg){ return { ...sg, dishes: sg.dishes.filter(matchesQ2) }; }).filter(function(sg){ return sg.dishes.length > 0; });
+          if (subGroupsForS.length === 0) subGroupsForS = null;
+        }
+      }
+      if (listForS.length === 0) return;
+      listForS.forEach(function(d){ consumed[d.name] = true; });
+      out.push({ id: s.id, name: s.name, icon: iconFor(s.sop_category_hint), catSectionId: (ownMatches && s.id) || null, dishes: listForS, subGroups: subGroupsForS, isCatalogueOnly: true });
+    });
+
     if (out.length === 0) return null;
 
     // "Extras" is itself a selectable placement pill (so a custom dish can be
@@ -940,7 +1034,7 @@ export function useMenuItemGrouping(params) {
     extrasGroup.dishes = extrasGroup.dishes.concat(leftover);
     if (extrasGroup.dishes.length === 0) out.splice(out.indexOf(extrasGroup), 1);
     return out;
-  }, [templateInfo.name, visibleDishesAnyDept, catalogueBrowsePool, visibleDishes, activeDept, catSubsByParent, T2, sectionOverrides, catalogueSectionOptions, sections, searchQ]);
+  }, [templateInfo.name, visibleDishesAnyDept, catalogueBrowsePool, visibleDishes, activeDept, catSubsByParent, T2, sectionOverrides, catalogueSectionOptions, sections, searchQ, sectionSalesDeptMap]);
 
   var resolvedGrouping = groupedByPkgSection || groupedBySection || groupedByCat;
 
