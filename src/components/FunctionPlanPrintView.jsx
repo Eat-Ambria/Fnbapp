@@ -745,15 +745,38 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                           var combined = []
                             .concat((diff.added || []).map(function(n){ return { name: n, sign: '+' }; }))
                             .concat((diff.removed || []).map(function(n){ return { name: n, sign: '-' }; }));
+                          // A dish dropped from just ONE of its own 2+ native
+                          // package-section placements (menuDiffByDept's
+                          // "excluded" — e.g. a dish listed in both "Assembly
+                          // Menu" and "Phera Menu", deselected from only one,
+                          // still on the menu via the other) — see that
+                          // memo's own comment in EventMenuBuilderView.jsx.
+                          var excludedEntries = (diff.excluded || []);
                           // Options dishes (Kitchen/Beverage/Bakery alt_group swaps)
                           // print once in the consolidated block above instead.
                           if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) {
                             combined = combined.filter(function(x){ return !altGroupOf[x.name]; });
+                            excludedEntries = excludedEntries.filter(function(x){ return !altGroupOf[x.name]; });
                           }
-                          if (combined.length === 0) return null;
+                          if (combined.length === 0 && excludedEntries.length === 0) return null;
                           var signByName = {};
                           combined.forEach(function(x){ signByName[x.name] = x.sign; });
                           var flatEntries = expandPlacements(sortedByVeg(combined.map(function(x){ return x.name; }), dishSectionOrder));
+                          // These carry their own already-resolved section name
+                          // (the package section menuDiffByDept actually found
+                          // the exclusion marker on) instead of going through
+                          // dishPrintPlacements — that resolver only knows a
+                          // dish's catalogue section_id and any sectionOverrides
+                          // TAG, neither of which exists for a plain native
+                          // package-section placement, so it would otherwise
+                          // fall back to "Extras" for these. Pushed to the end
+                          // (order: Infinity) of this dept's list, same as any
+                          // section this dish doesn't already have a real sort
+                          // position resolved for.
+                          excludedEntries.forEach(function(e){
+                            flatEntries.push({ name: e.name, sectionName: e.sectionName, order: Infinity, forcedSign: '-' });
+                          });
+                          flatEntries.sort(function(a, b){ return a.order - b.order; });
                           var lastSec;
                           return (
                             <>
@@ -763,7 +786,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                                 var sec = altGroupOf[n] ? T2('Options') : entry.sectionName;
                                 var isNewSection = sec !== lastSec;
                                 lastSec = sec;
-                                var sign = signByName[n];
+                                var sign = entry.forcedSign || signByName[n];
                                 return (
                                   <React.Fragment key={n + '::' + ei}>
                                     {isNewSection && <SectionSubHead>{sec === 'Extras' ? T2('Extras') : sec}</SectionSubHead>}

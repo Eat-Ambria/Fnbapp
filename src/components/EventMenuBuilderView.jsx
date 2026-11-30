@@ -1431,6 +1431,69 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     var pkgSecsAll = MENU_PACKAGE_SECTIONS[templateInfo.name] || [];
     var pkgSet = pkgBaselineDishNames;
     var selSet = selectedDishNames;
+    // A dish native to 2+ of the package's OWN sections (e.g. "Assorted Soft
+    // Drinks" listed in both "Assembly Menu" and "Phera Menu") can be
+    // deselected from just ONE of those placements while staying selected
+    // overall via the other — see MenuBuilderView.jsx's ItemsTab smartToggle/
+    // removeDishFromThisSection, the per-pill deselect that's only reachable
+    // once a dish has 2+ visible placements, which records a per-event
+    // exclusion marker for that ONE section instead of removing the dish.
+    // removedByDept below only ever catches a dish that's gone from the
+    // WHOLE menu (!selSet.has(name)) — a per-placement exclusion like this
+    // produced no diff line at all, even though the dish genuinely dropped
+    // off that section's own printed list. Reported: deselecting "Assorted
+    // Soft Drinks" from "Assembly Menu" (still selected via "Phera Menu")
+    // left the FP print showing no change whatsoever.
+    // The exclusion marker isn't always keyed to the package section's own
+    // id: when that section's linked catalogue section (sec.catalogue_
+    // section_id) itself has catalogue subsections, useMenuItemGrouping.js's
+    // resolveOwnDishes pools this section's OWN direct catalogue dishes into
+    // a NESTED subGroup keyed by the catalogue id itself (not sec.id) — and
+    // only a dish actually found there (d.section_id === catalogueSectionId)
+    // takes that path; a dish merely NAMED in sec.dishes with no matching
+    // catalogue row falls through to a `sec.id + '__unplaced'` bucket that
+    // MenuBuilderView.jsx's own stripUnplacedSuffix normalizes back to plain
+    // sec.id before ever writing/reading a marker. Mirrors that exact
+    // resolution here instead of assuming sec.id always — caught by
+    // adversarial review: assuming sec.id unconditionally would silently
+    // never match the real marker for a section shaped like "Beverages"
+    // (has real catalogue subsections), reproducing this same bug for that
+    // shape of section.
+    function nativeIdFor(dishName, secLike) {
+      var catId = secLike.catalogue_section_id;
+      var catSubs = catId ? (catSubsByParent[catId] || []) : [];
+      if (catSubs.length > 0) {
+        var d = allDishesByName[dishName];
+        if (d && d.section_id === catId) return catId;
+      }
+      return secLike.id;
+    }
+    var dishNativeSections = {}; // dish name -> every package section (own name/dept) it's natively listed in
+    pkgSecsAll.forEach(function(sec){
+      var dept = sec.sales_dept || 'kit';
+      (sec.dishes || []).forEach(function(n){ if (n) (dishNativeSections[n] = dishNativeSections[n] || []).push({ id: nativeIdFor(n, sec), name: sec.name, dept: dept }); });
+      (sec.subsections || []).forEach(function(sub){
+        var subDept = sub.sales_dept || dept;
+        (sub.dishes || []).forEach(function(n){ if (n) (dishNativeSections[n] = dishNativeSections[n] || []).push({ id: nativeIdFor(n, sub), name: sub.name, dept: subDept }); });
+      });
+    });
+    var excludedByDept = {};
+    Object.keys(dishNativeSections).forEach(function(name){
+      var placements = dishNativeSections[name];
+      // A dish with only one native placement can never carry this kind of
+      // per-section exclusion marker in the first place (smartToggle only
+      // ever takes that path once a dish has 2+ visible placements) — any
+      // exclusion marker on a single-placement dish is from an unrelated
+      // non-native pill (a catalogue-pooled placement it isn't a package
+      // default of), already handled correctly by the plain removed/added
+      // flow above.
+      if (placements.length < 2) return;
+      if (!selSet.has(name)) return; // fully gone — already a plain removal above, not a partial exclusion
+      placements.forEach(function(p){
+        if (normalizeExcludedIds(sectionOverrides && sectionOverrides[name]).indexOf(p.id) === -1) return;
+        (excludedByDept[p.dept] = excludedByDept[p.dept] || []).push({ name: name, sectionName: p.name });
+      });
+    });
     // Already reported via newSectionsByDept below — don't also list these as
     // a plain "+" addition in the regular diff.
     var newSectionDishNames = new Set();
@@ -1514,8 +1577,9 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         removedSections.push({ id: sec.id, name: sec.name, dishes: names });
         names.forEach(function(n){ coveredByRemovedSection[n] = true; });
       });
+      var excluded = excludedByDept[d.id] || [];
       if (removedSections.length > 0) removed = removed.filter(function(n){ return !coveredByRemovedSection[n]; });
-      if (added.length === 0 && removed.length === 0 && newSections.length === 0 && removedSections.length === 0) return;
+      if (added.length === 0 && removed.length === 0 && newSections.length === 0 && removedSections.length === 0 && excluded.length === 0) return;
       // null when a dept has ONLY a new/removed section and nothing else
       // differs — there's no +/- diff list to label in that case, just the
       // section block(s). A newSections entry counts as an addition for
@@ -1523,14 +1587,18 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       // swap, not a bare "deduction" that silently drops the fact that
       // something was also added) — but NOT for "addon" on its own: with
       // nothing in `added`, there's no +/- list to put an "(Add-on)" header
-      // over, only the "(New X)" block(s) below it.
-      var kind = (removed.length > 0 && (added.length > 0 || newSections.length > 0)) ? 'swap'
-        : (added.length > 0 ? 'addon' : (removed.length > 0 ? 'deduction' : null));
-      out[d.id] = { added: added, removed: removed, kind: kind, newSections: newSections, removedSections: removedSections };
+      // over, only the "(New X)" block(s) below it. An excluded-placement
+      // entry (dish dropped from one of its own 2+ native sections, still
+      // selected overall via another) reads the same as a `removed` dish for
+      // "what kind of change is this" purposes — it IS a loss from this
+      // dept's printed menu, just a partial one.
+      var kind = ((removed.length > 0 || excluded.length > 0) && (added.length > 0 || newSections.length > 0)) ? 'swap'
+        : (added.length > 0 ? 'addon' : ((removed.length > 0 || excluded.length > 0) ? 'deduction' : null));
+      out[d.id] = { added: added, removed: removed, kind: kind, newSections: newSections, removedSections: removedSections, excluded: excluded };
     });
     return out;
   // eslint-disable-next-line
-  }, [dishItems, templateInfo.name, pkgBaselineDishList, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept, noAutoSelectDishNames, pkgBaselineDishNames, newSectionsByDept]);
+  }, [dishItems, templateInfo.name, pkgBaselineDishList, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept, noAutoSelectDishNames, pkgBaselineDishNames, newSectionsByDept, sectionOverrides, catSubsByParent]);
 
   // ── Toggle dish: insert or delete in event_items, mirror kitchen dept to events.menu ──
   async function toggleDish(dishName) {
