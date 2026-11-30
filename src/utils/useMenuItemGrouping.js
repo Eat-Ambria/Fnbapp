@@ -126,6 +126,17 @@ export function useMenuItemGrouping(params) {
         image:           d.image_url || '',
         notes:           d.notes || '',
         section_id:      d.section_id || null,
+        // The dish's FULL catalogue membership (dish_section_links), not
+        // just section_id's single primary tie-break — getAllDishes() always
+        // carries this, but it used to get dropped here, so a dish tagged
+        // into 2+ catalogue sections (via the Dish Library's multi-select
+        // section picker, or the Sections tab) only ever browse-pooled under
+        // its primary: its OTHER tagged section(s) showed correctly in the
+        // Dish Library table and its own edit modal, but never had a card at
+        // all in Build Menu. Falls back to [section_id] so a dish whose
+        // section_ids somehow came back empty (shouldn't happen, but section_id
+        // is still set) isn't silently un-pooled everywhere.
+        section_ids:     (d.section_ids && d.section_ids.length > 0) ? d.section_ids : (d.section_id ? [d.section_id] : []),
         sort_in_section: (d.sort_in_section == null ? null : d.sort_in_section),
         section_sort:    d.section_sort || {},
         diet:            d.diet || null,
@@ -177,7 +188,7 @@ export function useMenuItemGrouping(params) {
   // routed to the active dept tab, with its subsections listed right after
   // (indented). Dish counts come from allDishes (already loaded).
   var catalogueSectionOptions = useMemo(function(){
-    var countFor = function(id){ return allDishes.filter(function(d){ return d.section_id === id; }).length; };
+    var countFor = function(id){ return allDishes.filter(function(d){ return (d.section_ids || []).indexOf(id) !== -1; }).length; };
     var deptTop = sections.filter(function(s){ return !s.parent_section_id && (s.sales_dept || 'kit') === activeDept; });
     var out = [];
     deptTop.forEach(function(s){
@@ -193,7 +204,7 @@ export function useMenuItemGrouping(params) {
   // row. Kept separate from catalogueSectionOptions above since that flat
   // shape is still used for id/label lookups elsewhere.
   var catalogueSectionGroups = useMemo(function(){
-    var countFor = function(id){ return allDishes.filter(function(d){ return d.section_id === id; }).length; };
+    var countFor = function(id){ return allDishes.filter(function(d){ return (d.section_ids || []).indexOf(id) !== -1; }).length; };
     var deptTop = sections.filter(function(s){ return !s.parent_section_id && (s.sales_dept || 'kit') === activeDept; });
     return deptTop.map(function(s){
       return {
@@ -725,9 +736,18 @@ export function useMenuItemGrouping(params) {
       var k = (d.name || '').toLowerCase().trim();
       if (!byLoose[k]) byLoose[k] = d;
     });
+    // Pools a dish under EVERY catalogue section it's really tagged into
+    // (section_ids), not just its one primary (section_id) — a dish tagged
+    // to 2 real catalogue sections (e.g. via the Dish Library's multi-select
+    // section picker) must be a browsable/selectable card in BOTH of their
+    // pills, same as it's a real member of both in the catalogue itself.
     var byCatSectionId = {};
     catalogueBrowsePool.forEach(function(d){
-      if (d.section_id) { if (!byCatSectionId[d.section_id]) byCatSectionId[d.section_id] = []; byCatSectionId[d.section_id].push(d); }
+      (d.section_ids || []).forEach(function(sid){
+        if (!sid) return;
+        if (!byCatSectionId[sid]) byCatSectionId[sid] = [];
+        byCatSectionId[sid].push(d);
+      });
     });
     var consumed = {};
 
