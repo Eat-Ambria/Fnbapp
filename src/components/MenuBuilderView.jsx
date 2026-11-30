@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, getAltGroupOverride } from '../data/menuPackages.js';
+import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { detectPackageDiet } from '../utils/helpers.js';
 import { RECIPE_DB, createCustomDishInLibrary, findRecipeForDish, isDishNoSopMarked } from '../data/recipeData.js';
 import { resolveOverrideToCatalogueSectionId, normalizeOverrideIds, excludeMarkerFor } from '../lib/catalogueSection.js';
@@ -449,6 +449,34 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
   var groupedByCat = grouping.groupedByCat;
   var groupedBySection = grouping.groupedBySection;
   var groupedByPkgSection = grouping.groupedByPkgSection;
+  var altGroupsByDept = grouping.altGroupsByDept;
+
+  // ── Cross-dept Options gate: Kitchen → Beverage → Bakery, in that fixed
+  // order, must each have every either-or pick resolved before the team can
+  // do anything else anywhere in the builder — by request, so the either-or
+  // choices get made FIRST, not whenever staff happen to wander into that
+  // dept's tab. Whichever of the three still has an unresolved pick is
+  // forced into view (and every OTHER dept tab, including this one if it
+  // isn't the one with the pick, is unclickable below) — once all three
+  // clear, the view snaps back to Kitchen, where staff expect to land to do
+  // their ordinary dept work, and every tab unlocks.
+  var OPTIONS_GATE_DEPTS = ['kit', 'bev', 'bak'];
+  var optionsGateSequenceDept = OPTIONS_GATE_DEPTS.find(function(id){
+    return (altGroupsByDept[id] || []).some(function(g){ return !g.resolved; });
+  }) || null;
+  var optionsGated = !!optionsGateSequenceDept;
+  var [wasOptionsGated, setWasOptionsGated] = useState(false);
+  useEffect(function(){
+    if (optionsGated) {
+      if (!wasOptionsGated) setWasOptionsGated(true);
+      if (activeDept !== optionsGateSequenceDept) setActiveDept(optionsGateSequenceDept);
+    } else if (wasOptionsGated) {
+      setWasOptionsGated(false);
+      setActiveDept('kit');
+    }
+  // eslint-disable-next-line
+  }, [optionsGated, optionsGateSequenceDept, activeDept, wasOptionsGated]);
+  function canSwitchToDept(id) { return !optionsGated || id === optionsGateSequenceDept; }
 
   // ── RENDER ──
   // V71 — diet chip replaces tier badge
@@ -578,9 +606,11 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
               var deptHasItems   = ITEM_HAVING_DEPTS.indexOf(d.id) >= 0;
               var deptHasConfigs = !!(DEPT_CONFIGS[d.id] && DEPT_CONFIGS[d.id].length > 0);
               var isFunctional   = deptHasItems || deptHasConfigs;
+              var tabLocked = !canSwitchToDept(d.id);
               return (
                 <button key={d.id} className={"kh-btn kh-deptbtn kh-rip" + (isActive ? " is-on" : "")} onPointerDown={ripple}
-                  onClick={function(){ setActiveDept(d.id); setActiveSubTab(deptHasItems ? 'items' : 'configs'); }}
+                  title={tabLocked ? T2("Resolve the Options picks in Kitchen, Beverage & Bakery first") : undefined}
+                  onClick={function(){ if (tabLocked) return; setActiveDept(d.id); setActiveSubTab(deptHasItems ? 'items' : 'configs'); }}
                   style={{
                     display: "flex", alignItems: "center", gap: 7, flexShrink: 0,
                     padding: "8px 12px", borderRadius: 999,
@@ -588,10 +618,10 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
                     border: "1px solid " + (isActive ? K.sage : K.cardWarmLine),
                     color: isActive ? K.sageText : K.textBody,
                     fontSize: 12.5, fontWeight: isActive ? 700 : 600,
-                    cursor: "pointer", whiteSpace: "nowrap", fontFamily: K.fontBody,
-                    opacity: isFunctional ? 1 : 0.6,
+                    cursor: tabLocked ? "not-allowed" : "pointer", whiteSpace: "nowrap", fontFamily: K.fontBody,
+                    opacity: tabLocked ? 0.45 : (isFunctional ? 1 : 0.6),
                   }}>
-                  <Icon name={d.glyph || "utensils"} size={14} strokeWidth={1.9} color={d.color || K.brand} />
+                  <Icon name={tabLocked ? "lock" : (d.glyph || "utensils")} size={14} strokeWidth={1.9} color={d.color || K.brand} />
                   {d.name}
                   {isFunctional && counts.sel > 0 && (
                     <span style={{ fontSize: 11, fontWeight: 700, color: K.brandText }}>{counts.sel}</span>
@@ -616,15 +646,26 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
           <div style={{ position: "relative", zIndex: 1, ...type.label, fontSize: 10.5, color: K.hdrMeta, padding: "0 6px", marginBottom: 12 }}>
             {T2("Departments")}
           </div>
+          {optionsGated && (
+            <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 6,
+              padding: "8px 10px", marginBottom: 10, borderRadius: 10,
+              background: K.warnBg, border: "1px solid " + K.warnBorder, color: K.warn, fontSize: 11, fontWeight: 700 }}>
+              <Icon name="alert" size={13} strokeWidth={2.1} />
+              {T2("Resolve Options in Kitchen, Beverage & Bakery first")}
+            </div>
+          )}
           {SALES_DEPTS.map(function(d){
             var isActive = activeDept === d.id;
             var counts = deptCounts[d.id] || { sel: 0, total: 0 };
             var deptHasItems   = ITEM_HAVING_DEPTS.indexOf(d.id) >= 0;
             var deptHasConfigs = !!(DEPT_CONFIGS[d.id] && DEPT_CONFIGS[d.id].length > 0);
             var isFunctional   = deptHasItems || deptHasConfigs; // Phase 5A: kit/bev/bak/frt (items) + bev/svc (configs)
+            var tabLocked = !canSwitchToDept(d.id);
             return (
               <button key={d.id} className={"kh-btn kh-deptbtn kh-rip" + (isActive ? " is-on" : "")} onPointerDown={ripple}
+                title={tabLocked ? T2("Resolve the Options picks in Kitchen, Beverage & Bakery first") : undefined}
                 onClick={function(){
+                  if (tabLocked) return;
                   setActiveDept(d.id);
                   // Default to Items sub-tab if this dept has items, otherwise Configs
                   setActiveSubTab(deptHasItems ? 'items' : 'configs');
@@ -641,8 +682,8 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
                   border: "1px solid " + (isActive ? K.sage : "transparent"),
                   color: isActive ? K.sageText : K.textBody,
                   ...type.rowTitle, fontWeight: isActive ? 700 : 600,
-                  cursor: "pointer", textAlign: "left", fontFamily: K.fontBody,
-                  opacity: isFunctional ? 1 : 0.6,
+                  cursor: tabLocked ? "not-allowed" : "pointer", textAlign: "left", fontFamily: K.fontBody,
+                  opacity: tabLocked ? 0.45 : (isFunctional ? 1 : 0.6),
                 }}>
                 {/* The department's own colour stays on the tile, where it reads
                     as a marker, rather than on the label, where it competes with
@@ -652,7 +693,7 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
                 <span style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0,
                   background: (d.color || K.brand) + "1A", color: d.color || K.brand,
                   display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={d.glyph || "utensils"} size={17} strokeWidth={1.9} />
+                  <Icon name={tabLocked ? "lock" : (d.glyph || "utensils")} size={17} strokeWidth={1.9} />
                 </span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</span>
                 {isFunctional && (
@@ -725,6 +766,7 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
                   onAddSectionFromLibrary={addSectionFromLibrary}
                   onCreateCustomSection={createCustomSection}
                   onRemoveSection={removeAdHocSection}
+                  altGroupsForDept={altGroupsByDept[activeDept] || []}
                 />
               )}
 
@@ -873,7 +915,7 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 // ITEMS TAB — works for any item-having dept (kit/bev/bak/frt)
 // ═══════════════════════════════════════════════════════════════
-function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection }) {
+function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept }) {
   var isMobile = useIsMobile();
   // "Add dish" (free-text create) and "Add section" are the only two places
   // left that can create brand-new master catalogue data (a dish or a
@@ -958,51 +1000,13 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // tagged "rice") marks dishes that are really ONE choice, not two separate
   // add-ons. Surfaced as its own pill, ahead of the normal section pills, so
   // the team picks one before touching the rest of this dept's menu.
-  // MENU_PACKAGE_ALT_GROUP_OVERRIDES is a mutable module-level object (see
-  // menuPackages.js), so a live edit from DishMappingModal needs this bump to
-  // be picked up without a reload — same pattern as MenuBuilderPreview.jsx.
-  var [altGroupVer, setAltGroupVer] = useState(0);
-  useEffect(function () {
-    function onRefresh() { setAltGroupVer(function (v) { return v + 1; }); }
-    window.addEventListener('ambria:menu-packages-refreshed', onRefresh);
-    return function () { window.removeEventListener('ambria:menu-packages-refreshed', onRefresh); };
-  }, []);
-  var pkgNameForAltGroups = templateInfo.name || '';
-  // Scoped to dishes genuinely part of THIS menu build (the package's own
-  // list, something already picked, or something already section-tagged) —
-  // NOT the full visibleDishes pool, which on a no-package event shows the
-  // whole catalogue for browsing (see useMenuItemGrouping.js's noPackage
-  // bypass). Without this narrowing, a from-scratch event would be gated on
-  // every either-or pair that exists anywhere in the catalogue for this
-  // dept, most of which nobody was ever going to touch.
-  var altGroupCandidates = useMemo(function () {
-    return (visibleDishes || []).filter(function (d) {
-      return !!templateSet[d.name] || !!selectedSet[d.name] || normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0;
-    });
-  }, [visibleDishes, templateSet, selectedSet, sectionOverrides]);
-  var altGroups = useMemo(function () {
-    var byTag = {};
-    (altGroupCandidates || []).forEach(function (d) {
-      var ov = pkgNameForAltGroups ? getAltGroupOverride(pkgNameForAltGroups, d.name) : undefined;
-      var tag = ov === undefined ? (d.alt_group || '') : ov;
-      if (!tag) return;
-      (byTag[tag] = byTag[tag] || []).push(d);
-    });
-    var out = [];
-    Object.keys(byTag).sort().forEach(function (tag) {
-      var dishes = byTag[tag];
-      if (dishes.length < 2) return; // nobody else shares the tag — not a real either-or
-      out.push({
-        id: 'altgrp:' + tag,
-        tag: tag,
-        name: dishes.map(function (d) { return d.name; }).slice().sort().join(' / '),
-        dishes: dishes,
-        resolved: dishes.some(function (d) { return !!selectedSet[d.name]; }),
-      });
-    });
-    return out;
-  // eslint-disable-next-line
-  }, [altGroupCandidates, pkgNameForAltGroups, selectedSet, altGroupVer]);
+  // Computed once, for every dept at once, by useMenuItemGrouping.js's
+  // altGroupsByDept — the parent passes down just this dept's own slice as
+  // altGroupsForDept, so the cross-dept Kitchen/Beverage/Bakery gate (same
+  // parent) and this dept's own picker below always agree on what's pending,
+  // instead of two independent computations that could disagree (e.g. over
+  // a diet filter or search query narrowing one of them but not the other).
+  var altGroups = altGroupsForDept || [];
   var pendingAltGroups = useMemo(function () {
     return altGroups.filter(function (g) { return !g.resolved; });
   }, [altGroups]);

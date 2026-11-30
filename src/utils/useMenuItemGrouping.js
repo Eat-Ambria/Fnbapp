@@ -29,7 +29,7 @@
 
 import { useMemo, useState, useEffect } from 'react';
 import { RECIPE_DB, getAllDishes, getCatIdForDish, resolveDishHindi, onDishDataChange } from '../data/recipeData.js';
-import { MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
+import { MENU_PACKAGE_SECTIONS, getAltGroupOverride } from '../data/menuPackages.js';
 import { DEFAULT_DEPT, DEFAULT_DIET, pinnedDeptForDish } from '../data/salesConfig.js';
 import { resolveDeptForOverrideTarget } from '../lib/sectionDept.js';
 import { normalizeOverrideIds, normalizeExcludedIds } from '../lib/catalogueSection.js';
@@ -130,6 +130,15 @@ export function useMenuItemGrouping(params) {
         section_sort:    d.section_sort || {},
         diet:            d.diet || null,
         hasRecipe:       !!d.hasRecipe,
+        // Catalogue-wide default either-or tag (dishes_master.alt_group) —
+        // package-specific overrides win via getAltGroupOverride, this is
+        // only the fallback when no override exists for the active package.
+        // Was missing from this remap entirely before altGroupsByDept below
+        // needed it, which meant every either-or group computed from THIS
+        // hook's dept-scoped lists (as ItemsTab's own picker already did)
+        // could only ever see a package override, never the catalogue
+        // default — a latent gap, fixed here since it's now load-bearing.
+        alt_group:       d.alt_group || null,
       };
     });
   // eslint-disable-next-line
@@ -292,6 +301,84 @@ export function useMenuItemGrouping(params) {
     });
     return m;
   }, [sectionOverrides, templateInfo.name, sections]);
+
+  // Every dish's effective dept, independent of activeDept -- same
+  // precedence deptCounts/deptDishes already use, just exposed as a plain
+  // name -> dept map so a caller can ask "what dept is dish X in" for a dept
+  // OTHER than the one currently open (altGroupsByDept below needs exactly
+  // this: Kitchen/Beverage/Bakery's pending either-or picks must be knowable
+  // while the user is looking at a different tab, or not looking at any of
+  // the three yet at all).
+  var dishDeptMap = useMemo(function(){
+    var m = {};
+    allDishes.forEach(function(d){
+      var override = d.section_id ? sectionSalesDeptMap[d.section_id] : null;
+      var meta = salesMeta[d.name];
+      m[d.name] = pinnedDeptForDish(d.name) || sectionOverrideDept[d.name] || dishNameToPkgDept[d.name] || override || (meta && meta.sales_dept) || DEFAULT_DEPT;
+    });
+    return m;
+  }, [allDishes, salesMeta, sectionSalesDeptMap, dishNameToPkgDept, sectionOverrideDept]);
+
+  // MENU_PACKAGE_ALT_GROUP_OVERRIDES is a mutable module-level object (see
+  // menuPackages.js), so a live edit from DishMappingModal needs this bump to
+  // be picked up without a reload — same pattern MenuBuilderView.jsx's own
+  // (now-removed) per-dept copy of this used.
+  var [altGroupVer, setAltGroupVer] = useState(0);
+  useEffect(function(){
+    function onRefresh(){ setAltGroupVer(function(v){ return v + 1; }); }
+    window.addEventListener('ambria:menu-packages-refreshed', onRefresh);
+    return function(){ window.removeEventListener('ambria:menu-packages-refreshed', onRefresh); };
+  }, []);
+
+  // Either-or ("alternative group") pairs — dishes_master.alt_group,
+  // per-package overridable via DishMappingModal's "Alternative group" field
+  // — mark dishes that are really ONE choice, not two separate add-ons.
+  // Computed for EVERY dept at once (not just activeDept), so a cross-dept
+  // caller (the Kitchen → Beverage → Bakery pick-these-first gate in
+  // MenuBuilderView.jsx/EventMenuBuilderView.jsx) can tell whether a dept
+  // OTHER than the one currently open still has an unresolved pick. Built
+  // from allDishes (every dept, no diet/search narrowing) rather than the
+  // active dept's own diet/search-filtered visibleDishes — a mandatory
+  // either-or decision isn't something a diet filter or a search query
+  // should be able to hide, in whichever dept a caller happens to be gating.
+  // Scoped to dishes genuinely part of THIS menu build (the package's own
+  // list, something already picked, or something already section-tagged) —
+  // NOT the full catalogue, which on a no-package event shows the whole
+  // Dish Library for browsing. Without this narrowing, a from-scratch event
+  // would be gated on every either-or pair that exists anywhere in the
+  // catalogue, most of which nobody was ever going to touch.
+  var altGroupsByDept = useMemo(function(){
+    var pkgName = templateInfo.name || '';
+    var byDeptTag = {};
+    allDishes.forEach(function(d){
+      var isCandidate = !!templateSet[d.name] || !!selectedSet[d.name] || normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0;
+      if (!isCandidate) return;
+      var ov = pkgName ? getAltGroupOverride(pkgName, d.name) : undefined;
+      var tag = ov === undefined ? (d.alt_group || '') : ov;
+      if (!tag) return;
+      var dept = dishDeptMap[d.name] || DEFAULT_DEPT;
+      var byTag = byDeptTag[dept] || (byDeptTag[dept] = {});
+      (byTag[tag] = byTag[tag] || []).push(d);
+    });
+    var out = {};
+    Object.keys(byDeptTag).forEach(function(dept){
+      var groups = [];
+      Object.keys(byDeptTag[dept]).sort().forEach(function(tag){
+        var dishes = byDeptTag[dept][tag];
+        if (dishes.length < 2) return; // nobody else shares the tag — not a real either-or
+        groups.push({
+          id: 'altgrp:' + dept + ':' + tag,
+          tag: tag,
+          name: dishes.map(function(d){ return d.name; }).slice().sort().join(' / '),
+          dishes: dishes,
+          resolved: dishes.some(function(d){ return !!selectedSet[d.name]; }),
+        });
+      });
+      out[dept] = groups;
+    });
+    return out;
+  // eslint-disable-next-line
+  }, [allDishes, dishDeptMap, templateSet, selectedSet, sectionOverrides, templateInfo.name, altGroupVer]);
 
   var deptCounts = useMemo(function(){
     var counts = {};
@@ -1106,6 +1193,8 @@ export function useMenuItemGrouping(params) {
     phantomDishes: phantomDishes,
     sectionSalesDeptMap: sectionSalesDeptMap,
     sectionAddonPriceMap: sectionAddonPriceMap,
+    dishDeptMap: dishDeptMap,
+    altGroupsByDept: altGroupsByDept,
     catSubsByParent: catSubsByParent,
     catalogueSectionOptions: catalogueSectionOptions,
     catalogueSectionGroups: catalogueSectionGroups,

@@ -332,6 +332,36 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var groupedByCat = grouping.groupedByCat;
   var groupedBySection = grouping.groupedBySection;
   var groupedByPkgSection = grouping.groupedByPkgSection;
+  var altGroupsByDept = grouping.altGroupsByDept;
+
+  // ── Cross-dept Options gate: Kitchen → Beverage → Bakery, in that fixed
+  // order, must each have every either-or pick resolved before the team can
+  // do anything else anywhere in the builder — by request, so the either-or
+  // choices get made FIRST, not whenever staff happen to wander into that
+  // dept's tab. Whichever of the three still has an unresolved pick is
+  // forced into view (and every OTHER dept tab, including this one if it
+  // isn't the one with the pick, is unclickable below) — once all three
+  // clear, the view snaps back to Kitchen, where staff expect to land to do
+  // their ordinary dept work, and every tab unlocks. Same mechanism as
+  // MenuBuilderView.jsx's Proposals builder, kept independent here since
+  // this screen owns its own activeDept state.
+  var OPTIONS_GATE_DEPTS = ['kit', 'bev', 'bak'];
+  var optionsGateSequenceDept = OPTIONS_GATE_DEPTS.find(function(id){
+    return (altGroupsByDept[id] || []).some(function(g){ return !g.resolved; });
+  }) || null;
+  var optionsGated = !!optionsGateSequenceDept;
+  var [wasOptionsGated, setWasOptionsGated] = useState(false);
+  useEffect(function(){
+    if (optionsGated) {
+      if (!wasOptionsGated) setWasOptionsGated(true);
+      if (activeDept !== optionsGateSequenceDept) setActiveDept(optionsGateSequenceDept);
+    } else if (wasOptionsGated) {
+      setWasOptionsGated(false);
+      setActiveDept('kit');
+    }
+  // eslint-disable-next-line
+  }, [optionsGated, optionsGateSequenceDept, activeDept, wasOptionsGated]);
+  function canSwitchToDept(id) { return !optionsGated || id === optionsGateSequenceDept; }
 
   // ── Load sales_items_meta ──
   async function loadSalesMeta() {
@@ -1860,9 +1890,11 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
               var deptHasItems   = ITEM_HAVING_DEPTS.indexOf(d.id) >= 0;
               var deptHasConfigs = !!(DEPT_CONFIGS[d.id] && DEPT_CONFIGS[d.id].length > 0);
               var isFunctional   = deptHasItems || deptHasConfigs;
+              var tabLocked = !canSwitchToDept(d.id);
               return (
                 <button key={d.id} className={"kh-btn kh-deptbtn kh-rip" + (isActive ? " is-on" : "")} onPointerDown={ripple}
-                  onClick={function(){ setActiveDept(d.id); setActiveDeptTab(deptHasItems ? 'items' : 'configs'); }}
+                  title={tabLocked ? T2("Resolve the Options picks in Kitchen, Beverage & Bakery first") : undefined}
+                  onClick={function(){ if (tabLocked) return; setActiveDept(d.id); setActiveDeptTab(deptHasItems ? 'items' : 'configs'); }}
                   style={{
                     display: "flex", alignItems: "center", gap: 7, flexShrink: 0,
                     padding: "8px 12px", borderRadius: 999,
@@ -1870,10 +1902,10 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                     border: "1px solid " + (isActive ? K.sage : K.cardWarmLine),
                     color: isActive ? K.sageText : K.textBody,
                     fontSize: 12.5, fontWeight: isActive ? 700 : 600,
-                    cursor: "pointer", whiteSpace: "nowrap", fontFamily: K.fontBody,
-                    opacity: isFunctional ? 1 : 0.6,
+                    cursor: tabLocked ? "not-allowed" : "pointer", whiteSpace: "nowrap", fontFamily: K.fontBody,
+                    opacity: tabLocked ? 0.45 : (isFunctional ? 1 : 0.6),
                   }}>
-                  <Icon name={d.glyph || "utensils"} size={14} strokeWidth={1.9} color={d.color || K.brand} />
+                  <Icon name={tabLocked ? "lock" : (d.glyph || "utensils")} size={14} strokeWidth={1.9} color={d.color || K.brand} />
                   {d.name}
                   {isFunctional && counts.sel > 0 && (
                     <span style={{ fontSize: 11, fontWeight: 700, color: K.brandText }}>{counts.sel}</span>
@@ -1893,15 +1925,26 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           <div style={{ position: "relative", zIndex: 1, ...type.label, fontSize: 10.5, color: K.hdrMeta, padding: "0 6px", marginBottom: 12 }}>
             {T2("Departments")}
           </div>
+          {optionsGated && (
+            <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: 6,
+              padding: "8px 10px", marginBottom: 10, borderRadius: 10,
+              background: K.warnBg, border: "1px solid " + K.warnBorder, color: K.warn, fontSize: 11, fontWeight: 700 }}>
+              <Icon name="alert" size={13} strokeWidth={2.1} />
+              {T2("Resolve Options in Kitchen, Beverage & Bakery first")}
+            </div>
+          )}
           {SALES_DEPTS.map(function(d){
             var isActive = activeDept === d.id;
             var counts = deptCounts[d.id] || { sel: 0, total: 0 };
             var deptHasItems   = ITEM_HAVING_DEPTS.indexOf(d.id) >= 0;
             var deptHasConfigs = !!(DEPT_CONFIGS[d.id] && DEPT_CONFIGS[d.id].length > 0);
             var isFunctional   = deptHasItems || deptHasConfigs;
+            var tabLocked = !canSwitchToDept(d.id);
             return (
               <button key={d.id} className={"kh-btn kh-deptbtn kh-rip" + (isActive ? " is-on" : "")} onPointerDown={ripple}
+                title={tabLocked ? T2("Resolve the Options picks in Kitchen, Beverage & Bakery first") : undefined}
                 onClick={function(){
+                  if (tabLocked) return;
                   setActiveDept(d.id);
                   setActiveDeptTab(deptHasItems ? 'items' : 'configs');
                 }}
@@ -1913,13 +1956,13 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   border: "1px solid " + (isActive ? K.sage : "transparent"),
                   color: isActive ? K.sageText : K.textBody,
                   ...type.rowTitle, fontWeight: isActive ? 700 : 600,
-                  cursor: "pointer", textAlign: "left", fontFamily: K.fontBody,
-                  opacity: isFunctional ? 1 : 0.6,
+                  cursor: tabLocked ? "not-allowed" : "pointer", textAlign: "left", fontFamily: K.fontBody,
+                  opacity: tabLocked ? 0.45 : (isFunctional ? 1 : 0.6),
                 }}>
                 <span style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0,
                   background: (d.color || K.brand) + "1A", color: d.color || K.brand,
                   display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={d.glyph || "utensils"} size={17} strokeWidth={1.9} />
+                  <Icon name={tabLocked ? "lock" : (d.glyph || "utensils")} size={17} strokeWidth={1.9} />
                 </span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</span>
                 {isFunctional && (
@@ -1993,6 +2036,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   onCreateCustomSection={createCustomSection}
                   onRemoveSection={removeAdHocSection}
                   onRemoveWholeSection={removeWholeSection}
+                  altGroupsForDept={altGroupsByDept[activeDept] || []}
                 />
               )}
 
