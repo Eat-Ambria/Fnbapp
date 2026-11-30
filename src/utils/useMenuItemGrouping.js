@@ -747,6 +747,28 @@ export function useMenuItemGrouping(params) {
     Object.keys(sectionOverrides || {}).forEach(function(name){
       if (normalizeOverrideIds(sectionOverrides[name]).length > 0) overriddenNames[name] = true;
     });
+    // A dish that's a deliberate own-dish-list member of one top-level package
+    // section (e.g. "Assorted Soft Drinks" hand-listed under the ad-hoc
+    // "Assembly Menu"/"Phera Menu" sections) must not ALSO surface as a
+    // browsable/checked catalogue alternative under some UNRELATED top-level
+    // section that merely happens to link to a shared catalogue (sub)section
+    // the dish is also tagged into via dish_section_links (e.g. a "Beverages"
+    // section linked to the catalogue, pooling its "Aerated Soft Drinks"
+    // subsection). Reported: the dish showed up checked under Beverages even
+    // though the package never placed it there — confusing, and risky, since
+    // unchecking it from there would delete the ONE global event_items row
+    // and silently remove it from Assembly Menu/Phera Menu too.
+    // Recorded at the TOP-LEVEL section's id (not a subsection's own id) so
+    // pooling a dish across SIBLING subsections of the SAME top section (e.g.
+    // "Tea" and "Coffee" both under "Beverages") is still allowed — only
+    // cross-TOP-SECTION leakage is suppressed.
+    var dishOwnedBySections = {};
+    pkgSecs.forEach(function(topSec){
+      (topSec.dishes || []).forEach(function(n){ if (n) (dishOwnedBySections[n] = dishOwnedBySections[n] || {})[topSec.id] = true; });
+      (topSec.subsections || []).forEach(function(sub){
+        (sub.dishes || []).forEach(function(n){ if (n) (dishOwnedBySections[n] = dishOwnedBySections[n] || {})[topSec.id] = true; });
+      });
+    });
     // A dish genuinely shown under 2+ pills (its own native placement, a
     // DIFFERENT catalogue section it's linked to, or an additive tag) can be
     // unchecked from just one of them — the deselect handler (MenuBuilderView
@@ -801,11 +823,23 @@ export function useMenuItemGrouping(params) {
     // pool its full catalogue (package dishes pinned first), or just fall
     // back to its own package dish list. `labelSec` only supplies name/
     // sop_category for display/synthesis — never read for dept routing.
-    function resolveOwnDishes(ownDishes, catalogueSectionId, labelSec, excludeSubIds) {
+    function resolveOwnDishes(ownDishes, catalogueSectionId, labelSec, excludeSubIds, currentTopSecId) {
       var pkgDishNames = (ownDishes || []).filter(Boolean);
       var pkgDishNameSet = {};
       pkgDishNames.forEach(function(n){ pkgDishNameSet[n] = true; });
       function notRedundantlyOverridden(d) { return !overriddenNames[d.name] || pkgDishNameSet[d.name]; }
+      // A catalogue-pooled "browse alternative" dish that's a deliberate own-
+      // dish-list member of some OTHER top-level package section is dropped
+      // here (see dishOwnedBySections above) — it already has its real home,
+      // and pooling it in here too makes it show checked under a section the
+      // package never actually placed it in. currentTopSecId is omitted (null)
+      // for the catalogue-only pass (no package section owns this pill at
+      // all), so there a package-owned dish is always excluded.
+      function notOwnedByOtherSection(d) {
+        var owners = dishOwnedBySections[d.name];
+        if (!owners) return true;
+        return !!(currentTopSecId && owners[currentTopSecId]);
+      }
       // A dish deselected from THIS specific id's pill (see isExcludedFromSection
       // above) must drop out of whichever bucket actually renders under that
       // id — which id that is depends on the shape below: the catalogue
@@ -816,7 +850,7 @@ export function useMenuItemGrouping(params) {
         return function(d){ return !isExcludedFromSection(d.name, sectionId); };
       }
       var directCatDishesRaw = catalogueSectionId ? byCatSectionId[catalogueSectionId] : null;
-      var directCatDishes = directCatDishesRaw ? directCatDishesRaw.filter(notRedundantlyOverridden) : directCatDishesRaw;
+      var directCatDishes = directCatDishesRaw ? directCatDishesRaw.filter(notRedundantlyOverridden).filter(notOwnedByOtherSection) : directCatDishesRaw;
       // The linked catalogue section may itself have subsections (Dish
       // Library → Sections), each holding its own slice of the full catalogue
       // list. Pool ALL of them, grouped by subsection, instead of only
@@ -850,7 +884,7 @@ export function useMenuItemGrouping(params) {
           subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishesExcl, pkgDishNames, catalogueSectionId) });
         }
         catSubs.forEach(function(sub){
-          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden).filter(notExcludedFrom(sub.id));
+          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden).filter(notOwnedByOtherSection).filter(notExcludedFrom(sub.id));
           if (subDishes.length === 0) return;
           allCatDishes = allCatDishes.concat(subDishes);
           subGroups.push({ id: sub.id, name: sub.name, dishes: pinnedRest(subDishes, pkgDishNames, sub.id) });
@@ -947,7 +981,7 @@ export function useMenuItemGrouping(params) {
         // filtering handles every OTHER id shape (a linked catalogue
         // section/subsection) on its own.
         var ownDishNames = (sec.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sec.id); });
-        var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec);
+        var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec, null, sec.id);
         pooled = pooled.concat(own.list);
         if (own.subGroups) {
           subGroups = (subGroups || []).concat(own.subGroups);
@@ -962,7 +996,7 @@ export function useMenuItemGrouping(params) {
 
       matchingSubs.forEach(function(sub){
         var subDishNames = (sub.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sub.id); });
-        var subResolved = resolveOwnDishes(subDishNames, sub.catalogue_section_id, sub);
+        var subResolved = resolveOwnDishes(subDishNames, sub.catalogue_section_id, sub, null, sec.id);
         if (subResolved.list.length === 0) return;
         pooled = pooled.concat(subResolved.list);
         subGroups = (subGroups || []).concat(subResolved.subGroups || [{ id: sub.id, name: sub.name, dishes: subResolved.list }]);
