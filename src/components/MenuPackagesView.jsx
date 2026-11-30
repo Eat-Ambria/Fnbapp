@@ -896,9 +896,14 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     // If this is a top-level catalogue section, bring its own subsections
     // (and their dishes) along too — the whole nested structure carries over
     // in one click instead of having to rebuild it by hand in the package.
+    // catalogue_section_id: sub.id — without this, every subsection brought
+    // in this way started permanently unlinked from its own catalogue row
+    // (only the TOP-level section above got a real link). Found via an
+    // architecture audit: 314 live subsections across all 24 packages had no
+    // catalogue link at all, reproducing on every use of this exact button.
     var subs = catSec.parent_section_id ? [] : catalogueSections
       .filter(function(s) { return s.parent_section_id === catSec.id; })
-      .map(function(sub) { return { id: genSubId(), name: sub.name, dishes: sub.dishes.slice() }; });
+      .map(function(sub) { return { id: genSubId(), name: sub.name, dishes: sub.dishes.slice(), catalogue_section_id: sub.id }; });
     setEditorSections(function(prev) {
       return [...prev, {
         id: newId,
