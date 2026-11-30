@@ -2201,53 +2201,88 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                         <span title={pkgLock.locked_by ? T2("Locked by") + " " + pkgLock.locked_by : T2("Locked")}
                           style={{ fontSize: 10, color: C.red, padding: "2px 6px", borderRadius: 8, background: C.redBg, border: "1px solid " + C.redBorder, fontWeight: 600 }}>🔒 {T2("Locked")}</span>
                       )}
+                      {(function(){
+                        // Icon-only buttons, grouped by how often you'd reach for
+                        // them (build / package / destructive) with a thin
+                        // divider between groups, instead of one long row of
+                        // labeled buttons all reading at the same weight — the
+                        // mockup the user picked ("Option B", grouped icons).
+                        var iconBtn = { width: 28, height: 28, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                          borderRadius: 6, border: "1px solid " + C.border, background: C.surface, color: C.text, fontSize: 13, cursor: "pointer" };
+                        var dangerBtn = { ...iconBtn, border: "1px solid " + C.redBorder, color: C.red };
+                        var disabledStyle = function(base, isDisabled) { return { ...base, cursor: isDisabled ? "not-allowed" : base.cursor, opacity: isDisabled ? 0.5 : 1 }; };
 
-                      {dirty && isAdmin && (
-                        <button onClick={function(){ savePackage(); }} disabled={saving}
-                          style={{ padding: "4px 10px", borderRadius: 5, background: C.wine, border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>💾 {T2("Save")}</button>
-                      )}
-                      {dirty && isAdmin && (
-                        <button onClick={discardChanges} disabled={saving}
-                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>{T2("Discard")}</button>
-                      )}
+                        var saveDiscardGroup = [];
+                        if (dirty && isAdmin) {
+                          saveDiscardGroup.push(
+                            <button key="save" onClick={function(){ savePackage(); }} disabled={saving}
+                              style={{ padding: "4px 10px", borderRadius: 5, background: C.wine, border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>💾 {T2("Save")}</button>
+                          );
+                          saveDiscardGroup.push(
+                            <button key="discard" onClick={discardChanges} disabled={saving}
+                              style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>{T2("Discard")}</button>
+                          );
+                        }
 
-                      {pkgEditable && (
-                        <button onClick={addSection}
-                          style={{ padding: "4px 9px", borderRadius: 5, background: C.wine, border: "none", color: "#fff", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>+ {T2("Section")}</button>
-                      )}
-                      {pkgEditable && (
-                        <button onClick={function(){ setCatPickerOpen(true); loadCatalogueForPicker(); }}
-                          title={T2("Pull a section (and its dishes) in from the master catalogue")}
-                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.wine, color: C.wine, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
-                          📚 {T2("From catalogue")}
-                        </button>
-                      )}
-                      {pkgEditable && editorSections.length > 0 && (
-                        <button onClick={clearAllSections}
-                          title={T2("Remove every section from this package in one go — dishes stay in the Dish Library")}
-                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
-                          🧹 {T2("Clear all sections")}
-                        </button>
-                      )}
-                      {isAdmin && (
-                        <button onClick={duplicatePackage} disabled={saving || dirty}
-                          title={dirty ? T2("Save changes first") : T2("Duplicate package — clones into a new, unlocked copy")}
-                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>⧉ {T2("Duplicate")}</button>
-                      )}
-                      {isAdmin && !pkgLock.locked && (
-                        <button onClick={lockSelectedPackage} disabled={saving || dirty || pkgLockSaving}
-                          title={dirty ? T2("Save changes first") : T2("Lock this package — freezes it until unlocked with the code")}
-                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: (saving || dirty || pkgLockSaving) ? "not-allowed" : "pointer", opacity: (saving || dirty || pkgLockSaving) ? 0.5 : 1 }}>🔒 {T2("Lock")}</button>
-                      )}
-                      {isAdmin && pkgLock.locked && (
-                        <button onClick={openUnlockPrompt} disabled={pkgLockSaving}
-                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: pkgLockSaving ? "not-allowed" : "pointer", opacity: pkgLockSaving ? 0.5 : 1 }}>🔓 {T2("Unlock")}</button>
-                      )}
-                      {pkgEditable && (
-                        <button onClick={deletePackage} disabled={saving || dirty}
-                          title={dirty ? T2("Save changes first") : T2("Delete package")}
-                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 11, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>🗑 {T2("Delete")}</button>
-                      )}
+                        var buildGroup = [];
+                        if (pkgEditable) {
+                          buildGroup.push(
+                            <button key="addsec" onClick={addSection} title={T2("Add new section")} style={iconBtn}>➕</button>
+                          );
+                          buildGroup.push(
+                            <button key="fromcat" onClick={function(){ setCatPickerOpen(true); loadCatalogueForPicker(); }}
+                              title={T2("Pull a section (and its dishes) in from the master catalogue")} style={iconBtn}>📚</button>
+                          );
+                        }
+
+                        var packageGroup = [];
+                        if (isAdmin) {
+                          packageGroup.push(
+                            <button key="dup" onClick={duplicatePackage} disabled={saving || dirty}
+                              title={dirty ? T2("Save changes first") : T2("Duplicate package — clones into a new, unlocked copy")}
+                              style={disabledStyle(iconBtn, saving || dirty)}>⧉</button>
+                          );
+                        }
+                        if (isAdmin && !pkgLock.locked) {
+                          packageGroup.push(
+                            <button key="lock" onClick={lockSelectedPackage} disabled={saving || dirty || pkgLockSaving}
+                              title={dirty ? T2("Save changes first") : T2("Lock this package — freezes it until unlocked with the code")}
+                              style={disabledStyle(iconBtn, saving || dirty || pkgLockSaving)}>🔒</button>
+                          );
+                        }
+                        if (isAdmin && pkgLock.locked) {
+                          packageGroup.push(
+                            <button key="unlock" onClick={openUnlockPrompt} disabled={pkgLockSaving}
+                              title={T2("Unlock this package")} style={disabledStyle(iconBtn, pkgLockSaving)}>🔓</button>
+                          );
+                        }
+
+                        var destructiveGroup = [];
+                        if (pkgEditable && editorSections.length > 0) {
+                          destructiveGroup.push(
+                            <button key="clear" onClick={clearAllSections}
+                              title={T2("Remove every section from this package in one go — dishes stay in the Dish Library")}
+                              style={dangerBtn}>🧹</button>
+                          );
+                        }
+                        if (pkgEditable) {
+                          destructiveGroup.push(
+                            <button key="del" onClick={deletePackage} disabled={saving || dirty}
+                              title={dirty ? T2("Save changes first") : T2("Delete package")}
+                              style={disabledStyle(dangerBtn, saving || dirty)}>🗑</button>
+                          );
+                        }
+
+                        var groups = [saveDiscardGroup, buildGroup, packageGroup, destructiveGroup].filter(function(g){ return g.length > 0; });
+                        return groups.map(function(group, gi){
+                          return (
+                            <React.Fragment key={'actgrp' + gi}>
+                              {gi > 0 && <span style={{ width: 1, alignSelf: "stretch", background: C.border, margin: "0 2px" }} />}
+                              <span style={{ display: "flex", gap: 5, alignItems: "center" }}>{group}</span>
+                            </React.Fragment>
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
 
