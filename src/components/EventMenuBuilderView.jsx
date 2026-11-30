@@ -13,6 +13,7 @@ import { APP_SETTINGS } from '../data/appSettings.js';
 import { detectPackageDiet } from '../utils/helpers.js';
 import { RECIPE_DB, createCustomDishInLibrary, getAllDishes, flattenSectionsToDishes } from '../data/recipeData.js';
 import { resolveOverrideToCatalogueSectionId, buildOverrideResolver, normalizeOverrideIds, normalizeExcludedIds } from '../lib/catalogueSection.js';
+import { resolveDeptForOverrideTarget } from '../lib/sectionDept.js';
 import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET, DEFAULT_DEPT, DEPT_CONFIGS, pinnedDeptForDish } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
@@ -1117,9 +1118,71 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // tie-break, and let an override-tagged "extra" dish sit in its own
   // disconnected Extras block instead of merging into the real section it
   // was tagged to.
+  // catalogue_section_id -> what the active package says about it: its own
+  // section/subsection NAME (the print's/builder's "package name wins over
+  // the raw catalogue name" rule — useMenuItemGrouping.js's
+  // groupedByPlacements uses the identical rule for pill labels, so the
+  // builder and the print never show two different names for the same
+  // section) and its own default dish list (used by menuDiffByDept's
+  // placements-mode diff below as the BASELINE to compare real placements
+  // against). One shared id-first/name-second resolution feeds both —
+  // avoids a third near-identical resolver in this same file (the hook's
+  // own catalogueIdFor is a separate, deliberate duplicate across files;
+  // THIS file doesn't need two of its own on top of that).
+  var pkgCatalogueInfoByCatId = useMemo(function(){
+    var byId = {};
+    (sections || []).forEach(function(s){ byId[s.id] = s; });
+    var byName = {};
+    (sections || []).forEach(function(s){
+      var n = (s.name || '').toLowerCase().trim();
+      if (n && !byName[n]) byName[n] = s.id;
+    });
+    function catIdFor(secLike) {
+      if (secLike.catalogue_section_id && byId[secLike.catalogue_section_id]) return secLike.catalogue_section_id;
+      return byName[(secLike.name || '').toLowerCase().trim()] || null;
+    }
+    var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
+    var out = {};
+    function record(id, name, dishes) {
+      if (!id) return;
+      if (!out[id]) out[id] = { name: name, dishNames: new Set() };
+      (dishes || []).forEach(function(n){ if (n) out[id].dishNames.add(n); });
+    }
+    pkgSecs.forEach(function(sec){
+      record(catIdFor(sec), sec.name, sec.dishes);
+      (sec.subsections || []).forEach(function(sub){ record(catIdFor(sub), sub.name, sub.dishes); });
+    });
+    return out;
+  }, [templateInfo.name, sections]);
+  var packageSectionNameByCatId = useMemo(function(){
+    var out = {};
+    Object.keys(pkgCatalogueInfoByCatId).forEach(function(id){ out[id] = pkgCatalogueInfoByCatId[id].name; });
+    return out;
+  }, [pkgCatalogueInfoByCatId]);
+
   var effectiveSectionIdByDish = useMemo(function(){
     var byId = {};
     (sections || []).forEach(function(s){ byId[s.id] = s; });
+    // Placements mode (real event_item_placements rows loaded): a dish's
+    // print section is simply whichever real catalogue section it's
+    // actually placed under for THIS event — no tag/marker resolution
+    // needed at all. Picks the FIRST placement when a dish has 2+ (this map
+    // is the single-valued "where does this dish sort/file" answer;
+    // dishPrintPlacements below is the one place that deliberately shows
+    // ALL of a dish's placements instead of collapsing to one).
+    if (placements) {
+      var firstPlacementByDish = {};
+      placements.forEach(function(p){
+        if (!p || !p.dish_name || !p.catalogue_section_id) return;
+        if (!firstPlacementByDish[p.dish_name]) firstPlacementByDish[p.dish_name] = p.catalogue_section_id;
+      });
+      var outP = {};
+      (allDishes || []).forEach(function(d){
+        var id = firstPlacementByDish[d.name];
+        outP[d.name] = (id && byId[id]) ? id : null;
+      });
+      return outP;
+    }
     // A sectionOverrides tag can point at a PACKAGE section's own id (e.g.
     // "Rice Factory" picked from the package's section pills), a package
     // SUBSECTION's own id, or a "<id>__unplaced" id — none of those ever
@@ -1166,7 +1229,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       out[d.name] = resolveOv(tagIds[0]);
     });
     return out;
-  }, [allDishes, sections, sectionOverrides, templateInfo.name]);
+  }, [allDishes, sections, sectionOverrides, templateInfo.name, placements]);
 
   var dishSectionOrder = useMemo(function(){
     var byId = {};
@@ -1196,10 +1259,14 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     Object.keys(effectiveSectionIdByDish).forEach(function(name){
       var sid = effectiveSectionIdByDish[name];
       var s = sid && byId[sid];
-      out[name] = s ? s.name : 'Extras';
+      // Package's own section/subsection name wins over the raw catalogue
+      // name when one maps to this id — a no-package event has no package
+      // to map from, so packageSectionNameByCatId is simply empty there and
+      // this falls straight through to the catalogue name, unchanged.
+      out[name] = (sid && packageSectionNameByCatId[sid]) || (s ? s.name : 'Extras');
     });
     return out;
-  }, [effectiveSectionIdByDish, sections]);
+  }, [effectiveSectionIdByDish, sections, packageSectionNameByCatId]);
 
   // For the printed Function Plan specifically — NOT dept-routing or kitchen
   // tracking, which both stay single-valued per dish (see
@@ -1213,6 +1280,42 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var dishPrintPlacements = useMemo(function(){
     var byId = {};
     (sections || []).forEach(function(s){ byId[s.id] = s; });
+    function orderKeyFor(sectionId) {
+      var s = sectionId && byId[sectionId];
+      if (!s) return null;
+      var parent = s.parent_section_id && byId[s.parent_section_id];
+      return parent ? (parent.sort_order || 0) * 1000 + (s.sort_order || 0) : (s.sort_order || 0) * 1000;
+    }
+    var out = {};
+    // Placements mode: every one of a dish's real, CURRENT
+    // event_item_placements rows prints as its own entry (deduped by
+    // catalogue id) — no tag resolution, no package-local id fallback, no
+    // "unlinked package section" edge case at all, since every placement is
+    // always a real catalogue_section_id by construction. A dish with zero
+    // current placements (Extras) gets exactly one 'Extras' entry, same as
+    // the pre-rebuild fallback below.
+    if (placements) {
+      var byDish = {};
+      placements.forEach(function(p){
+        if (!p || !p.dish_name || !p.catalogue_section_id) return;
+        (byDish[p.dish_name] = byDish[p.dish_name] || []).push(p.catalogue_section_id);
+      });
+      (allDishes || []).forEach(function(d){
+        var ids = byDish[d.name] || [];
+        if (ids.length === 0) { out[d.name] = [{ name: 'Extras', order: Infinity }]; return; }
+        var seen = {};
+        var entries = [];
+        ids.forEach(function(id){
+          if (seen[id]) return;
+          seen[id] = true;
+          var s = byId[id];
+          var ord = orderKeyFor(id);
+          entries.push({ name: packageSectionNameByCatId[id] || (s ? s.name : 'Extras'), order: ord == null ? Infinity : ord });
+        });
+        out[d.name] = entries;
+      });
+      return out;
+    }
     var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
     // A package can have its own section with NO catalogue link at all (e.g.
     // "Assembly Menu" — purely a tag-only pill for dishes that also need to
@@ -1233,36 +1336,29 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       });
     });
     var resolveOv = buildOverrideResolver(sections, pkgSecs);
-    function orderKeyFor(sectionId) {
-      var s = sectionId && byId[sectionId];
-      if (!s) return null;
-      var parent = s.parent_section_id && byId[s.parent_section_id];
-      return parent ? (parent.sort_order || 0) * 1000 + (s.sort_order || 0) : (s.sort_order || 0) * 1000;
-    }
-    var out = {};
     (allDishes || []).forEach(function(d){
       // normalizeOverrideIds, not the raw value — see effectiveSectionIdByDish's
       // own comment above for why an exclusion marker mixed into this array
       // must never be mistaken for a genuine additive placement id.
       var ids = normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]);
       if (ids.length > 1) {
-        var seen = {};
-        var placements = [];
+        var seen2 = {};
+        var multiPlacements = [];
         ids.forEach(function(id){
           var resolved = resolveOv(id);
-          if (resolved && byId[resolved] && !seen[resolved]) {
-            seen[resolved] = true;
+          if (resolved && byId[resolved] && !seen2[resolved]) {
+            seen2[resolved] = true;
             var ord = orderKeyFor(resolved);
-            placements.push({ name: byId[resolved].name, order: ord == null ? Infinity : ord });
+            multiPlacements.push({ name: byId[resolved].name, order: ord == null ? Infinity : ord });
             return;
           }
           var local = !resolved && pkgLocalById[id];
-          if (local && !seen[id]) {
-            seen[id] = true;
-            placements.push({ name: local.name, order: local.order });
+          if (local && !seen2[id]) {
+            seen2[id] = true;
+            multiPlacements.push({ name: local.name, order: local.order });
           }
         });
-        if (placements.length > 1) { out[d.name] = placements; return; }
+        if (multiPlacements.length > 1) { out[d.name] = multiPlacements; return; }
       }
       var sid = effectiveSectionIdByDish[d.name];
       var s = sid && byId[sid];
@@ -1270,7 +1366,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       out[d.name] = [{ name: s ? s.name : 'Extras', order: ord2 == null ? Infinity : ord2 }];
     });
     return out;
-  }, [allDishes, sections, sectionOverrides, templateInfo.name, effectiveSectionIdByDish]);
+  }, [allDishes, sections, sectionOverrides, templateInfo.name, effectiveSectionIdByDish, placements, packageSectionNameByCatId]);
 
   // Dishes in a no_auto_select section (Soup Station: pick any 2-3 of 8-10),
   // OR individually flagged no_auto_select on dishes_master itself (a 2-way
@@ -1518,6 +1614,91 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var menuDiffByDept = useMemo(function(){
     if (!templateInfo.name || pkgBaselineDishList.length === 0) return {};
     var pkgSecsAll = MENU_PACKAGE_SECTIONS[templateInfo.name] || [];
+
+    // ── Placements mode: one unified per-catalogue-id comparison, replacing
+    // the OLD dishNativeSections/excludedByDept/nativeIdFor/
+    // newSectionsByDept/pkgCatalogueSectionIds machinery below entirely —
+    // every one of those existed only to approximate "which section is this
+    // dish really in" from a package definition plus a JSON blob of tags and
+    // markers. Real placement rows make the comparison direct: for every
+    // real catalogue id, which dishes does the PACKAGE say belong there by
+    // default (pkgCatalogueInfoByCatId), and which dishes are ACTUALLY
+    // placed there right now (placements). A dish removed from just one of
+    // its 2+ real placements (the "Assorted Soft Drinks" case the OLD
+    // comment below documents at length) falls out of this naturally: it's
+    // simply missing from THAT one id's current set while still present at
+    // its other id(s) — no separate exclusion-marker concept needed at all.
+    // Likewise a whole new section (baseline empty, current non-empty) is
+    // just an ordinary addition under this same per-id diff — no separate
+    // "(New X)" label, no separate newSectionsByDept pass; every id is
+    // compared the exact same way, decision-driven by this session's own
+    // plan (print headings always prefer the package's own name; a dish
+    // removed from 2+ placements prints one line per section it used to be
+    // in) rather than two historically-separate code paths that could drift.
+    if (placements) {
+      var addedByDept = {}, removedEntriesByDept = {}, removedSectionsByDept = {};
+      var currentByCatId = {};
+      placements.forEach(function(p){
+        if (!p || !p.dish_name || !p.catalogue_section_id) return;
+        var set = currentByCatId[p.catalogue_section_id] || (currentByCatId[p.catalogue_section_id] = new Set());
+        set.add(p.dish_name);
+      });
+      var allCatIds = new Set(Object.keys(pkgCatalogueInfoByCatId).concat(Object.keys(currentByCatId)));
+      allCatIds.forEach(function(catId){
+        var info = pkgCatalogueInfoByCatId[catId];
+        var dept = resolveDeptForOverrideTarget(catId, [], sections) || 'kit';
+        var baseline = (info && info.dishNames) || new Set();
+        var current = currentByCatId[catId] || new Set();
+        var addedHere = [];
+        current.forEach(function(n){ if (!baseline.has(n)) addedHere.push(n); });
+        var removedHere = [];
+        baseline.forEach(function(n){ if (!current.has(n)) removedHere.push(n); });
+        if (addedHere.length > 0) {
+          // A Set, not a plain push — a dish newly placed at 2+ catalogue
+          // ids in the SAME department at once (e.g. checked under two
+          // different catalogue-browsed pills neither of which is its
+          // package default) would otherwise land in `added` once per id.
+          // `added` is consumed downstream as "distinct dish names added to
+          // this dept" — dishPrintPlacements independently expands each
+          // name to ALL of its real placements for the actual print
+          // bullets, so a duplicate NAME here doesn't just print twice, it
+          // multiplies: expandPlacements processes every occurrence of the
+          // name independently, so 2 occurrences × 2 real placements prints
+          // 4 lines instead of the intended 2. Caught by adversarial review.
+          var addedSet = addedByDept[dept] || (addedByDept[dept] = new Set());
+          addedHere.forEach(function(n){ addedSet.add(n); });
+        }
+        if (removedHere.length > 0) {
+          // Whole-section collapse: every one of this id's baseline dishes
+          // is gone — one "Section removed" line instead of a pile of
+          // individual "− dish" bullets, same threshold (more than one
+          // dish) the OLD removedSections logic below used, for the same
+          // reason (a lone dish reads as just that dish being removed, not
+          // a structural section loss).
+          if (removedHere.length === baseline.size && baseline.size > 1) {
+            var sectionNameForRemoval = (info && info.name) || (sections.find(function(s){ return s.id === catId; }) || {}).name || catId;
+            (removedSectionsByDept[dept] = removedSectionsByDept[dept] || []).push({ id: catId, name: sectionNameForRemoval, dishes: removedHere });
+          } else {
+            var sectionNameForEntry = (info && info.name) || (sections.find(function(s){ return s.id === catId; }) || {}).name || 'Extras';
+            removedHere.forEach(function(n){
+              (removedEntriesByDept[dept] = removedEntriesByDept[dept] || []).push({ name: n, sectionName: sectionNameForEntry });
+            });
+          }
+        }
+      });
+      var outP = {};
+      SALES_DEPTS.forEach(function(d){
+        var added = addedByDept[d.id] ? Array.from(addedByDept[d.id]) : [];
+        var excluded = removedEntriesByDept[d.id] || [];
+        var removedSections = removedSectionsByDept[d.id] || [];
+        if (added.length === 0 && excluded.length === 0 && removedSections.length === 0) return;
+        var kind = ((excluded.length > 0 || removedSections.length > 0) && added.length > 0) ? 'swap'
+          : (added.length > 0 ? 'addon' : 'deduction');
+        outP[d.id] = { added: added, removed: [], kind: kind, newSections: [], removedSections: removedSections, excluded: excluded };
+      });
+      return outP;
+    }
+
     var pkgSet = pkgBaselineDishNames;
     var selSet = selectedDishNames;
     // A dish native to 2+ of the package's OWN sections (e.g. "Assorted Soft
@@ -1687,7 +1868,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     });
     return out;
   // eslint-disable-next-line
-  }, [dishItems, templateInfo.name, pkgBaselineDishList, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept, noAutoSelectDishNames, pkgBaselineDishNames, newSectionsByDept, sectionOverrides, catSubsByParent]);
+  }, [dishItems, templateInfo.name, pkgBaselineDishList, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept, noAutoSelectDishNames, pkgBaselineDishNames, newSectionsByDept, sectionOverrides, catSubsByParent, placements, pkgCatalogueInfoByCatId, sections]);
 
   // ── Toggle dish: insert or delete in event_items, mirror kitchen dept to events.menu ──
   async function toggleDish(dishName) {
