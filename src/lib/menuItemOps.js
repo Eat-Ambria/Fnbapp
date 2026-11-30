@@ -126,8 +126,27 @@ export async function toggleDishItem(config, dishItems, dishName, isTemplate, on
   row.ordering = dishItems.length;
   var optimisticNext = dishItems.concat([row]);
   onOptimistic(optimisticNext);
-  var ins = await supabase.from(config.itemsTable).insert(row).select().single();
+  // upsert+ignoreDuplicates (ON CONFLICT DO NOTHING on the real
+  // (itemsFk, dish_name) unique constraint), not a plain insert — this
+  // screen keeps dishItems live via a realtime subscription specifically so
+  // two open tabs/devices can work the same event/proposal at once, and both
+  // toggling the same dish on within that subscription's propagation window
+  // used to throw "duplicate key value violates unique constraint
+  // ..._dish_name_key" on whichever tab's insert landed second. With
+  // ignoreDuplicates, that insert silently no-ops instead — the dish is
+  // already selected (by whichever tab's write actually won), which is
+  // exactly the outcome this tab's own optimistic toggle-on already applied.
+  var ins = await supabase.from(config.itemsTable)
+    .upsert(row, { onConflict: config.itemsFk + ',dish_name', ignoreDuplicates: true })
+    .select().maybeSingle();
   if (ins.error) throw ins.error;
+  if (!ins.data) {
+    // DO NOTHING actually fired (another tab/device's insert already won) —
+    // maybeSingle reports that as data:null, error:null, same as this
+    // codebase's other ignoreDuplicates upserts (MenuPackagesView.jsx)
+    // rather than an error to special-case.
+    return { action: 'added', nextItems: optimisticNext };
+  }
   var finalItems = optimisticNext.map(function(x){ return x.dish_name === dishName ? ins.data : x; });
   onOptimistic(finalItems);
   return { action: 'added', nextItems: finalItems };
@@ -145,8 +164,20 @@ export async function addDishItem(config, dishItems, dishName, onOptimistic) {
   row.dish_name = dishName;
   row.is_addon = true;
   row.ordering = dishItems.length;
-  var ins = await supabase.from(config.itemsTable).insert(row).select().single();
+  // Same upsert+ignoreDuplicates race guard as toggleDishItem above — a
+  // second tab/device adding this exact dish in the same propagation window
+  // no-ops here instead of throwing a duplicate-key error.
+  var ins = await supabase.from(config.itemsTable)
+    .upsert(row, { onConflict: config.itemsFk + ',dish_name', ignoreDuplicates: true })
+    .select().maybeSingle();
   if (ins.error) throw ins.error;
+  if (!ins.data) {
+    // Already added by another tab/device — nothing new to append, and no
+    // real row to pair with `row` here; the realtime subscription both tabs
+    // share brings the authoritative row in independently.
+    var existing = (dishItems || []).find(function(x){ return x.dish_name === dishName; });
+    return { nextItems: dishItems, row: existing || row };
+  }
   var nextItems = dishItems.concat([ins.data]);
   onOptimistic(nextItems);
   return { nextItems: nextItems, row: ins.data };

@@ -19,6 +19,14 @@ var dbCalls = [];
 var freshOverridesRow = {}; // menu_section_overrides the mocked "fresh read" (.select().eq().single()) returns
 var dishesMasterRows = []; // unused now addSectionFromLibrary reads dish_section_links instead — kept so the old .in().eq() mock shape still resolves if anything else exercises it
 var dishSectionLinksRows = []; // rows addSectionFromLibrary's fetchDishNamesInSections (dish_section_links) returns
+// toggleDishItem/addDishItem's upsert+ignoreDuplicates race guard — true
+// simulates PostgREST's real response when ON CONFLICT DO NOTHING actually
+// fired (nothing inserted, so .select().maybeSingle() sees zero rows: data
+// null, error null), false simulates an ordinary successful insert.
+var upsertShouldConflict = false;
+// A genuine, unrelated DB failure (not the conflict no-op case above) — must
+// still propagate as a real thrown error, not get swallowed the same way.
+var upsertShouldFailWith = null; // {code, message} | null
 vi.mock('./supabase.js', () => ({
   supabase: {
     from(table) {
@@ -52,12 +60,22 @@ vi.mock('./supabase.js', () => ({
         delete() {
           return {
             eq(fk, fkValue) {
-              return {
+              // Two different real call shapes share this first .eq(): bulk
+              // removal chains a second .in(col, values) (addSectionFromLibrary/
+              // removeAdHocSection), toggleDishItem's single-dish removal
+              // chains a second .eq(col, value) and resolves directly with
+              // no further chain.
+              var chained = {
                 in(col, values) {
                   dbCalls.push({ table: table, op: 'delete', fk: fk, fkValue: fkValue, col: col, values: values.slice() });
                   return Promise.resolve({ error: null });
                 },
+                eq(col, value) {
+                  dbCalls.push({ table: table, op: 'delete', fk: fk, fkValue: fkValue, col: col, value: value });
+                  return Promise.resolve({ error: null });
+                },
               };
+              return chained;
             },
           };
         },
@@ -66,6 +84,27 @@ vi.mock('./supabase.js', () => ({
             select() {
               dbCalls.push({ table: table, op: 'insert', rows: rows.map(function (r) { return { ...r }; }) });
               return Promise.resolve({ data: rows, error: null });
+            },
+          };
+        },
+        upsert(row, opts) {
+          return {
+            select() {
+              return {
+                maybeSingle() {
+                  dbCalls.push({ table: table, op: 'upsert', row: { ...row }, opts: opts });
+                  if (upsertShouldFailWith) {
+                    return Promise.resolve({ data: null, error: upsertShouldFailWith });
+                  }
+                  if (upsertShouldConflict) {
+                    // ON CONFLICT DO NOTHING actually fired — maybeSingle
+                    // reports zero rows as data:null, error:null (no error
+                    // code to sniff), unlike .single()'s PGRST116.
+                    return Promise.resolve({ data: null, error: null });
+                  }
+                  return Promise.resolve({ data: { ...row, id: 'new-row-id' }, error: null });
+                },
+              };
             },
           };
         },
@@ -82,7 +121,7 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 
-const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection } = await import('./menuItemOps.js');
+const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem } = await import('./menuItemOps.js');
 
 const ITEMS_CONFIG = {
   itemsTable: 'event_items', itemsFk: 'event_id', itemsFkValue: 'EVT-1',
@@ -399,6 +438,76 @@ describe('saveSectionOverride', () => {
     freshOverridesRow = existing;
     const next = await saveSectionOverride(ITEMS_CONFIG, existing, 'Dahi Ke Sholey', ['cat-new-tag'], vi.fn(), ['sec-snacks']);
     expect(next).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-other')] });
+  });
+});
+
+// --- toggleDishItem/addDishItem keep dishItems live via a realtime
+// subscription specifically so two tabs/devices can work the same event at
+// once — both toggling/adding the same dish on within that subscription's
+// propagation window used to throw "duplicate key value violates unique
+// constraint ..._dish_name_key" on whichever insert landed second. Both now
+// upsert with ignoreDuplicates (ON CONFLICT DO NOTHING); maybeSingle reports
+// that no-op branch as data:null, error:null rather than a real failure —
+// these tests exercise both outcomes. ---
+
+describe('toggleDishItem', () => {
+  beforeEach(() => { dbCalls = []; upsertShouldConflict = false; upsertShouldFailWith = null; });
+
+  it('adds a dish via a plain successful upsert, unselected to selected', async () => {
+    const onOptimistic = vi.fn();
+    const result = await toggleDishItem(ITEMS_CONFIG, [], 'Paneer Tikka', true, onOptimistic);
+    expect(result.action).toBe('added');
+    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Paneer Tikka']);
+    const upsert = dbCalls.find(c => c.op === 'upsert');
+    expect(upsert.opts).toEqual({ onConflict: 'event_id,dish_name', ignoreDuplicates: true });
+    expect(upsert.row.dish_name).toBe('Paneer Tikka');
+  });
+
+  it('a racing duplicate insert (ON CONFLICT DO NOTHING) keeps the optimistic state instead of throwing', async () => {
+    upsertShouldConflict = true;
+    const onOptimistic = vi.fn();
+    const result = await toggleDishItem(ITEMS_CONFIG, [], 'Paneer Tikka', true, onOptimistic);
+    expect(result.action).toBe('added');
+    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Paneer Tikka']);
+    // Called once for the optimistic add, never a second time with a
+    // "reconciled" row — there's no real row here to reconcile with.
+    expect(onOptimistic).toHaveBeenCalledTimes(1);
+  });
+
+  it('still throws a genuine, non-conflict DB error instead of swallowing it', async () => {
+    upsertShouldFailWith = { code: '23503', message: 'fk violation' };
+    await expect(toggleDishItem(ITEMS_CONFIG, [], 'Paneer Tikka', true, vi.fn())).rejects.toEqual(upsertShouldFailWith);
+  });
+
+  it('removing an already-selected dish still works unchanged (delete path untouched by this fix)', async () => {
+    const onOptimistic = vi.fn();
+    const existing = [{ dish_name: 'Paneer Tikka', is_addon: false }];
+    const result = await toggleDishItem(ITEMS_CONFIG, existing, 'Paneer Tikka', true, onOptimistic);
+    expect(result.action).toBe('removed');
+    expect(result.nextItems).toEqual([]);
+  });
+});
+
+describe('addDishItem', () => {
+  beforeEach(() => { dbCalls = []; upsertShouldConflict = false; upsertShouldFailWith = null; });
+
+  it('adds a dish via a plain successful upsert', async () => {
+    const onOptimistic = vi.fn();
+    const result = await addDishItem(ITEMS_CONFIG, [], 'Papdi Chaat', onOptimistic);
+    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Papdi Chaat']);
+    expect(result.row.dish_name).toBe('Papdi Chaat');
+    const upsert = dbCalls.find(c => c.op === 'upsert');
+    expect(upsert.opts).toEqual({ onConflict: 'event_id,dish_name', ignoreDuplicates: true });
+  });
+
+  it('a racing duplicate add (ON CONFLICT DO NOTHING) returns the existing row instead of throwing, without duplicating dishItems', async () => {
+    upsertShouldConflict = true;
+    const onOptimistic = vi.fn();
+    const existing = [{ dish_name: 'Papdi Chaat', is_addon: true }];
+    const result = await addDishItem(ITEMS_CONFIG, existing, 'Papdi Chaat', onOptimistic);
+    expect(result.nextItems).toBe(existing); // unchanged — nothing new to append
+    expect(result.row.dish_name).toBe('Papdi Chaat');
+    expect(onOptimistic).not.toHaveBeenCalled();
   });
 });
 
