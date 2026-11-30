@@ -5,7 +5,38 @@
 // by a stale copy. Every case below is one of the ways that happened.
 
 import { describe, it, expect } from 'vitest';
-import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone } from './helpers.js';
+import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet } from './helpers.js';
+
+describe('detectPackageDiet', () => {
+  it('detects a plain hyphenated non-veg name', () => {
+    expect(detectPackageDiet('Bliss Non-Veg')).toBe('nonveg');
+  });
+
+  it('detects a plain veg name', () => {
+    expect(detectPackageDiet('Bliss Veg')).toBe('veg');
+  });
+
+  it('returns null for a name with no diet word at all', () => {
+    expect(detectPackageDiet('Deluxe Feast')).toBe(null);
+  });
+
+  // THE BUG: an en-dash with spaces on both sides ("Non – Veg") has THREE
+  // separator characters between "non" and "veg" — the old regex's `?`
+  // only tolerated one, so the non-veg match silently failed and fell
+  // through to the plain /veg/ check, mislabeling a real non-veg package as
+  // veg. Reported against a real event ("Sakshi", package "Sapphire Non – Veg").
+  it('detects non-veg across an en-dash with spaces on both sides', () => {
+    expect(detectPackageDiet('Sapphire Non – Veg')).toBe('nonveg');
+  });
+
+  it('detects non-veg across an em-dash too', () => {
+    expect(detectPackageDiet('Sapphire Non—Veg')).toBe('nonveg');
+  });
+
+  it('detects non-veg with no separator at all', () => {
+    expect(detectPackageDiet('Nonveg Deluxe')).toBe('nonveg');
+  });
+});
 
 describe('mergeDishState', () => {
   it('records a first step', () => {

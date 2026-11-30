@@ -1445,6 +1445,34 @@ export function useMenuItemGrouping(params) {
       if (d.section_sort && sectionId != null && d.section_sort[sectionId] != null) return d.section_sort[sectionId];
       return d.sort_in_section == null ? 999999 : d.sort_in_section;
     }
+    // Diet filter / search query / "show add-ons only" — the exact same
+    // predicate visibleDishes (above) applies for every OTHER grouping
+    // mode, reproduced here since groupedByPlacements pools straight off
+    // catalogueBrowsePool, not off visibleDishes (whose own dept-scoping
+    // comes from a dish's generic pinned/package dept, not from the
+    // catalogue SECTION's own dept — the two can legitimately disagree,
+    // decision 4, so intersecting with visibleDishes directly would wrongly
+    // hide a dish this pill is correctly showing). A selected dish (isSel)
+    // or one genuinely placed at THIS exact id (placedHere) always bypasses
+    // the diet/showAddons gates, same as visibleDishes' own isSel/hasOverride
+    // bypass — but NOT the search query, matching visibleDishes exactly:
+    // searching narrows even an already-selected dish out of view if its
+    // name doesn't match. Missing entirely before this fix — every one of
+    // these three controls (diet chips, the search box, "show add-ons
+    // only") silently did nothing to this grouping at all once placements
+    // mode wired up, since dishesFor pooled the full, unfiltered browsable
+    // set every time. Reported: searching "papdi avocado" left every pill's
+    // full, unfiltered dish grid on screen untouched.
+    function passesFilters(d, isPlacedHere, isPkgNative) {
+      var isSel = !!selectedSet[d.name];
+      var meta = salesMeta[d.name];
+      var diet = dietForDish(d, meta);
+      if (dietFilter !== 'all' && diet !== dietFilter && !isSel && !isPlacedHere) return false;
+      var q = (searchQ || '').trim().toLowerCase();
+      if (q && !d.name.toLowerCase().includes(q) && !(d.hindi || '').toLowerCase().includes(q)) return false;
+      if (!noPackage && !isPkgNative && !isSel && !isPlacedHere && !showAddons) return false;
+      return true;
+    }
     // Resolves ONE catalogue (sub)section's own dish list: every real
     // catalogue member (browsable regardless of placement — the whole
     // point of full-catalogue browsing), plus any package-native dish name
@@ -1464,7 +1492,9 @@ export function useMenuItemGrouping(params) {
         return { name: n, hindi: '', catId: 'other', catName: labelSec.name, catIcon: iconFor(labelSec.sop_category),
           image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null };
       });
-      var all = synthesized.concat(real);
+      var all = synthesized.concat(real).filter(function(d){
+        return passesFilters(d, isPlacedAt(d.name, catalogueSectionId), pkgNames.indexOf(d.name) !== -1);
+      });
       var pkgOrderIdx = {};
       pkgNames.forEach(function(n, i){ pkgOrderIdx[n] = i; });
       var pinned = [], rest = [];
@@ -1535,6 +1565,7 @@ export function useMenuItemGrouping(params) {
     // placement is still correctly excluded here, since anyPlacement(name)
     // is true for it and it already renders correctly (checked) in
     // whichever pill that placement belongs to.
+    var extrasSearchQ = (searchQ || '').trim().toLowerCase();
     var extras = [];
     dishItems.forEach(function(item){
       var name = item.dish_name;
@@ -1543,6 +1574,13 @@ export function useMenuItemGrouping(params) {
       var meta = salesMeta[name];
       var dept = pinnedDeptForDish(name) || (meta && meta.sales_dept) || DEFAULT_DEPT;
       if (dept !== activeDept) return;
+      // Diet filter/showAddons never hide Extras — every Extras card is
+      // already genuinely selected, same bypass passesFilters gives any
+      // other selected card above. The search box, though, narrows Extras
+      // too, matching visibleDishes' own search check having no such
+      // bypass — searching is "find one specific dish," not "diet/add-on
+      // browsing," so an unrelated selected dish correctly drops out of view.
+      if (extrasSearchQ && !name.toLowerCase().includes(extrasSearchQ) && !((d && d.hindi) || '').toLowerCase().includes(extrasSearchQ)) return;
       extras.push(d || { name: name, hindi: '', catId: 'other', catName: 'Extras', catIcon: '⚠',
         image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null, isPhantom: true });
     });
@@ -1558,7 +1596,7 @@ export function useMenuItemGrouping(params) {
 
     return out;
   // eslint-disable-next-line
-  }, [params.placements, templateInfo.name, sections, catalogueBrowsePool, catSubsByParent, activeDept, dishItems, allDishesByName, salesMeta]);
+  }, [params.placements, templateInfo.name, sections, catalogueBrowsePool, catSubsByParent, activeDept, dishItems, allDishesByName, salesMeta, dietFilter, searchQ, showAddons, noPackage, selectedSet]);
 
   var resolvedGrouping = groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat;
 

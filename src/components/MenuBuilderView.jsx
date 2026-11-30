@@ -948,12 +948,23 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // no overlap to dedupe against.
   var catalogueMatches = useMemo(function(){
     if (!isSearching) return [];
+    // Placements mode (decision 10): every real catalogue section already
+    // renders as a pill, with every one of its own catalogue dishes
+    // browsable there regardless of selection — the normal grid (now that
+    // groupedByPlacements applies the same search/diet/showAddons filtering
+    // visibleDishes always has) already surfaces a search match inside its
+    // own pill. This whole panel existed for the OLD model, where a section
+    // not yet explicitly "added" had no pill to browse at all — that gap
+    // doesn't exist for events anymore, so showing the same dish a SECOND
+    // time here would just be a confusing duplicate, not a genuine "not
+    // shown anywhere else" catalogue find.
+    if (onTogglePlacement) return [];
     var q = (searchQ || '').trim().toLowerCase();
     return (deptDishes || []).filter(function(d){
       if (templateSet[d.name] || selectedSet[d.name] || normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]).length > 0) return false;
       return d.name.toLowerCase().indexOf(q) !== -1 || (d.hindi || '').toLowerCase().indexOf(q) !== -1;
     });
-  }, [isSearching, searchQ, deptDishes, templateSet, selectedSet, sectionOverrides]);
+  }, [isSearching, searchQ, deptDishes, templateSet, selectedSet, sectionOverrides, onTogglePlacement]);
   // Grouped by native catalogue section purely for a readable heading ("this
   // is where it actually lives") — these are NOT pills, nothing here is
   // clickable to open/close, just a label over a grid of cards.

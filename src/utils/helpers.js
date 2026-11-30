@@ -184,9 +184,15 @@ function recipeNameOf(r, lang){
 
 // V71 — auto-detect a menu package's diet from its name
 // "Bliss Non-Veg" → 'nonveg', "Bliss Veg" → 'veg', "Deluxe Feast" → null
+// The separator between "non" and "veg" is `*`, not `?` — a name like
+// "Sapphire Non – Veg" (space, en-dash, space) has THREE separator
+// characters, not the single hyphen/space the old `?` only tolerated, so
+// the non-veg match silently failed and fell through to the plain /veg/
+// check below, tagging a real non-veg package as veg. Reported against a
+// real event ("Sakshi", package "Sapphire Non – Veg").
 function detectPackageDiet(name){
   const s = (name || "").toLowerCase();
-  if (/non[\s-]?veg/.test(s)) return 'nonveg';
+  if (/non[\s\-–—]*veg/.test(s)) return 'nonveg';
   if (/\bveg\b/.test(s)) return 'veg';
   return null;
 }
