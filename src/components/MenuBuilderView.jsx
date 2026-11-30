@@ -1259,7 +1259,9 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // — not from whatever the picker happened to show for the LAST dish typed.
   useEffect(function(){
     if (!pendingCustom || !alreadySelected || !matchedExisting) return;
-    var current = normalizeOverrideIds(sectionOverrides && sectionOverrides[matchedExisting.name]);
+    var current = onTogglePlacement
+      ? visiblePlacementIdsFor(matchedExisting.name)
+      : normalizeOverrideIds(sectionOverrides && sectionOverrides[matchedExisting.name]);
     setPendingCustom(function(p){ return (p && p.name.trim().toLowerCase() === customQuery) ? { ...p, extraTagIds: current, extraTagIdsInitial: current } : p; });
   // eslint-disable-next-line
   }, [matchedExisting && matchedExisting.name, alreadySelected]);
@@ -1268,10 +1270,15 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     if (alreadySelected) {
       var nextIds = pendingCustom.extraTagIds || [];
       var hadAny = (pendingCustom.extraTagIdsInitial || []).length > 0;
-      if ((nextIds.length === 0 && !hadAny) || !onRetagDish) { setPendingCustom(null); return; }
+      if (nextIds.length === 0 && !hadAny) { setPendingCustom(null); return; }
+      if (!onTogglePlacement && !onRetagDish) { setPendingCustom(null); return; }
       setCustomSaving(true);
       try {
-        await onRetagDish(matchedExisting.name, nextIds);
+        if (onTogglePlacement) {
+          await applyPlacementIdDiff(matchedExisting.name, nextIds, pendingCustom.extraTagIdsInitial);
+        } else {
+          await onRetagDish(matchedExisting.name, nextIds);
+        }
         setPendingCustom(null);
       } catch (e) {
         sayFail(T2('Could not update that dish\'s sections'), e);
@@ -1308,7 +1315,9 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   var [tagSaving, setTagSaving] = useState(false);
   function openAddToSection(d){
     var isSelNow = !!selectedSet[d.name];
-    var current = isSelNow ? normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]) : [];
+    var current = onTogglePlacement
+      ? (isSelNow ? visiblePlacementIdsFor(d.name) : [])
+      : (isSelNow ? normalizeOverrideIds(sectionOverrides && sectionOverrides[d.name]) : []);
     setPendingTag({ name: d.name, ids: current, initialIds: current, isSel: isSelNow });
   }
   async function confirmTag(){
@@ -1318,7 +1327,9 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     if (ids.length === 0 && !hadAny) { setPendingTag(null); return; }
     setTagSaving(true);
     try {
-      if (pendingTag.isSel) {
+      if (onTogglePlacement) {
+        await applyPlacementIdDiff(pendingTag.name, ids, pendingTag.initialIds);
+      } else if (pendingTag.isSel) {
         if (onRetagDish) await onRetagDish(pendingTag.name, ids);
       } else {
         if (onAddExistingDish) await onAddExistingDish(pendingTag.name, ids);
@@ -1364,6 +1375,11 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   //    without touching the catalogue/package or any other event.
   function removeDishFromThisSection(name, targetId) {
     var realId = stripUnplacedSuffix(targetId);
+    // Placements mode: this button only ever renders when isAdHocRemovableFor
+    // has already confirmed 2+ real placements exist, so this is always a
+    // scoped delete of just this one — the same toggleDishPlacement every
+    // pill click already uses, no marker, no merge-on-write.
+    if (onTogglePlacement) { onTogglePlacement(name, realId); return; }
     var raw = sectionOverrides && sectionOverrides[name];
     var rawArr = Array.isArray(raw) ? raw.slice() : (raw ? [raw] : []);
     var next;
@@ -1388,6 +1404,10 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // handles the generalized (native-or-tagged, any pill) case via the dish's
   // own checkbox instead.
   function isAdHocRemovableFor(name, sectionId) {
+    if (onTogglePlacement) {
+      var placedIds = visiblePlacementIdsFor(name);
+      return placedIds.length > 1 && placedIds.indexOf(stripUnplacedSuffix(sectionId)) !== -1;
+    }
     var ids = normalizeOverrideIds(sectionOverrides && sectionOverrides[name]);
     return ids.indexOf(stripUnplacedSuffix(sectionId)) !== -1;
   }
@@ -1402,6 +1422,15 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // removes it today, same as before this feature; a known, documented
   // narrowing, not a regression (baseline behavior for that case already
   // was a full removal regardless of other placements).
+  // A placements-mode dish entry always carries a real placedHere boolean
+  // (useMenuItemGrouping.js's groupedByPlacements), including for a merely
+  // browsable, unchecked card — only placedHere===true is a genuine
+  // placement there. The older, marker-based shape has no placedHere at
+  // all; a card kept visible-but-excluded (excludedFromThis) isn't a real
+  // placement there either, for the same reason the comment below explains.
+  function isVisiblyPlacedCard(d) {
+    return d.placedHere !== undefined ? !!d.placedHere : !d.excludedFromThis;
+  }
   function visiblePlacementIdsFor(name) {
     var ids = [];
     // A card kept visible-but-excluded (useMenuItemGrouping.js's
@@ -1414,13 +1443,28 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
       if (g.id === '__extras__') return;
       if (g.subGroups && g.subGroups.length > 0) {
         g.subGroups.forEach(function(sg){
-          if ((sg.dishes || []).some(function(d){ return d.name === name && !d.excludedFromThis; })) ids.push(sg.id);
+          if ((sg.dishes || []).some(function(d){ return d.name === name && isVisiblyPlacedCard(d); })) ids.push(sg.id);
         });
-      } else if ((g.dishes || []).some(function(d){ return d.name === name && !d.excludedFromThis; })) {
+      } else if ((g.dishes || []).some(function(d){ return d.name === name && isVisiblyPlacedCard(d); })) {
         ids.push(g.id);
       }
     });
     return ids;
+  }
+  // The menu-placement rebuild's own replacement for onRetagDish's multi-id
+  // write: diffs a picker's before/after id sets and calls onTogglePlacement
+  // once per CHANGED id — toggleDishPlacement itself already decides add /
+  // scoped-remove / full-remove per id, so there's nothing left to resolve
+  // here beyond which ids actually changed. Sequential, not parallel: each
+  // call reads/writes the same dishItems/placements state the next one's
+  // own stale-closure guard depends on.
+  async function applyPlacementIdDiff(name, nextIds, initialIds) {
+    var before = initialIds || [];
+    var after = nextIds || [];
+    var toAdd = after.filter(function(id){ return before.indexOf(id) === -1; });
+    var toRemove = before.filter(function(id){ return after.indexOf(id) === -1; });
+    var changed = toAdd.concat(toRemove);
+    for (var i = 0; i < changed.length; i++) { await onTogglePlacement(name, changed[i]); }
   }
   // Un-does removeDishFromThisSection's marker for exactly this one id —
   // tapping a card that's showing visible-but-excluded (see resolveOwnDishes's
@@ -2080,8 +2124,8 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                 style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
                 {T2("Cancel")}
               </button>
-              <button onClick={confirmCustom} disabled={!pendingCustom.name.trim() || customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !onRetagDish))}
-                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: customSaving ? "wait" : "pointer", opacity: (customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !onRetagDish))) ? 0.6 : 1 }}>
+              <button onClick={confirmCustom} disabled={!pendingCustom.name.trim() || customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))}
+                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: customSaving ? "wait" : "pointer", opacity: (customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))) ? 0.6 : 1 }}>
                 {customSaving ? (alreadySelected ? T2("Saving…") : T2("Adding…")) : (alreadySelected ? T2("Update sections") : (matchedExisting ? T2("Add to menu") : T2("Add dish")))}
               </button>
             </div>

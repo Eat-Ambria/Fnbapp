@@ -50,6 +50,12 @@ function normalizePkgName(s) {
   return raw.replace(/\s+menu$/, '').replace(/\s+/g, '');
 }
 
+// Phase 5's retired sectionOverrides read-fallback (see its declaration
+// inside the component below) needs a stable reference, not a fresh `{}`
+// every render — several useMemo hooks still list it as a dependency, and a
+// new object literal each render would defeat their memoization entirely.
+var EMPTY_SECTION_OVERRIDES = {};
+
 // Shared by loadSalesMeta() and the public-hub preload path below, so a
 // row from either the normal table read or public-fp-view's pass-through
 // of the same rows turns into the exact same {dish_name: {...}} shape.
@@ -142,6 +148,28 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // `if (!placements) return null`, so loadPlacements must always resolve
   // to at least `[]`, never leave this null after a successful load.
   var [placements, setPlacements] = useState(null);
+  // onTogglePlacement reads these refs, not the dishItems/placements state
+  // variables directly — applyPlacementIdDiff (ItemsTab, MenuBuilderView.jsx)
+  // calls onTogglePlacement several times in a row, awaited sequentially, to
+  // apply a multi-section pick/un-pick in one modal confirm. A plain closure
+  // over dishItems/placements state would read the SAME pre-loop snapshot on
+  // every one of those calls — no re-render happens between two `await`s in
+  // one already-running async function, however many microtasks pass — so
+  // call #2 would decide "is this the dish's last remaining placement?"
+  // using call #1's now-stale count. Caught by adversarial review: removing
+  // a dish's only 2 placements in one confirm deleted just one placement row
+  // twice over, never reaching the "zero placements left → remove the
+  // event_items row too" branch, leaving a zombie selected-dish row the UI
+  // then silently showed as a checked Extras card. The refs are updated
+  // synchronously inside onTogglePlacement's own optimistic setters (not via
+  // an effect, which would still lag a tick behind) and mirrored generally
+  // by the effect below for every OTHER write path (toggleDish,
+  // addCustomDish, removeWholeSection, realtime, initial load) — none of
+  // which run in a tight same-tick loop, so effect-timing is fine for them.
+  var dishItemsRef = useRef(dishItems);
+  var placementsRef = useRef(placements);
+  useEffect(function(){ dishItemsRef.current = dishItems; }, [dishItems]);
+  useEffect(function(){ placementsRef.current = placements; }, [placements]);
   var [salesMeta, setSalesMeta]     = useState(function(){ return preload ? buildSalesMetaMap(preload.salesMeta) : {}; });
   var [loading, setLoading]         = useState(function(){ return !preload; }); // preload already has everything synchronously
   // Boot's own catch below just alerts and leaves dishItems empty — without
@@ -153,21 +181,21 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var [searchQ, setSearchQ]         = useState('');
   var [dietFilter, setDietFilter]   = useState('all');
   var [showAddons, setShowAddons]   = useState(false);
-  // V87 — reuses events.menu_section_overrides (the same column Build Menu's
-  // MenuEditor.jsx already writes) so a custom dish tagged here shows in the
-  // same place if the event is later opened in Build Menu, and vice versa.
-  var [sectionOverrides, setSectionOverrides] = useState(event && event.menu_section_overrides || {});
-  // This was a one-time snapshot with nothing keyed on event.id to refresh it —
-  // if this component instance were ever reused for a different event (or a
-  // caller starts passing a freshly-refetched event object), the previous
-  // event's overrides would leak into the new one. Local edits already go
-  // through menuItemOps.saveSectionOverride, which updates this same state
-  // directly, so resetting only on an actual event-identity change (not on
-  // every render) can't clobber an in-progress edit.
-  useEffect(function(){
-    setSectionOverrides((event && event.menu_section_overrides) || {});
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [event && event.id]);
+  // Phase 5 of the menu-placement rebuild (plan §7) retired the
+  // events.menu_section_overrides write path entirely — placements
+  // (below) is now the one real fact for "which section is this dish
+  // placed in," for every event, package or no package (decision 11).
+  // This stays a plain, permanently-empty constant (not state) purely so
+  // the handful of pre-rebuild fallback reads sprinkled through this file
+  // — every one of them gated behind `!placements`, i.e. only reachable
+  // during the brief window before loadPlacements() resolves, while the
+  // screen is still showing its loading spinner — don't need their own
+  // separate "placements not loaded yet" branch. Never written to again.
+  // A stable module-level reference (not a fresh `{}` literal here) — several
+  // useMemo hooks below still list sectionOverrides as a dependency, and a
+  // new object every render would defeat their memoization. Caught by
+  // adversarial review.
+  var sectionOverrides = EMPTY_SECTION_OVERRIDES;
   // V78 — Function Plan (food preference, spice tolerance, allergies, notes)
   var [fp, setFp]                   = useState(function(){ return (preload && preload.fp) || null; });
   // A load failure used to silently set fp to just {event_id} — exactly the
@@ -698,10 +726,10 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // above, just fired once per add instead of once per initial load.
   // { name } — single-dish add, only re-mirrors if THAT dish is itself
   // kitchen-tracked (skips a pointless write for e.g. a plain beverage add);
-  // { all: true } — a bulk tag change (removeAdHocSection, addSectionFromLibrary)
-  // can shift MANY dishes' resolved department at once, any of which could
-  // flip kitchen-tracked status, so there's no single name to gate on —
-  // always re-mirror.
+  // { all: true } — a bulk change (removeWholeSection) can shift MANY
+  // dishes' resolved department at once, any of which could flip
+  // kitchen-tracked status, so there's no single name to gate on — always
+  // re-mirror.
   var [pendingKitchenMirror, setPendingKitchenMirror] = useState(null); // { name } | { all: true } | null, a fresh object every time so this re-fires each time
   useEffect(function(){
     if (!pendingKitchenMirror) return;
@@ -1893,22 +1921,20 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   async function onTogglePlacement(dishName, catalogueSectionId) {
     if (blockIfMenuLocked()) return;
     try {
-      var result = await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements || [], dishName, catalogueSectionId, !!templateSet[dishName], setDishItems, setPlacements);
+      var result = await menuItemOps.toggleDishPlacement(
+        itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], dishName, catalogueSectionId, !!templateSet[dishName],
+        function(next){ dishItemsRef.current = next; setDishItems(next); },
+        function(next){ placementsRef.current = next; setPlacements(next); }
+      );
       logFpHistory((result.action === 'added-placement' ? T2('Added dish') : (result.action === 'removed' ? T2('Removed dish') : T2('Updated dish'))) + ': ' + dishName);
       if (isKitchenTrackedDish(dishName)) await mirrorKitchenMenu(result.nextItems);
       if (result.action === 'removed') clearKitchenTrackingForRemovedDishes([dishName]);
     } catch (e) {
       console.error('[EventMenuBuilder] placement toggle failed:', e);
-      await loadItems().then(setDishItems);
-      await loadPlacements().then(setPlacements);
+      await loadItems().then(function(next){ dishItemsRef.current = next; setDishItems(next); });
+      await loadPlacements().then(function(next){ placementsRef.current = next; setPlacements(next); });
       alert(T2('Failed to update dish:') + ' ' + (e.message || e));
     }
-  }
-
-  // V87 — persist a dish's section/subsection tag on the SAME events.menu_section_overrides
-  // column Build Menu's MenuEditor.jsx writes, so tagging here and tagging there agree.
-  function saveSectionOverride(dishName, sectionId, clearMarkers) {
-    return menuItemOps.saveSectionOverride(itemsOpsConfig, sectionOverrides, dishName, sectionId, setSectionOverrides, clearMarkers);
   }
 
   // V87 — add a brand-new dish: library entry + SOP stub (shared helper),
@@ -1950,7 +1976,6 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements, name, catalogueSectionId, false, setDishItems, setPlacements);
       } else {
         await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
-        if (!placements && sectionId) await saveSectionOverride(name, sectionId); // pre-rebuild fallback path only
       }
       logFpHistory(T2('Added dish') + ': ' + name);
       setPendingKitchenMirror({ name: name }); // deferred — see the useEffect above for why this can't run synchronously here
@@ -1988,7 +2013,6 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements, name, catalogueSectionId, false, setDishItems, setPlacements);
       } else {
         await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
-        if (!placements && sectionId) await saveSectionOverride(name, sectionId); // pre-rebuild fallback path only
       }
       logFpHistory(T2('Added dish') + ': ' + name);
       setPendingKitchenMirror({ name: name }); // deferred — effectiveDeptForDish inside isKitchenTrackedDish must see the tag just saved above, not a stale pre-tag dept
@@ -1998,79 +2022,9 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
   }
 
-  // V87 — add every dish in a chosen catalogue section (its own dishes plus,
-  // if it's a parent, all of its subsections') as selected add-ons, tagged to
-  // whichever section/subsection pill the user picked to place them.
-  // V88 — bring in a chosen catalogue section as browsable, UNselected cards
-  // under the chosen pill — no event_items insert, so nothing is auto-picked;
-  // the user selects individual dishes from there via the normal onToggle.
-  async function addSectionFromLibrary(catSectionId, targetId) {
-    // A distinguishable { blocked: true } (rather than a bare `return;`,
-    // indistinguishable from this function's own always-undefined success
-    // return) lets a caller that chains this with another lock-gated action
-    // (addFromCatalogueSearch, below) bail out after ONE alert instead of
-    // also attempting — and getting blocked-and-alerted by — the second one.
-    // Caught by adversarial review.
-    if (blockIfMenuLocked()) return { blocked: true };
-    var subIds = (catSubsByParent[catSectionId] || []).map(function(s){ return s.id; });
-    var result = await menuItemOps.addSectionFromLibrary(itemsOpsConfig, sectionOverrides, catSectionId, targetId, subIds, setSectionOverrides);
-    // "Nothing is auto-picked" (above) is about SELECTION only — this still
-    // retags sectionOverrides for EVERY active dish in the section, including
-    // one already selected from before. If that dish was already in the menu,
-    // its resolved department can change (effectiveDeptForDish now sees the
-    // new tag), which could flip its kitchen-tracked status — same gap class
-    // removeAdHocSection had, same fix: no single dish to gate on, so always
-    // re-mirror. See pendingKitchenMirror's own comment above for why.
-    setPendingKitchenMirror({ all: true });
-    return result;
-  }
-
-  // Create a brand-new top-level dish_catalogue_sections row (not picked from
-  // the existing list) so it also shows up in the Dish Library's own Sections
-  // tab (DishSectionsEditor.jsx) going forward. dept:'kitchen' matches
-  // DishSectionsEditor's own section inserts (the only dept its UI can browse
-  // today — others are disabled stubs there); sales_dept:activeDept is what
-  // actually routes it to the Menu Builder tab this is being created from.
-  async function createCustomSection(name) {
-    // blockIfMenuLocked already alerts the user itself (matches
-    // addSectionFromLibrary's own handling above) -- a plain no-op return,
-    // not a throw, so the caller doesn't ALSO show a second "could not
-    // create" error on top of that alert.
-    if (blockIfMenuLocked()) return null;
-    var trimmed = (name || '').trim();
-    if (!trimmed) throw new Error(T2('Section name is required'));
-    var dupe = (sections || []).find(function(s){ return s.name && s.name.trim().toLowerCase() === trimmed.toLowerCase(); });
-    if (dupe) throw new Error(T2('A section named') + ' "' + trimmed + '" ' + T2('already exists — pick it from the list above instead.'));
-    var siblings = (sections || []).filter(function(s){ return !s.parent_section_id; });
-    var maxSort = siblings.reduce(function(m, s){ return Math.max(m, s.sort_order || 0); }, 0);
-    var res = await supabase.from('dish_catalogue_sections')
-      .insert({ name: trimmed, dept: 'kitchen', sales_dept: activeDept, sort_order: maxSort + 10 })
-      .select('*').single();
-    if (res.error) throw res.error;
-    var row = res.data;
-    setSections(function(prev){ return [...(prev || []), row]; });
-    return row;
-  }
-
-  // V88 — remove an ad-hoc pill (one created by "Add section from library",
-  // not a real package section) from THIS event's menu builder: clears every
-  // dish's tag pointing at it (and its subsection buckets) — metadata-only,
-  // mirrors MenuBuilderView.jsx's removeAdHocSection.
-  async function removeAdHocSection(grp) {
-    if (blockIfMenuLocked()) return;
-    var result = await menuItemOps.removeAdHocSection(itemsOpsConfig, sectionOverrides, grp, setSectionOverrides);
-    // Clearing a tag can change MULTIPLE dishes' resolved department at once
-    // (effectiveDeptForDish falls back to each dish's catalogue/default dept
-    // once its override is gone) — any of them could flip kitchen-tracked
-    // status, so there's no single dish name to gate the re-mirror on;
-    // { all: true } always re-mirrors rather than picking one to check.
-    setPendingKitchenMirror({ all: true });
-    return result;
-  }
-
-  // Remove every dish actually selected in a PACKAGE-DEFAULT section (not an
-  // ad-hoc one — that's removeAdHocSection above): a real bulk delete of
-  // event_items rows, since these are the package's own pre-selected dishes,
+  // Remove every dish actually selected in a PACKAGE-DEFAULT section: a real
+  // bulk delete of event_items rows, since these are the package's own
+  // pre-selected dishes,
   // not just a tag to clear. Logged to the FP's history as one line so the
   // Function Plan shows the whole section was dropped, instead of leaving the
   // reader to infer it from a pile of individual "− dish" diff lines.
@@ -2462,14 +2416,10 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   seeding={seeding}
                   onAddCustomDish={addCustomDish}
                   onAddExistingDish={addExistingDish}
-                  onRetagDish={saveSectionOverride}
                   sectionOverrides={sectionOverrides}
                   allDishes={allDishes}
                   catalogueSectionOptions={catalogueSectionOptions}
                   catalogueSectionGroups={catalogueSectionGroups}
-                  onAddSectionFromLibrary={addSectionFromLibrary}
-                  onCreateCustomSection={createCustomSection}
-                  onRemoveSection={removeAdHocSection}
                   onRemoveWholeSection={removeWholeSection}
                   altGroupsForDept={altGroupsByDept[activeDept] || []}
                 />
