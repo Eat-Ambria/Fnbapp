@@ -107,11 +107,14 @@ function DishMappingModal(props) {
   // actively selected, so clearing the tag visibly deselects it instead of
   // silently re-landing on the same pill via a coincidental fuzzy guess.
   var detailCatExplicit = dishName ? getExplicitCatIdForDish(dishName) : null;
-  // Menu section — a real FK (dishes_master.section_id) to a
-  // dish_catalogue_sections row, unlike the SOP category above (which is a
-  // fuzzy-fallback guess when unset). No guessed fallback here: null just
-  // means "not placed yet".
-  var detailSectionId = dishName ? ((DISH_MASTER[dishName] && DISH_MASTER[dishName].section_id) || null) : null;
+  // Menu section — real catalogue placement(s), the FULL dish_section_links
+  // membership (dishes_master.section_ids), not just the one primary
+  // tie-break id (dishes_master.section_id) — the Dish Library's own "All
+  // Dishes" table already shows every section a dish is tagged into, so this
+  // modal used to disagree with its own list the moment a dish had 2+ (it
+  // only showed/let you edit the one primary, silently leaving any other
+  // untouched and invisible here).
+  var detailSectionIds = dishName ? ((DISH_MASTER[dishName] && DISH_MASTER[dishName].section_ids) || []) : [];
 
   // Top-level pill first, its subsections (if any) only once that pill is
   // picked — same tree shape SectionPillPicker expects everywhere else it's
@@ -306,34 +309,43 @@ function DishMappingModal(props) {
   // straight to. That column stopped being read anywhere once the Sections
   // tab (and everything else) moved to the join table, so a save here used
   // to silently vanish — the dish never actually appeared in that section
-  // there, which is exactly the bug this fixes. Saves immediately on pick,
-  // same as the SOP pills; clearing goes through SectionPillPicker's own
-  // "✕" pill, not a re-click. Only ever replaces the ONE membership this
-  // field itself last pointed at (detailSectionId, the primary tie-break) —
-  // any OTHER section the dish was additionally tagged into from the
-  // Sections tab is left untouched, matching that screen's own additive
-  // model rather than silently wiping it.
-  async function saveMenuSection(nextId) {
-    if (!dishName || !isAdmin || nextId === detailSectionId) return;
-    var oldId = detailSectionId;
+  // there, which is exactly the bug this fixes. Saves immediately on pick.
+  //
+  // Multi-select (SectionPillPicker's own multiSelect mode): `toggledId` is
+  // whichever one row was just clicked — ADD it if the dish isn't already
+  // tagged there, REMOVE it if it is. This used to replace the one "primary"
+  // membership this field itself last pointed at, silently leaving any
+  // OTHER tag the dish had (from the Sections tab, or a prior save here)
+  // untouched and invisible in this modal — reported: the Dish Library's own
+  // "All Dishes" table showed a dish's 2nd section, but this modal only ever
+  // showed/let you edit the 1st. Now every membership is shown and editable
+  // here, matching that table one for one.
+  async function saveMenuSection(toggledId) {
+    if (!dishName || !isAdmin || !toggledId) return;
+    var isRemoving = detailSectionIds.indexOf(toggledId) !== -1;
     setSaving('section');
     try {
-      if (oldId) {
-        var delRes = await supabase.from('dish_section_links').delete().eq('dish_name', dishName).eq('section_id', oldId);
+      if (isRemoving) {
+        var delRes = await supabase.from('dish_section_links').delete().eq('dish_name', dishName).eq('section_id', toggledId);
         if (delRes.error) throw delRes.error;
-      }
-      if (nextId) {
+      } else {
         var insRes = await supabase.from('dish_section_links')
-          .upsert({ dish_name: dishName, section_id: nextId, sort_order: 0 }, { onConflict: 'dish_name,section_id', ignoreDuplicates: true });
+          .upsert({ dish_name: dishName, section_id: toggledId, sort_order: 0 }, { onConflict: 'dish_name,section_id', ignoreDuplicates: true });
         if (insRes.error) throw insRes.error;
       }
-      // Optimistic local patch so this modal's own dropdown reflects the
+      // Optimistic local patch so this modal's own picker reflects the
       // change immediately, same reasoning as every other dish_section_links
       // writer (DishSectionsEditor.jsx) — the realtime round-trip will
-      // reconcile section_id's real tie-break shortly after regardless.
-      var prevIds = (DISH_MASTER[dishName] && DISH_MASTER[dishName].section_ids) || [];
-      var nextIds = prevIds.filter(function(id){ return id !== oldId; });
-      if (nextId && nextIds.indexOf(nextId) === -1) nextIds = nextIds.concat([nextId]);
+      // reconcile section_id's real tie-break shortly after regardless. The
+      // tie-break (section_id, used wherever a dish needs exactly ONE
+      // section — sorting, dept routing, the FP print's native placement)
+      // simply stays whichever id happens to be first in the array; nothing
+      // here lets staff choose which one is "primary" — same arbitrary
+      // first-wins rule this tie-break already used before this modal could
+      // edit more than one membership at all.
+      var nextIds = isRemoving
+        ? detailSectionIds.filter(function(id){ return id !== toggledId; })
+        : detailSectionIds.concat([toggledId]);
       upsertDishMaster(dishName, { section_id: nextIds[0] || null, section_ids: nextIds });
       notify();
     } catch (e) { alert('Menu section save failed: ' + e.message); }
@@ -665,12 +677,12 @@ function DishMappingModal(props) {
               <div style={{ fontSize: 11, color: C.faint, fontStyle: 'italic' }}>{T2('No catalogue sections yet — add one from the Sections tab.')}</div>
             )}
             {!sectionsLoading && menuSectionGroups.length > 0 && (
-              <SectionPillPicker groups={menuSectionGroups} value={detailSectionId} searchable
-                accent={C.wine} clearLabel={T2('No section')}
+              <SectionPillPicker groups={menuSectionGroups} value={detailSectionIds} searchable multiSelect
+                accent={C.wine}
                 onChange={function(id) { saveMenuSection(id); }} T2={T2} />
             )}
             <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>
-              {T2('Pick the main section; if it has sub-sections, pick one of those too.')}
+              {T2('Tap to tag this dish into a section, tap again to remove it — a dish can belong to more than one.')}
             </div>
           </div>
 
