@@ -951,13 +951,14 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     // Placements mode (decision 10): every real catalogue section already
     // renders as a pill, with every one of its own catalogue dishes
     // browsable there regardless of selection — the normal grid (now that
-    // groupedByPlacements applies the same search/diet/showAddons filtering
-    // visibleDishes always has) already surfaces a search match inside its
-    // own pill. This whole panel existed for the OLD model, where a section
-    // not yet explicitly "added" had no pill to browse at all — that gap
-    // doesn't exist for events anymore, so showing the same dish a SECOND
-    // time here would just be a confusing duplicate, not a genuine "not
-    // shown anywhere else" catalogue find.
+    // groupedByPlacements applies the same diet/search filtering
+    // visibleDishes always has — NOT a showAddons gate, which this grouping
+    // mode deliberately never applies at all, decisions 5/10) already
+    // surfaces a search match inside its own pill. This whole panel existed
+    // for the OLD model, where a section not yet explicitly "added" had no
+    // pill to browse at all — that gap doesn't exist for events anymore, so
+    // showing the same dish a SECOND time here would just be a confusing
+    // duplicate, not a genuine "not shown anywhere else" catalogue find.
     if (onTogglePlacement) return [];
     var q = (searchQ || '').trim().toLowerCase();
     return (deptDishes || []).filter(function(d){
@@ -1659,8 +1660,14 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             old bare checkbox read as one more filter to tick.
             It sits on this row now too — the filter bar it used to live on had
             nothing else left in it once the diet chips were hidden, so keeping
-            it was a whole row of page height for one toggle. */}
-        {!gated && (
+            it was a whole row of page height for one toggle.
+            Hidden in placements mode (onTogglePlacement present) — decisions
+            5/10 of the menu-placement rebuild make every catalogue dish in a
+            section always browsable there regardless of this toggle, so it
+            has nothing left to do for events; showing it anyway would just
+            be a dead control that looks like it should narrow the grid and
+            silently doesn't. */}
+        {!gated && !onTogglePlacement && (
         <label style={{ display: "inline-flex", alignItems: "center", gap: 9, cursor: "pointer", flexShrink: 0,
           fontSize: 13, fontWeight: 600, color: K.textBody }}>
           <input type="checkbox" checked={showAddons} onChange={function(e){ setShowAddons(e.target.checked); }}
@@ -1793,7 +1800,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             <div style={{ ...type.meta, color: K.hdrMeta }}>
               {top
                 ? (elsewhereTotal + ' ' + T2("selected in") + ' ' + top.label + (elsewhere.length > 1 ? ' ' + T2("and others") : ''))
-                : (!showAddons && templateInfo.name
+                : (!onTogglePlacement && !showAddons && templateInfo.name
                     ? T2("Enable Show add-ons to browse the full catalogue.")
                     : T2("Try clearing filters or search."))}
             </div>
