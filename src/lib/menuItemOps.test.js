@@ -103,12 +103,12 @@ vi.mock('./supabase.js', () => ({
             },
           };
         },
-        upsert(row, opts) {
+        upsert(rowOrRows, opts) {
           return {
             select() {
               return {
                 maybeSingle() {
-                  dbCalls.push({ table: table, op: 'upsert', row: { ...row }, opts: opts });
+                  dbCalls.push({ table: table, op: 'upsert', row: { ...rowOrRows }, opts: opts });
                   if (upsertShouldFailWith) {
                     return Promise.resolve({ data: null, error: upsertShouldFailWith });
                   }
@@ -118,7 +118,15 @@ vi.mock('./supabase.js', () => ({
                     // code to sniff), unlike .single()'s PGRST116.
                     return Promise.resolve({ data: null, error: null });
                   }
-                  return Promise.resolve({ data: { ...row, id: 'new-row-id' }, error: null });
+                  return Promise.resolve({ data: { ...rowOrRows, id: 'new-row-id' }, error: null });
+                },
+                // seedPlacementsForDishes' bulk upsert awaits select() directly
+                // (no .maybeSingle() — it inserts a whole array of rows at
+                // once, not one row it expects back as a single object).
+                then(resolve) {
+                  dbCalls.push({ table: table, op: 'upsert', rows: rowOrRows.map(function (r) { return { ...r }; }), opts: opts });
+                  if (upsertShouldFailWith) { resolve({ data: null, error: upsertShouldFailWith }); return; }
+                  resolve({ data: rowOrRows.map(function (r, i) { return { ...r, id: 'new-row-id-' + i }; }), error: null });
                 },
               };
             },
@@ -137,7 +145,7 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 
-const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem, toggleDishPlacement, removeSectionPlacements } = await import('./menuItemOps.js');
+const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem, toggleDishPlacement, removeSectionPlacements, seedPlacementsForDishes } = await import('./menuItemOps.js');
 
 const ITEMS_CONFIG = {
   itemsTable: 'event_items', itemsFk: 'event_id', itemsFkValue: 'EVT-1',
@@ -628,6 +636,64 @@ describe('removeSectionPlacements', () => {
     expect(result.nextItems).toBe(items);
     expect(result.nextPlacements).toBe(placements);
     expect(dbCalls.length).toBe(0);
+  });
+});
+
+describe('seedPlacementsForDishes', () => {
+  beforeEach(() => { dbCalls = []; upsertShouldFailWith = null; });
+
+  it('seeds one placement per resolved catalogue id for a dish with zero placements', async () => {
+    const onPlacements = vi.fn();
+    const dishCatalogueIds = { 'Assorted Soft Drinks': ['cat-assembly-menu', 'cat-phera-menu'] };
+    const result = await seedPlacementsForDishes(ITEMS_CONFIG, [], ['Assorted Soft Drinks'], dishCatalogueIds, onPlacements);
+    expect(result).toEqual([
+      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-assembly-menu', id: 'new-row-id-0' },
+      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-phera-menu', id: 'new-row-id-1' },
+    ]);
+    const upsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_item_placements');
+    expect(upsert.rows.length).toBe(2);
+    expect(onPlacements).toHaveBeenCalled();
+  });
+
+  it('skips a dish entirely once it has even one real placement, never resurrecting a deliberately scoped-removed one', async () => {
+    const onPlacements = vi.fn();
+    const existing = [{ event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-assembly-menu' }];
+    const dishCatalogueIds = { 'Assorted Soft Drinks': ['cat-assembly-menu', 'cat-phera-menu'] };
+    const result = await seedPlacementsForDishes(ITEMS_CONFIG, existing, ['Assorted Soft Drinks'], dishCatalogueIds, onPlacements);
+    expect(result).toBe(existing); // untouched — no-op
+    expect(dbCalls.length).toBe(0);
+    expect(onPlacements).not.toHaveBeenCalled();
+  });
+
+  it('still seeds a dish\'s own native placement even if it already has an UNRELATED, non-native placement', async () => {
+    const onPlacements = vi.fn();
+    // "Steam Rice" was manually tagged into an unrelated section (e.g. via
+    // "Add to section") before its own native Rice Factory placement was
+    // ever seeded — the unrelated tag must not permanently block seeding
+    // the real one too.
+    const existing = [{ event_id: 'EVT-1', dish_name: 'Steam Rice', catalogue_section_id: 'cat-driver-food' }];
+    const dishCatalogueIds = { 'Steam Rice': ['cat-rice-factory'] };
+    const result = await seedPlacementsForDishes(ITEMS_CONFIG, existing, ['Steam Rice'], dishCatalogueIds, onPlacements);
+    expect(result).toEqual([
+      { event_id: 'EVT-1', dish_name: 'Steam Rice', catalogue_section_id: 'cat-driver-food' },
+      { event_id: 'EVT-1', dish_name: 'Steam Rice', catalogue_section_id: 'cat-rice-factory', id: 'new-row-id-0' },
+    ]);
+  });
+
+  it('leaves a dish with no resolvable catalogue id alone (Extras, not an error)', async () => {
+    const onPlacements = vi.fn();
+    const result = await seedPlacementsForDishes(ITEMS_CONFIG, [], ['Custom Add-on'], {}, onPlacements);
+    expect(result).toEqual([]);
+    expect(dbCalls.length).toBe(0);
+  });
+
+  it('is a true no-op (no DB call) when every dish already has a placement', async () => {
+    const onPlacements = vi.fn();
+    const existing = [{ event_id: 'EVT-1', dish_name: 'Papdi Chaat', catalogue_section_id: 'cat-chaat-station' }];
+    const result = await seedPlacementsForDishes(ITEMS_CONFIG, existing, ['Papdi Chaat'], { 'Papdi Chaat': ['cat-chaat-station'] }, onPlacements);
+    expect(result).toBe(existing);
+    expect(dbCalls.length).toBe(0);
+    expect(onPlacements).not.toHaveBeenCalled();
   });
 });
 

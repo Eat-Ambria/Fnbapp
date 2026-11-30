@@ -1187,6 +1187,50 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     Object.keys(pkgCatalogueInfoByCatId).forEach(function(id){ out[id] = pkgCatalogueInfoByCatId[id].name; });
     return out;
   }, [pkgCatalogueInfoByCatId]);
+  // The inverse of pkgCatalogueInfoByCatId: dish name -> every real
+  // catalogue id the package's own definition places it under (an array —
+  // a dish native to 2+ package sections at once, e.g. "Assorted Soft
+  // Drinks" in both Assembly Menu and Phera Menu, resolves to 2+ ids).
+  // Used only to SEED placements for a dish that was just bulk-selected
+  // (loadPackageDefaults) without going through the per-pill
+  // onTogglePlacement click — never read for anything else, so there's no
+  // risk of this drifting from pkgCatalogueInfoByCatId; it's built from it.
+  var catalogueIdsByPkgDishName = useMemo(function(){
+    var out = {};
+    Object.keys(pkgCatalogueInfoByCatId).forEach(function(catId){
+      pkgCatalogueInfoByCatId[catId].dishNames.forEach(function(name){
+        (out[name] = out[name] || []).push(catId);
+      });
+    });
+    return out;
+  }, [pkgCatalogueInfoByCatId]);
+
+  // One-time self-heal, same idea as the V79 Kitchen-mirror self-heal
+  // above: any dish selected before this session's placement-seeding
+  // existed — every event built via "Load defaults" or an either-or pick
+  // prior to today — is genuinely selected (event_items) but has zero
+  // event_item_placements rows, which made it print as a false "− dish"
+  // against the package baseline and show unchecked in its own catalogue
+  // pill. Repairs itself the moment anyone opens the event, rather than
+  // only once someone happens to click "Load defaults" again.
+  // seedPlacementsForDishes is idempotent and a true no-op (no DB call at
+  // all) once every placement already exists, so this is safe to let
+  // re-run as placements/catalogueIdsByPkgDishName settle during boot —
+  // no ref-gate needed, and none would be safe here anyway: sections
+  // (catalogueIdsByPkgDishName's own input) loads on a separate effect,
+  // not gated by `loading`, so a one-shot ref could fire before it's ready
+  // and never get a second chance.
+  useEffect(function(){
+    if (loading || !event || !event.id || !currentUser || !placements) return;
+    if (Object.keys(catalogueIdsByPkgDishName).length === 0) return;
+    var seedNames = dishItems.map(function(x){ return x.dish_name; });
+    if (seedNames.length === 0) return;
+    menuItemOps.seedPlacementsForDishes(
+      itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
+      function(next){ placementsRef.current = next; setPlacements(next); }
+    ).catch(function(e){ console.error('[EventMenuBuilder] placement self-heal failed:', e); });
+  // eslint-disable-next-line
+  }, [loading, placements, catalogueIdsByPkgDishName, dishItems]);
 
   var effectiveSectionIdByDish = useMemo(function(){
     var byId = {};
@@ -1675,7 +1719,24 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       allCatIds.forEach(function(catId){
         var info = pkgCatalogueInfoByCatId[catId];
         var dept = resolveDeptForOverrideTarget(catId, [], sections) || 'kit';
-        var baseline = (info && info.dishNames) || new Set();
+        // Excludes no_auto_select dishes (Soup-Station-style "pick 2-3 of
+        // 8-10" sections, and individually-flagged either-or alternatives
+        // like Jeera Rice/Steam Rice) from the baseline — mirrors the OLD
+        // branch's own pkgBaselineDishList/pkgSet, which is built through
+        // filterAutoSeedable for exactly this reason: there is no single
+        // "default" to compare against for a pick-some-of-many section, so
+        // an unpicked alternative must be invisible to this diff, not a
+        // false "− dish" (or, once baseline.size collapses to its picked
+        // sibling(s) alone, a false whole-"section removed"). A dish that
+        // WAS picked from such a section still correctly shows as a plain
+        // "+" addition below (current has it, filtered baseline doesn't) —
+        // the exact same framing the OLD branch already gave it. Caught
+        // against a real test event: every unpicked soup in a 6-soup pick-
+        // list printed as individually removed, and a 2-dish either-or
+        // section (none of its 2 placed yet) printed as a whole section
+        // removed, neither of which the user had touched at all.
+        var baseline = new Set();
+        if (info) info.dishNames.forEach(function(n){ if (!noAutoSelectDishNames.has(n)) baseline.add(n); });
         var current = currentByCatId[catId] || new Set();
         var addedHere = [];
         current.forEach(function(n){ if (!baseline.has(n)) addedHere.push(n); });
@@ -2113,11 +2174,30 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         if (!window.confirm(T2('Reset to package defaults? This removes') + ' ' + toRemove.length + ' ' + T2('dish(es) not in the package\'s default selection') + ': ' + preview)) return;
       }
       var result = await menuItemOps.loadPackageDefaultItems(itemsOpsConfig, dishItems, seedDishes, setDishItems);
-      if (result.added.length === 0 && result.removed.length === 0) { alert(T2('Menu already matches the package defaults.')); return; }
+      var placementsSeeded = 0;
+      if (placements) {
+        // Seed placements for every currently-selected package-native dish
+        // still missing one — not just this call's own result.added — so
+        // re-running "Load defaults" against an event whose selection
+        // already matches (added/removed both empty) still repairs any
+        // dish selected before this seeding existed. seedPlacementsForDishes
+        // only ever touches a dish with ZERO real placements of its own, so
+        // this can never resurrect a deliberately scoped-removed one.
+        var seedNames = (result.nextItems || dishItems).map(function(x){ return x.dish_name; });
+        var beforeCount = (placements || []).length;
+        var nextP = await menuItemOps.seedPlacementsForDishes(
+          itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
+          function(next){ placementsRef.current = next; setPlacements(next); }
+        );
+        placementsSeeded = nextP.length - beforeCount;
+      }
+      if (result.added.length === 0 && result.removed.length === 0 && placementsSeeded === 0) { alert(T2('Menu already matches the package defaults.')); return; }
       var affected = (result.added || []).map(function(a){ return a.dish_name; }).concat(result.removed || []);
       if (affected.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
       clearKitchenTrackingForRemovedDishes(result.removed);
-      logFpHistory(T2('Reset to package defaults') + (toRemove.length > 0 ? ' (' + T2('removed') + ' ' + toRemove.length + ')' : ''));
+      if (result.added.length > 0 || result.removed.length > 0) {
+        logFpHistory(T2('Reset to package defaults') + (toRemove.length > 0 ? ' (' + T2('removed') + ' ' + toRemove.length + ')' : ''));
+      }
     } catch (e) {
       console.error('[EventMenuBuilder] loadPackageDefaults failed:', e);
       alert(T2('Failed to load package defaults:') + ' ' + (e.message || e));

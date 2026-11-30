@@ -296,6 +296,96 @@ export async function removeSectionPlacements(config, dishItems, placements, cat
   return { nextItems: nextItems, nextPlacements: nextPlacements };
 }
 
+// Bulk-seeds event_item_placements for dishes that already have an
+// event_items row (today, loadPackageDefaults' explicit "Load defaults"
+// call below AND EventMenuBuilderView.jsx's own one-time boot self-heal
+// both call this — any other bulk dish-select should too, going forward)
+// but no placement AT ALL yet, resolving each to the package's own
+// catalogue id(s) via the caller's dishCatalogueIds map (dish name ->
+// array of real catalogue_section_id — see EventMenuBuilderView.jsx's
+// catalogueIdsByPkgDishName).
+//
+// A dish that already has a real placement at ONE OF ITS OWN package-
+// native ids (dishCatalogueIds[name]) is skipped ENTIRELY for that dish —
+// not just deduped pair-by-pair — once a human (or this function, on an
+// earlier call) has written real placement data at a native id, that data
+// is trusted as-is. Without this native-id-scoped skip, calling this again
+// on a dish someone had deliberately scoped-removed from one of its 2+
+// package sections (decision 6/7 — the dish stays selected via its OTHER
+// placement) would silently resurrect the exact placement they just
+// removed, since dishCatalogueIds still lists every one of the package's
+// ids for that dish name regardless of which ones are currently real.
+//
+// Deliberately NOT a bare "has ANY placement anywhere" check: a dish can
+// pick up a real placement at a completely UNRELATED, non-native id first
+// (e.g. a manual "Add to section" tag, before its own native pill is ever
+// clicked or this seeding reaches it) — that placement says nothing about
+// whether the dish's OWN package-native spot has ever been resolved, so it
+// must not permanently block seeding the native one too. Caught by
+// adversarial review: a blanket "any placement" skip left exactly this
+// dish stuck unchecked in, and printing as falsely removed from, its own
+// native section forever, the moment it happened to acquire an unrelated
+// tag before the native seed ran.
+//
+// Idempotent and safe to call repeatedly (a page boot, every "Load
+// defaults" click) — a dish with no resolvable catalogue id at all is
+// left with zero placements, same as any other Extras dish.
+//
+// Without this, a bulk-seeded dish stayed genuinely selected
+// (event_items) but with zero placements — it rendered unchecked in its
+// own catalogue pill (groupedByPlacements' d.placedHere is a direct read
+// of real placement rows) and printed as a false "− dish" against the
+// package baseline (menuDiffByDept's placements-mode diff has no way to
+// tell "never placed" apart from "deliberately removed"). Reported against
+// a real test event: a freshly package-loaded menu printed almost its
+// entire baseline as removed, plus two untouched sections as "removed"
+// outright, the moment Phase 4's print cutover actually got exercised for
+// real instead of just against Phase 1's dry-run sample.
+export async function seedPlacementsForDishes(config, placements, dishNames, dishCatalogueIds, onOptimisticPlacements) {
+  var placedCatIdsByDish = {};
+  (placements || []).forEach(function(p){
+    (placedCatIdsByDish[p.dish_name] = placedCatIdsByDish[p.dish_name] || new Set()).add(p.catalogue_section_id);
+  });
+  var rows = [];
+  var seenPair = {};
+  (dishNames || []).forEach(function(name){
+    var nativeIds = dishCatalogueIds[name] || [];
+    if (nativeIds.length === 0) return;
+    var placedNative = placedCatIdsByDish[name];
+    var alreadyHasNative = nativeIds.some(function(id){ return placedNative && placedNative.has(id); });
+    if (alreadyHasNative) return;
+    nativeIds.forEach(function(catId){
+      if (!catId) return;
+      var key = name + '|' + catId;
+      if (seenPair[key]) return;
+      seenPair[key] = true; // de-dupes within this one call too, not just against prior state
+      var row = {};
+      row[config.itemsFk] = config.itemsFkValue;
+      row.dish_name = name;
+      row.catalogue_section_id = catId;
+      rows.push(row);
+    });
+  });
+  if (rows.length === 0) return placements || [];
+  var nextPlacements = (placements || []).concat(rows);
+  onOptimisticPlacements(nextPlacements);
+  // Same upsert+ignoreDuplicates race guard as toggleDishPlacement — another
+  // tab seeding/placing one of these same pairs concurrently no-ops instead
+  // of throwing a duplicate-key error.
+  var ins = await supabase.from(config.placementsTable)
+    .upsert(rows, { onConflict: config.itemsFk + ',dish_name,catalogue_section_id', ignoreDuplicates: true })
+    .select();
+  if (ins.error) throw ins.error;
+  var byKey = {};
+  (ins.data || []).forEach(function(r){ byKey[r.dish_name + '|' + r.catalogue_section_id] = r; });
+  var reconciled = nextPlacements.map(function(p){
+    var key = p.dish_name + '|' + p.catalogue_section_id;
+    return byKey[key] || p; // an ignored duplicate returns no row — the optimistic placeholder stands in, harmless
+  });
+  onOptimisticPlacements(reconciled);
+  return reconciled;
+}
+
 // NON-optimistic bulk add of whatever template dishes aren't already
 // selected; also marks config.initializedColumn = true on the parent row.
 // Throws on error. Returns { added: [...] } — an empty array means "nothing

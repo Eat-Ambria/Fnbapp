@@ -1501,7 +1501,11 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     // scope by, so an Extras card always does a full toggle instead —
     // same `onToggle` every OTHER mode already falls through to.
     if (onTogglePlacement) {
-      if (sectionId === '__extras__') { onToggle(name); return; }
+      // No real catalogue id to scope by (an Extras card, or a caller like
+      // the either-or picker below passing a dish's own, possibly-absent
+      // d.section_id) — same full-dish toggle every other falsy-section
+      // case already falls through to.
+      if (!sectionId || sectionId === '__extras__') { onToggle(name); return; }
       onTogglePlacement(name, sectionId);
       return;
     }
@@ -1936,7 +1940,17 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
             {displayAltGroup.dishes.map(function(d){
-              return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={onToggle} />;
+              // Placements mode: an either-or pick is just a selection like
+              // any other — route it through smartToggle so it also gets a
+              // real placement row at the dish's own native catalogue
+              // section (d.section_id), same as picking it from its normal
+              // pill would. Without this, a dish picked only from here kept
+              // showing unchecked in its own catalogue pill, and printed as
+              // "removed" against the package baseline (zero placements,
+              // despite being genuinely selected) — reported against a real
+              // test event. onTogglePlacement absent (Proposals) falls
+              // through to the exact same onToggle this always called.
+              return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onToggle={function(){ smartToggle(d, d.section_id); }} />;
             })}
           </div>
         </div>
