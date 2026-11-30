@@ -7,6 +7,7 @@ import { supabase } from './lib/supabase.js';
 import { staffAuthEmail, staffAuthPassword, classifyAuthError } from './lib/staffAuth.js';
 import { dbLoad, dbUpsert, dbUpdate, dbDelete, dbSubscribe, dbRpc, fetchAllRows, kitchenTrackingWindowQuery } from './lib/db.js';
 import { getQueueSize, replayQueue, getLostWriteCount, clearLostWriteCount, enqueue } from './lib/offlineQueue.js';
+import { hasUnsavedWork } from './lib/unsavedWork.js';
 
 // Data
 import { C, hydrateConstants } from './data/constants.js';
@@ -800,6 +801,12 @@ export default function App() {
     const activityEvents = ['pointerdown','touchstart','keydown'];
     activityEvents.forEach(ev => document.addEventListener(ev, markActivity));
     function isSafeToReload(){
+      // A screen with its own explicit-Save editor (Menu Packages' V98
+      // editor, for one) can sit "dirty" far longer than the idle window
+      // below tolerates for a focused input — nobody's there to answer a
+      // prompt, so the automatic path must just refuse outright rather than
+      // silently discard it. See lib/unsavedWork.js's own header.
+      if (hasUnsavedWork()) return false;
       const ae = document.activeElement;
       const tag = ae && ae.tagName;
       if(tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT' || (ae && ae.isContentEditable)) return false;
@@ -808,6 +815,12 @@ export default function App() {
       return (Date.now() - lastActivity) >= 2*60*1000;
     }
     function reloadToLatest(){
+      // The manual "Update now" banner button also calls this directly —
+      // unlike every other screen here (plain text fields that save on
+      // blur), a dirty explicit-Save editor has real unsaved work a click
+      // elsewhere in the chrome wouldn't know about, so this is the one
+      // case worth an explicit confirm rather than reloading silently.
+      if (hasUnsavedWork() && !window.confirm('You have unsaved changes that will be lost. Reload anyway?')) return;
       const url = new URL(window.location.href);
       url.searchParams.set('v', Date.now().toString(36));
       window.location.replace(url.toString());

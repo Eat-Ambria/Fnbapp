@@ -18,6 +18,7 @@ import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
 import { getCateringStoreItemsCached } from '../lib/opsSupabase.js';
 import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
+import { setUnsavedWork } from '../lib/unsavedWork.js';
 import { filterAutoSeedable } from '../lib/menuItemOps.js';
 import { MenuEditor } from './MenuEditor.jsx';
 import { EventMenuBuilderView } from './EventMenuBuilderView.jsx';
@@ -562,6 +563,16 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // ── Local editor state (5c — no writes yet, wires up in 5d) ────────
   var [editorSections, setEditorSections] = useState([]);
   var [dirty, setDirty]                   = useState(false);
+  // Tells App.jsx's auto-reload-onto-a-new-build check (lib/unsavedWork.js)
+  // this screen has real unsaved work right now — this editor requires an
+  // explicit Save click (no more autosave), so `dirty` can sit true far
+  // longer than any other screen's. Cleared on unmount too, so navigating
+  // away from this tab (which already blocks/discards dirty edits itself,
+  // see switchPkg/discardChanges) never leaves a stale flag behind.
+  useEffect(function(){
+    setUnsavedWork('menuPackages', dirty);
+    return function(){ setUnsavedWork('menuPackages', false); };
+  }, [dirty]);
   // What this tab last loaded/saved for the CURRENT selPkg — compared against
   // the live DB row right before every save (see savePackage) so a second
   // admin/tab's save in between can't be silently overwritten by this tab's
@@ -1287,13 +1298,14 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       await refreshMenuPackages();
       // This write takes two round trips (the conflict check above, then this
       // update+select) — easily long enough for someone to keep typing (e.g.
-      // renaming a section) after the 1.2s autosave debounce already fired.
-      // Blindly writing the serialized/trimmed snapshot back here used to
-      // stomp whatever they'd typed in that window with this save's now-stale
-      // copy, which is exactly what made renaming feel like it was fighting
-      // the keyboard. Only sync editorSections back from the save if nothing
-      // has changed since it started; otherwise leave their newer text alone
-      // — it's still marked dirty and the autosave effect picks it up next.
+      // renaming a section) after clicking Save but before it's actually
+      // finished writing. Blindly writing the serialized/trimmed snapshot
+      // back here used to stomp whatever they'd typed in that window with
+      // this save's now-stale copy, which is exactly what made renaming feel
+      // like it was fighting the keyboard. Only sync editorSections back
+      // from the save if nothing has changed since it started; otherwise
+      // leave their newer text alone — it's still marked dirty, so Save
+      // stays enabled for them to click again.
       if (editorSectionsRef.current === sectionsAtSaveStart) {
         setEditorSections(serialized);
         setDirty(false);
@@ -1316,36 +1328,25 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     setPkgConflict(null);
   }
 
-  // V80 — autosave: debounce persisting editorSections instead of requiring an
-  // explicit Save click. Restarts on every edit so it fires ~1.2s after the
-  // user stops making changes, not on every keystroke/reorder.
-  var autosaveTimerRef = useRef(null);
-  useEffect(function() {
-    if (!dirty || !pkgEditable || saving) return;
-    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-    autosaveTimerRef.current = setTimeout(function() { savePackage(); }, 1200);
-    return function() { if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current); };
-  // `saving` has to be a dep too: if the user keeps typing WHILE a save is
-  // in flight, this effect still re-runs (editorSections changed) but bails
-  // out on the `saving` guard above and schedules nothing — then when that
-  // save finishes (saving -> false) with nothing else having changed in the
-  // meantime, there's no OTHER dependency left to re-trigger this effect, so
-  // the just-typed, still-dirty text would sit unsaved until one more
-  // keystroke woke it up. Listing `saving` makes that false->true->false
-  // transition itself re-check "still dirty? schedule it" right away.
-  // eslint-disable-next-line
-  }, [dirty, editorSections, pkgEditable, saving]);
+  // V98 — explicit Save only, by request: V80's 1.2s-after-you-stop-typing
+  // autosave is gone. editorSections now only ever persists from a direct
+  // click on the Save button (or the conflict modal's own explicit
+  // "Overwrite"/savePackage(true) path) — nothing fires on its own anymore.
 
-  // Switching packages while an edit is still debouncing would otherwise
-  // silently drop it (the editor reloads from source on selPkg change) — flush
-  // immediately first.
+  // Switching packages while an edit is still unsaved would otherwise
+  // silently drop it (the editor reloads from source on selPkg change) — now
+  // that there's no autosave left to flush first, block the switch instead
+  // of saving on the user's behalf, same as createPackage/duplicatePackage/
+  // lockSelectedPackage/deletePackage already do.
+  // Returns whether the switch actually happened — callers that also jump to
+  // the Packages tab (onJumpToPackage below) need to know, so a blocked jump
+  // doesn't still flip the tab over to show the OLD, still-dirty package as
+  // if the jump had succeeded.
   function switchPkg(name) {
-    if (dirty && selPkg && selPkg !== name) {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
-      savePackage();
-    }
+    if (dirty && selPkg && selPkg !== name) { alert('Save or discard current changes first.'); return false; }
     setSelPkg(name);
     setPkgDishQ('');
+    return true;
   }
 
   async function createPackage() {
@@ -2168,55 +2169,59 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                         {editorSections.length} {T2("sections")} · {totalDishes} {T2("dishes")}{usage > 0 && " · " + T2("used by") + " " + usage + " " + T2("upcoming")}
                       </div>
                     </div>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: 5, alignItems: "center", flexWrap: "wrap" }}>
                       {saving && (
-                        <span style={{ fontSize: 11, color: C.muted, padding: "3px 8px", borderRadius: 10, background: C.bg, border: "1px solid " + C.border, fontWeight: 600 }}>⏳ {T2("Saving…")}</span>
+                        <span style={{ fontSize: 10, color: C.muted, padding: "2px 6px", borderRadius: 8, background: C.bg, border: "1px solid " + C.border, fontWeight: 600 }}>⏳ {T2("Saving…")}</span>
                       )}
                       {dirty && !saving && (
-                        <span style={{ fontSize: 11, color: C.amber, padding: "3px 8px", borderRadius: 10, background: C.amberBg, border: "1px solid " + C.amberBorder, fontWeight: 600 }}>● {T2("unsaved — autosaving")}</span>
+                        <span style={{ fontSize: 10, color: C.amber, padding: "2px 6px", borderRadius: 8, background: C.amberBg, border: "1px solid " + C.amberBorder, fontWeight: 600 }}>● {T2("Unsaved changes")}</span>
                       )}
                       {!dirty && !saving && (
-                        <span style={{ fontSize: 11, color: C.green, padding: "3px 8px", borderRadius: 10, background: C.greenBg, border: "1px solid " + C.greenBorder, fontWeight: 600 }}>✓ {T2("saved")}</span>
+                        <span style={{ fontSize: 10, color: C.green, padding: "2px 6px", borderRadius: 8, background: C.greenBg, border: "1px solid " + C.greenBorder, fontWeight: 600 }}>✓ {T2("saved")}</span>
                       )}
                       {pkgLock.locked && (
                         <span title={pkgLock.locked_by ? T2("Locked by") + " " + pkgLock.locked_by : T2("Locked")}
-                          style={{ fontSize: 11, color: C.red, padding: "3px 8px", borderRadius: 10, background: C.redBg, border: "1px solid " + C.redBorder, fontWeight: 600 }}>🔒 {T2("Locked")}</span>
+                          style={{ fontSize: 10, color: C.red, padding: "2px 6px", borderRadius: 8, background: C.redBg, border: "1px solid " + C.redBorder, fontWeight: 600 }}>🔒 {T2("Locked")}</span>
                       )}
 
                       {dirty && isAdmin && (
-                        <button onClick={discardChanges}
-                          style={{ padding: "6px 12px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{T2("Discard")}</button>
+                        <button onClick={function(){ savePackage(); }} disabled={saving}
+                          style={{ padding: "4px 10px", borderRadius: 5, background: C.wine, border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>💾 {T2("Save")}</button>
+                      )}
+                      {dirty && isAdmin && (
+                        <button onClick={discardChanges} disabled={saving}
+                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: saving ? "not-allowed" : "pointer", opacity: saving ? 0.6 : 1 }}>{T2("Discard")}</button>
                       )}
 
                       {pkgEditable && (
                         <button onClick={addSection}
-                          style={{ padding: "6px 12px", borderRadius: 6, background: C.wine, border: "none", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer" }}>+ {T2("Section")}</button>
+                          style={{ padding: "4px 9px", borderRadius: 5, background: C.wine, border: "none", color: "#fff", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>+ {T2("Section")}</button>
                       )}
                       {pkgEditable && (
                         <button onClick={function(){ setCatPickerOpen(true); loadCatalogueForPicker(); }}
                           title={T2("Pull a section (and its dishes) in from the master catalogue")}
-                          style={{ padding: "6px 12px", borderRadius: 6, background: C.surface, border: "1px solid " + C.wine, color: C.wine, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.wine, color: C.wine, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
                           📚 {T2("From catalogue")}
                         </button>
                       )}
                       {isAdmin && (
                         <button onClick={duplicatePackage} disabled={saving || dirty}
                           title={dirty ? T2("Save changes first") : T2("Duplicate package — clones into a new, unlocked copy")}
-                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>⧉ {T2("Duplicate")}</button>
+                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>⧉ {T2("Duplicate")}</button>
                       )}
                       {isAdmin && !pkgLock.locked && (
                         <button onClick={lockSelectedPackage} disabled={saving || dirty || pkgLockSaving}
                           title={dirty ? T2("Save changes first") : T2("Lock this package — freezes it until unlocked with the code")}
-                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: (saving || dirty || pkgLockSaving) ? "not-allowed" : "pointer", opacity: (saving || dirty || pkgLockSaving) ? 0.5 : 1 }}>🔒 {T2("Lock")}</button>
+                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: (saving || dirty || pkgLockSaving) ? "not-allowed" : "pointer", opacity: (saving || dirty || pkgLockSaving) ? 0.5 : 1 }}>🔒 {T2("Lock")}</button>
                       )}
                       {isAdmin && pkgLock.locked && (
                         <button onClick={openUnlockPrompt} disabled={pkgLockSaving}
-                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12, fontWeight: 600, cursor: pkgLockSaving ? "not-allowed" : "pointer", opacity: pkgLockSaving ? 0.5 : 1 }}>🔓 {T2("Unlock")}</button>
+                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: pkgLockSaving ? "not-allowed" : "pointer", opacity: pkgLockSaving ? 0.5 : 1 }}>🔓 {T2("Unlock")}</button>
                       )}
                       {pkgEditable && (
                         <button onClick={deletePackage} disabled={saving || dirty}
                           title={dirty ? T2("Save changes first") : T2("Delete package")}
-                          style={{ padding: "6px 10px", borderRadius: 6, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 12, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>🗑 {T2("Delete")}</button>
+                          style={{ padding: "4px 8px", borderRadius: 5, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 11, fontWeight: 600, cursor: (saving || dirty) ? "not-allowed" : "pointer", opacity: (saving || dirty) ? 0.5 : 1 }}>🗑 {T2("Delete")}</button>
                       )}
                     </div>
                   </div>
@@ -2618,7 +2623,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
         <DishLibrary
           lang={lang}
           currentUser={currentUser}
-          onJumpToPackage={canEditPackages ? function(pkgName) { setMainTab("packages"); switchPkg(pkgName); } : undefined}
+          onJumpToPackage={canEditPackages ? function(pkgName) { if (switchPkg(pkgName)) setMainTab("packages"); } : undefined}
         />
       )}
 
@@ -2840,7 +2845,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
           // that's actually needed is a re-render — never touch editorSections here.
           setDishCacheTick(function(v) { return v + 1; });
         }}
-        onJumpToPackage={canEditPackages ? function(pkgName) { setMappingDish(''); setMainTab("packages"); switchPkg(pkgName); } : undefined}
+        onJumpToPackage={canEditPackages ? function(pkgName) { setMappingDish(''); if (switchPkg(pkgName)) setMainTab("packages"); } : undefined}
         allowDeactivate={false}
       />
 
