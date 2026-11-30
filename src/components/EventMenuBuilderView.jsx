@@ -1621,8 +1621,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
 
   // V87 — persist a dish's section/subsection tag on the SAME events.menu_section_overrides
   // column Build Menu's MenuEditor.jsx writes, so tagging here and tagging there agree.
-  function saveSectionOverride(dishName, sectionId) {
-    return menuItemOps.saveSectionOverride(itemsOpsConfig, sectionOverrides, dishName, sectionId, setSectionOverrides);
+  function saveSectionOverride(dishName, sectionId, clearMarkers) {
+    return menuItemOps.saveSectionOverride(itemsOpsConfig, sectionOverrides, dishName, sectionId, setSectionOverrides, clearMarkers);
   }
 
   // V87 — add a brand-new dish: library entry + SOP stub (shared helper),

@@ -376,6 +376,30 @@ describe('saveSectionOverride', () => {
     const update = dbCalls.find(c => c.op === 'update');
     expect(update.fields.menu_section_overrides).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-snacks')] });
   });
+
+  // --- restoreDishToThisSection (MenuBuilderView.jsx's ItemsTab) taps a card
+  // kept visible-but-excluded to re-include it in that one placement — this
+  // is the one caller that actually WANTS to drop a marker it already has,
+  // which the merge above deliberately resists for every other caller. Without
+  // clearMarkers, this just re-derived the "preserved" marker from the still-
+  // live stored row and wrote it straight back, making the restore tap a
+  // silent no-op (reported: clicking the unchecked card did nothing). ---
+
+  it('clearMarkers drops a specific exclusion marker instead of preserving it', async () => {
+    const existing = { 'Dahi Ke Sholey': excludeMarkerFor('sec-snacks') };
+    freshOverridesRow = existing;
+    const next = await saveSectionOverride(ITEMS_CONFIG, existing, 'Dahi Ke Sholey', [], vi.fn(), ['sec-snacks']);
+    expect(next).toEqual({});
+    const update = dbCalls.find(c => c.op === 'update');
+    expect(update.fields.menu_section_overrides).toEqual({});
+  });
+
+  it('clearMarkers only drops the named marker, preserving a sibling one and any real tag', async () => {
+    const existing = { 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-snacks'), excludeMarkerFor('sec-other')] };
+    freshOverridesRow = existing;
+    const next = await saveSectionOverride(ITEMS_CONFIG, existing, 'Dahi Ke Sholey', ['cat-new-tag'], vi.fn(), ['sec-snacks']);
+    expect(next).toEqual({ 'Dahi Ke Sholey': ['cat-new-tag', excludeMarkerFor('sec-other')] });
+  });
 });
 
 describe('addSectionFromLibrary', () => {

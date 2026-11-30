@@ -343,8 +343,8 @@ export function MenuBuilderView({ proposal, onClose, lang = "en", currentUser = 
   }
 
   // V87 — persist a dish's section/subsection tag for this proposal only.
-  function saveSectionOverride(dishName, sectionId) {
-    return menuItemOps.saveSectionOverride(itemsOpsConfig, sectionOverrides, dishName, sectionId, setSectionOverrides);
+  function saveSectionOverride(dishName, sectionId, clearMarkers) {
+    return menuItemOps.saveSectionOverride(itemsOpsConfig, sectionOverrides, dishName, sectionId, setSectionOverrides, clearMarkers);
   }
 
   // V87 — add a brand-new dish: library entry + SOP stub (shared helper),
@@ -1420,7 +1420,13 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     var rawArr = Array.isArray(raw) ? raw.slice() : (raw ? [raw] : []);
     var marker = excludeMarkerFor(realId);
     var next = rawArr.filter(function(id){ return id !== marker; });
-    if (onRetagDish) onRetagDish(name, next).catch(function(e){ sayFail(T2('Could not update that dish\'s sections'), e); });
+    // saveSectionOverride's own merge always re-derives a dish's markers from
+    // whatever's still live in storage (so an unrelated retag never loses one
+    // another tab just set) — which means simply omitting the marker from
+    // `next` isn't enough to actually clear it, since that same merge would
+    // just read it back from the live row and re-write it unchanged. Pass
+    // realId explicitly as the one marker allowed to drop this write.
+    if (onRetagDish) onRetagDish(name, next, [realId]).catch(function(e){ sayFail(T2('Could not update that dish\'s sections'), e); });
   }
   // The actual deselect wiring: unchecking a dish that's visible under 2+
   // placements excludes it from just the one pill being looked at, leaving

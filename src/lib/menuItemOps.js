@@ -255,7 +255,7 @@ async function mergeOverridesForWrite(config, mutate) {
 // in both files (the chef/sales person sees the tag applied either way;
 // a lost persistence write here was already a silent risk before this
 // module existed, not something introduced by unifying it).
-export async function saveSectionOverride(config, sectionOverrides, dishName, sectionId, onOptimistic) {
+export async function saveSectionOverride(config, sectionOverrides, dishName, sectionId, onOptimistic, clearMarkers) {
   // sectionId can be a single raw id (legacy/plain shape) OR an array of ids
   // (multi-section tag). Canonicalize here so every caller gets the same
   // shape for free: a 1-item array collapses to a plain scalar (byte-
@@ -266,9 +266,9 @@ export async function saveSectionOverride(config, sectionOverrides, dishName, se
   // since `!![]` is true in JS.
   //
   // Every caller EXCEPT MenuBuilderView.jsx's/EventMenuBuilderView.jsx's own
-  // deselect handler deals only in real tag ids — their `sectionId` is built
-  // from normalizeOverrideIds-seeded UI state, so it never carries an
-  // exclusion marker (catalogueSection.js's excludeMarkerFor, the per-event
+  // deselect/restore handlers deals only in real tag ids — their `sectionId`
+  // is built from normalizeOverrideIds-seeded UI state, so it never carries
+  // an exclusion marker (catalogueSection.js's excludeMarkerFor, the per-event
   // "this dish's otherwise-visible placement in section X is suppressed"
   // record). A bare `next[dishName] = sectionId` used to silently DROP any
   // marker the dish already had the moment it was touched by ANY other retag
@@ -278,10 +278,20 @@ export async function saveSectionOverride(config, sectionOverrides, dishName, se
   // written FROM (the deselect handler's own `sectionId`, or the live stored
   // value otherwise) with the real ids this call intends, so no write here
   // ever has to know about markers to avoid losing one.
+  //
+  // `clearMarkers` (restoreDishToThisSection's own use, MenuBuilderView.jsx) is
+  // the one deliberate exception: re-including a dish in one placement means
+  // DROPPING that one marker, not preserving it — without this, the merge
+  // above re-derived the marker from the live stored value (`preserved`)
+  // every time, since the caller's own `sectionId` never carries markers
+  // either, silently re-writing the exact marker the caller meant to clear
+  // and making "tap to restore" a no-op (reported: clicking the unchecked
+  // card did nothing).
   var realIds = normalizeOverrideIds(sectionId);
   var callerMarkers = normalizeExcludedIds(sectionId);
+  var toClear = clearMarkers || [];
   function valueFor(map) {
-    var preserved = normalizeExcludedIds(map[dishName]);
+    var preserved = normalizeExcludedIds(map[dishName]).filter(function(id){ return toClear.indexOf(id) === -1; });
     var allMarkers = Array.from(new Set(preserved.concat(callerMarkers)));
     var combined = realIds.concat(allMarkers.map(excludeMarkerFor));
     if (combined.length === 0) return null;
