@@ -867,21 +867,28 @@ export function useMenuItemGrouping(params) {
       // subsectioned catalogue section (0 dishes of its own) resolves to
       // nothing to browse at all.
       //
-      // `excludeSubIds`, when given (only the catalogue-only pass below
-      // passes this — every package-section call omits it, unchanged), skips
-      // a subsection a DIFFERENT pill already owns — e.g. a package section
-      // linked directly to catalogue SUBSECTION X: X is excluded from this
+      // `excludeSubIds`, when given, skips a subsection a DIFFERENT pill
+      // already owns — passed by the catOnlyTop pass (a package section
+      // linked directly to catalogue SUBSECTION X: X is excluded from the
       // parent's own catalogue-only pooling here, not just from the
       // `matchingSubs` loop below that builds its own separate subGroup
-      // entries. Without this, X's dishes were still being pooled a second
-      // time through THIS traversal even after that loop was fixed — caught
-      // by adversarial review (confirmed empirically, not just by inspection:
-      // the first fix only looked correct in the narrow case where an
-      // unrelated downstream dedup in MenuBuilderView.jsx happened to mask
-      // the duplicate; real package/catalogue drift exposed it). This is a
-      // DIFFERENT mechanism than notExcludedFrom above: excludeSubIds skips a
-      // whole subsection unconditionally (coverage), notExcludedFrom drops
-      // one specific DISH from one specific id's pool (per-event deselect).
+      // entries) AND by a top-level package section's own call for its OWN
+      // sibling package subsections that carry a real catalogue link (a
+      // catalogue CHILD the package explicitly breaks out as its own
+      // subsection must not ALSO get auto-pooled a second time through this
+      // same traversal when the top section links to that child's catalogue
+      // PARENT — reported: "Tandoori Snacks" rendered twice, once as the
+      // package's own explicit subsection and again via this auto-pooling).
+      // Without this, a covered subsection's dishes were still being pooled
+      // a second time through THIS traversal even after the narrower
+      // catOnlyTop-only fix — caught by adversarial review (confirmed
+      // empirically, not just by inspection: the first fix only looked
+      // correct in the narrow case where an unrelated downstream dedup in
+      // MenuBuilderView.jsx happened to mask the duplicate; real package/
+      // catalogue drift exposed it). This is a DIFFERENT mechanism than
+      // notExcludedFrom above: excludeSubIds skips a whole subsection
+      // unconditionally (coverage), notExcludedFrom drops one specific DISH
+      // from one specific id's pool (per-event deselect).
       var catSubs = catalogueSectionId ? (catSubsByParent[catalogueSectionId] || []) : [];
       if (excludeSubIds) catSubs = catSubs.filter(function(sub){ return !excludeSubIds[sub.id]; });
       var list, subGroups = null;
@@ -949,6 +956,21 @@ export function useMenuItemGrouping(params) {
       return { list: list, subGroups: subGroups };
     }
 
+    // id-first, name-second: a package subsection without its own real
+    // catalogue link (e.g. built before the Sections tab existed, or just
+    // never explicitly linked) can still be the SAME catalogue child a top
+    // section's own linked-parent auto-pools by id alone — same tie-break
+    // order pkgCatalogueSectionIds (EventMenuBuilderView.jsx) already uses
+    // for its own id-first/name-second seeding.
+    var catByName = {};
+    (sections || []).forEach(function(s){
+      var n = (s.name || '').toLowerCase().trim();
+      if (n && !catByName[n]) catByName[n] = s.id;
+    });
+    function catalogueIdFor(secLike) {
+      return secLike.catalogue_section_id || catByName[(secLike.name || '').toLowerCase().trim()] || null;
+    }
+
     var out = [];
     // Which catalogue ids are already shown via one of THIS dept tab's own
     // package-section pills, built incrementally below (not from the
@@ -992,13 +1014,40 @@ export function useMenuItemGrouping(params) {
       var subGroups = null;
 
       if (ownMatches) {
+        // When this package section's OWN link (sec.catalogue_section_id)
+        // points at a catalogue PARENT, resolveOwnDishes's own internal
+        // catSubs traversal (below) walks every one of that parent's
+        // catalogue CHILDREN and pools each one's full membership —
+        // including a child the package ALSO explicitly breaks out as its
+        // own subsection (matchingSubs, just below). Without excluding those
+        // here, the same catalogue subsection rendered TWICE: once as part
+        // of sec's own auto-pooled catalogue subtree (the full catalogue
+        // pool, e.g. "Tandoori Snacks · 8/21"), and again as its own
+        // explicit package subsection right after (just the package's own
+        // picks, e.g. "Tandoori Snacks · 8/8") — reported: "why show me the
+        // same dishes twice". Mirrors excludeSubIds's existing job of
+        // keeping the catOnlyTop pass from re-pooling a subsection a
+        // DIFFERENT pill already owns — this is that same kind of
+        // double-pooling, just between a top section and its OWN sibling
+        // subsections instead of between two different top-level pills.
+        // catalogueIdFor (id-first, name-second) matters here specifically:
+        // the real package subsection that triggered this report had NO
+        // catalogue_section_id of its own at all — only an exact-name match
+        // against the live catalogue tree identifies it as the SAME child
+        // sec's own link auto-pools, so an id-only check here silently
+        // excluded nothing and the duplicate kept rendering regardless.
+        var ownSubCatIds = {};
+        matchingSubs.forEach(function(sub){
+          var catId = catalogueIdFor(sub);
+          if (catId) ownSubCatIds[catId] = true;
+        });
         // Filtered against sec.id — the id a dish deselected from THIS
         // package section's own (flat, no-catalogue-subsectioning) pill
         // would have been excluded from; resolveOwnDishes's own internal
         // filtering handles every OTHER id shape (a linked catalogue
         // section/subsection) on its own.
         var ownDishNames = (sec.dishes || []).filter(Boolean);
-        var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec, null, sec.id);
+        var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec, ownSubCatIds, sec.id);
         pooled = pooled.concat(own.list);
         if (own.subGroups) {
           subGroups = (subGroups || []).concat(own.subGroups);
@@ -1013,7 +1062,20 @@ export function useMenuItemGrouping(params) {
 
       matchingSubs.forEach(function(sub){
         var subDishNames = (sub.dishes || []).filter(Boolean);
-        var subResolved = resolveOwnDishes(subDishNames, sub.catalogue_section_id, sub, null, sec.id);
+        // catalogueIdFor (id-first, name-second — same resolution ownSubCatIds
+        // above uses) instead of the raw sub.catalogue_section_id: a package
+        // subsection with no real catalogue link of its own, but whose name
+        // exactly matches a real catalogue child, still deserves the SAME
+        // "package picks pinned first, then every other catalogue
+        // alternative" rendering that a genuinely-linked subsection gets —
+        // not just its own bare 8-dish list with no browsing at all. Without
+        // this, excluding that catalogue child from the TOP section's own
+        // auto-pool (ownSubCatIds, just above) only deleted the one rendering
+        // that COULD browse the catalogue, leaving just the narrow one behind
+        // — the opposite of what was asked for ("show package dishes
+        // pre-selected, then other catalogue dishes", not "show only the
+        // package's own picks with no browsing").
+        var subResolved = resolveOwnDishes(subDishNames, catalogueIdFor(sub), sub, null, sec.id);
         if (subResolved.list.length === 0) return;
         pooled = pooled.concat(subResolved.list);
         subGroups = (subGroups || []).concat(subResolved.subGroups || [{ id: sub.id, name: sub.name, dishes: subResolved.list }]);
