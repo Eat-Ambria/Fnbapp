@@ -579,12 +579,21 @@ export function useMenuItemGrouping(params) {
     var extras = [];
     visibleDishes.forEach(function(d){
       if (overriddenNames[d.name]) return; // placed entirely by the override pass below instead
-      if (d.section_id && validSectionIds[d.section_id]) {
-        if (!bySection[d.section_id]) bySection[d.section_id] = [];
-        bySection[d.section_id].push(d);
-      } else {
-        extras.push(d);
-      }
+      // Pools a dish under EVERY one of its real catalogue sections that
+      // belongs to THIS dept tab (section_ids, not just section_id's one
+      // primary tie-break) — a dish tagged into 2+ catalogue sections (via
+      // the Dish Library's multi-select section picker, or the Sections
+      // tab) must be a browsable/selectable card under all of them here
+      // too, same as groupedByPkgSection's own byCatSectionId already does
+      // for package events. Falls to Extras only if NONE of its sections
+      // belong to this dept tab — same fallback the override pass below
+      // already uses for an unplaceable tagged dish.
+      var ids = (d.section_ids || []).filter(function(sid){ return validSectionIds[sid]; });
+      if (ids.length === 0) { extras.push(d); return; }
+      ids.forEach(function(sid){
+        if (!bySection[sid]) bySection[sid] = [];
+        if (bySection[sid].indexOf(d) === -1) bySection[sid].push(d);
+      });
     });
     // Places an overridden dish under every one of its tagged pills (one
     // dish, 2+ tags, shows under all of them — mirrors groupedByPkgSection's
