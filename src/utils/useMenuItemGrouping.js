@@ -60,6 +60,22 @@ export function useMenuItemGrouping(params) {
   var noPackage = !!params.noPackage;
   var T2 = params.T2 || function(s){ return s; };
 
+  // A dish genuinely shown under 2+ pills (its own native placement, a
+  // DIFFERENT catalogue section it's linked to, or an additive tag) can be
+  // unchecked from just one of them — the deselect handler (MenuBuilderView
+  // .jsx/EventMenuBuilderView.jsx) records that as a per-event exclusion
+  // marker (catalogueSection.js's excludeMarkerFor) instead of deselecting
+  // the dish outright, keyed to the specific section id it was unchecked
+  // from. Shared by groupedByPkgSection AND groupedBySection — it used to
+  // live only inside groupedByPkgSection's own closure, so groupedBySection
+  // (the no-package fallback view) had no way to honor a marker at all:
+  // every pool there stayed a plain on/off list, so unchecking a dish newly
+  // pooled into 2+ sections (once section_ids multi-pooling shipped) wrote
+  // a marker nothing ever read — the checkbox looked stuck.
+  function isExcludedFromSection(name, sectionId) {
+    return normalizeExcludedIds(sectionOverrides && sectionOverrides[name]).indexOf(sectionId) !== -1;
+  }
+
   var templateSet = useMemo(function(){
     var s = {}; templateInfo.dishes.forEach(function(d){ s[d] = true; }); return s;
   }, [templateInfo.dishes]);
@@ -592,7 +608,14 @@ export function useMenuItemGrouping(params) {
       if (ids.length === 0) { extras.push(d); return; }
       ids.forEach(function(sid){
         if (!bySection[sid]) bySection[sid] = [];
-        if (bySection[sid].indexOf(d) === -1) bySection[sid].push(d);
+        // Flagged excludedFromThis (not dropped) when this dish was
+        // deselected from THIS one placement while staying selected via
+        // another — same convention groupedByPkgSection's resolveOwnDishes
+        // uses (see isExcludedFromSection above), now shared so a dish newly
+        // poolable into 2+ real catalogue sections here can actually be
+        // unchecked from just one of them instead of the checkbox silently
+        // doing nothing.
+        bySection[sid].push(isExcludedFromSection(d.name, sid) ? { ...d, excludedFromThis: true } : d);
       });
     });
     // Places an overridden dish under every one of its tagged pills (one
@@ -798,17 +821,9 @@ export function useMenuItemGrouping(params) {
         (sub.dishes || []).forEach(function(n){ if (n) (dishOwnedBySections[n] = dishOwnedBySections[n] || {})[topSec.id] = true; });
       });
     });
-    // A dish genuinely shown under 2+ pills (its own native placement, a
-    // DIFFERENT catalogue section it's linked to, or an additive tag) can be
-    // unchecked from just one of them — the deselect handler (MenuBuilderView
-    // .jsx/EventMenuBuilderView.jsx) records that as a per-event exclusion
-    // marker (catalogueSection.js's excludeMarkerFor) instead of deselecting
-    // the dish outright, keyed to the specific section id it was unchecked
-    // from. This is the single check every pooling path below filters
-    // through before pinning/pooling a dish into a given id's dish list.
-    function isExcludedFromSection(name, sectionId) {
-      return normalizeExcludedIds(sectionOverrides && sectionOverrides[name]).indexOf(sectionId) !== -1;
-    }
+    // isExcludedFromSection is now shared (hoisted above, near the hook's
+    // own params) — this is the single check every pooling path below
+    // filters through before pinning/pooling a dish into a given id's list.
 
     function iconFor(sopCat) {
       if (!sopCat) return '🍽';

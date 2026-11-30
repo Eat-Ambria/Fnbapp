@@ -1046,7 +1046,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     var all = groupedByCat || [];
     var namesOf = function(list){
       var s = {};
-      (list || []).forEach(function(d){ s[d.name] = true; });
+      (list || []).forEach(function(d){ s[d.name] = d; }); // stores the dish object (still truthy wherever this was read as a boolean) so hasDeliberateDuplicate below can inspect it
       return s;
     };
     return all.filter(function(g, i){
@@ -1073,8 +1073,20 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
       // dropped, even though it's one of the dish's genuine placements.
       // Reported: "Chaat Station" vanished entirely once its one dish was
       // ALSO tagged to "Amritsari Cuisine".
+      //
+      // A dish genuinely tagged into 2+ REAL catalogue sections (section_ids
+      // — the Dish Library's multi-select section picker, or the Sections
+      // tab, not a per-event sectionOverrides tag) is the exact same kind of
+      // deliberate duplicate — useMenuItemGrouping.js's byCatSectionId/
+      // groupedBySection now correctly pool it into every one of those real
+      // sections, and this dedup pass has no way to tell that apart from the
+      // package-authoring-mistake case it was built for. Reported: "Haldi"
+      // vanished once its only 2 dishes turned out to also be linked to
+      // "Signature Dishes & Curries" in the catalogue.
       var hasDeliberateDuplicate = Object.keys(mine).some(function(n){
-        return normalizeOverrideIds(sectionOverrides && sectionOverrides[n]).length > 1;
+        if (normalizeOverrideIds(sectionOverrides && sectionOverrides[n]).length > 1) return true;
+        var d = mine[n];
+        return !!(d && d.section_ids && d.section_ids.length > 1);
       });
       if (hasDeliberateDuplicate) return true;
       for (var j = 0; j < all.length; j++) {
