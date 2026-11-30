@@ -35,9 +35,14 @@ import { useIsMobile } from '../utils/useIsMobile.js';
 // V79 — events.menu_package is free text (LMS sync, manual entry...) and often
 // doesn't match a MENU_PACKAGES key byte-for-byte (e.g. "Multi-Cuisine Veg" vs
 // the canonical "Multi Cuisine Veg") even though it's clearly the same package.
-// Normalize punctuation/case before comparing so this still resolves.
+// Normalize punctuation/case before comparing so this still resolves. Also
+// strips a trailing " menu" word so an LMS-sent "Pearl Veg Menu" matches an
+// app-side package named "Pearl Veg" (same the other way round). Only TRAILING
+// "menu" — mid-string occurrences like "Villa Menu Non-Veg" are left alone,
+// since there "Menu" is part of the actual package name, not a suffix.
 function normalizePkgName(s) {
-  return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  var raw = (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return raw.replace(/\s+menu$/, '').trim();
 }
 
 // Shared by loadSalesMeta() and the public-hub preload path below, so a

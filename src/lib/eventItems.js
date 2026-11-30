@@ -21,8 +21,14 @@ import { DEFAULT_DEPT, pinnedDeptForDish } from '../data/salesConfig.js';
 import { resolveDeptForOverrideTarget } from './sectionDept.js';
 import { normalizeOverrideIds } from './catalogueSection.js';
 
+// Keep in sync with EventMenuBuilderView.jsx's own copy — same rule:
+// lowercase + strip punctuation + strip a trailing " menu" word so an
+// LMS-sent "Pearl Veg Menu" matches an app-side package named "Pearl Veg".
+// Only TRAILING "menu" is stripped; mid-string names like "Villa Menu
+// Non-Veg" are left intact.
 function normalizePkgName(s) {
-  return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  var raw = (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return raw.replace(/\s+menu$/, '').trim();
 }
 function resolvePkgName(raw) {
   if (!raw) return null;
