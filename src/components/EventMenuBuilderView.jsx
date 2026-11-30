@@ -1371,6 +1371,27 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
 
   var newSectionsByDept = useMemo(function(){
     var out = {}; // deptId -> { sectionId: { name, dishes: [] } }
+    // A catalogue section already in genuine use on this exact sheet — some
+    // OTHER currently-selected dish's own PRIMARY section (allDishesByName's
+    // d.section_id, not a tag) is this same id — isn't "new" either, even
+    // when it's not part of the package: a dish only reaches this id via an
+    // explicit tag (its OWN section_id points elsewhere, e.g. Continental
+    // Snacks), so without this it printed its own separate "(New X)" block
+    // right next to the SAME section's dishes already printing correctly
+    // under a plain heading via the normal dishPrintPlacements path — two
+    // headings, same section, on the same page. Reported: "Papdi Avocado
+    // Canapes" tagged to "Guest Welcoming Starter" (a section several other
+    // selected dishes are natively catalogued under) printed as "(New Guest
+    // Welcoming Starter)" instead of just adding a bullet to the section
+    // already on the sheet. Deliberately exact-id equality only, no
+    // ancestor/descendant widening — see pkgCatalogueSectionIds's own
+    // comment just above for why a wider match was tried and disproven for
+    // this exact kind of check before.
+    var nativeCatalogueIdsInUse = new Set();
+    selectedDishNames.forEach(function(name){
+      var d = allDishesByName[name];
+      if (d && d.section_id) nativeCatalogueIdsInUse.add(d.section_id);
+    });
     Object.keys(sectionOverrides || {}).forEach(function(dishName){
       if (!selectedDishNames.has(dishName)) return; // tagged, never actually added
       var targetIds = normalizeOverrideIds(sectionOverrides[dishName]);
@@ -1401,6 +1422,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var sec = (sections || []).find(function(s){ return s.id === targetId; });
         if (!sec) return; // not a real catalogue section id (e.g. '__extras__')
         if (pkgCatalogueSectionIds.has(targetId)) return; // part of the package (a linked section or its catalogue subtree) — not ad hoc
+        if (nativeCatalogueIdsInUse.has(targetId)) return; // already on this sheet natively via another dish's own primary section — not ad hoc either
         // Same precedence chain itemsByDept/menuDiffByDept's own `added` use
         // (effectiveDeptForDish), not just the section's own catalogue dept —
         // otherwise a new-section dish could print under a different dept
