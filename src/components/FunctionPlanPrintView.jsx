@@ -702,7 +702,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
             {subVenue && <FCell value={subVenue} label="SUB-VENUE" size={7} last />}
           </FRow>
           <FRow thick>
-            <FCell value={packageName || ''} label="PACKAGE" large size={8} />
+            <FCell value={packageName || T2("Custom")} label="PACKAGE" large size={8} />
             <FCell value={(fp && fp.ops_manager_name) || ''} label="OPERATION MANAGER" />
             <FCell value={(fp && fp.ops_manager_contact) || ''} label="MANAGER CONTACT" last />
           </FRow>

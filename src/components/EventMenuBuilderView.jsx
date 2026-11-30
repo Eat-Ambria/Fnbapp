@@ -40,9 +40,13 @@ import { useIsMobile } from '../utils/useIsMobile.js';
 // app-side package named "Pearl Veg" (same the other way round). Only TRAILING
 // "menu" — mid-string occurrences like "Villa Menu Non-Veg" are left alone,
 // since there "Menu" is part of the actual package name, not a suffix.
+// Finally collapses ALL whitespace so "Multi-Cuisine Veg" and "Multicuisine
+// Veg" both reduce to the same "multicuisineveg" — the hyphen made the first
+// one's letters sit around a space ("multi cuisine veg") while the second had
+// none ("multicuisine veg"), so a space-tolerant match never resolved them.
 function normalizePkgName(s) {
   var raw = (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  return raw.replace(/\s+menu$/, '').trim();
+  return raw.replace(/\s+menu$/, '').replace(/\s+/g, '');
 }
 
 // Shared by loadSalesMeta() and the public-hub preload path below, so a

@@ -424,7 +424,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                   </div>
                   <div>
                     <div style={{ fontSize: 9.5, fontWeight: 700, color: C.faint, textTransform: "uppercase", letterSpacing: 0.4 }}>{T2("Menu Package")}</div>
-                    <div style={{ fontSize: 12.5, color: C.text, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.menu_package || ev.menuPackage || '—'}</div>
+                    <div style={{ fontSize: 12.5, color: C.text, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ev.menu_package || ev.menuPackage || T2("Custom")}</div>
                   </div>
                   <div>
                     <div style={{ fontSize: 9.5, fontWeight: 700, color: C.faint, textTransform: "uppercase", letterSpacing: 0.4 }}>{T2("Made By")}</div>
@@ -508,7 +508,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                 <div style={{ fontSize: 12 }}>{ev.venue || '—'}</div>
                 <div style={{ fontSize: 12 }}>{ev.date || <span style={{color:C.muted}}>—</span>}</div>
                 <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{ev.pax != null ? ev.pax : '—'}</div>
-                <div style={{ fontSize: 12, color: C.muted }}>{ev.menu_package || ev.menuPackage || <span>—</span>}</div>
+                <div style={{ fontSize: 12, color: C.muted }}>{ev.menu_package || ev.menuPackage || <span>{T2("Custom")}</span>}</div>
                 <div>
                   <span style={{ fontSize: 10.5, fontWeight: 700, padding: "3px 9px", borderRadius: 20, color: fpSt.color, background: fpSt.bg, border: "1px solid " + fpSt.border, whiteSpace: "nowrap" }}>
                     {fpSt.label}
