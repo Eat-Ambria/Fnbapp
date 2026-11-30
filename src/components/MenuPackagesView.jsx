@@ -969,6 +969,18 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
     setEditorSections(function(prev) { return prev.filter(function(s) { return s.id !== secId; }); });
     setDirty(true);
   }
+  // One-click wipe of every section in the package, instead of clicking the
+  // per-section × one at a time — same "dishes stay in the Dish Library"
+  // guarantee as a single deleteSection, just for all of them at once. Not
+  // persisted until Save, so Discard is still the undo if this was a
+  // mis-click; the confirm spells out exactly what's about to go.
+  function clearAllSections() {
+    if (!pkgEditable || editorSections.length === 0) return;
+    var totalD = editorSections.reduce(function(n, sec) { return n + sec.dishes.length; }, 0);
+    if (!window.confirm('Remove all ' + editorSections.length + ' sections (' + totalD + ' dishes) from "' + (selPkg || '') + '"? Dishes will be removed from this package (but stay in the Dish Library).')) return;
+    setEditorSections([]);
+    setDirty(true);
+  }
 
   // ── Section drag-and-drop reorder (V74) ──────────────────────────
   // Sections live inside the sections JSONB on menu_packages, so reorder is
@@ -2202,6 +2214,13 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
                           title={T2("Pull a section (and its dishes) in from the master catalogue")}
                           style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.wine, color: C.wine, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
                           📚 {T2("From catalogue")}
+                        </button>
+                      )}
+                      {pkgEditable && editorSections.length > 0 && (
+                        <button onClick={clearAllSections}
+                          title={T2("Remove every section from this package in one go — dishes stay in the Dish Library")}
+                          style={{ padding: "4px 9px", borderRadius: 5, background: C.surface, border: "1px solid " + C.redBorder, color: C.red, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+                          🧹 {T2("Clear all sections")}
                         </button>
                       )}
                       {isAdmin && (
