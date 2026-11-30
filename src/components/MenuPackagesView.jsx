@@ -973,13 +973,19 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // per-section × one at a time — same "dishes stay in the Dish Library"
   // guarantee as a single deleteSection, just for all of them at once. Not
   // persisted until Save, so Discard is still the undo if this was a
-  // mis-click; the confirm spells out exactly what's about to go.
+  // mis-click. Gated by its own modal (clearSectionsConfirmOpen, rendered
+  // below) rather than window.confirm — a native confirm is one Enter-press
+  // away from going through on muscle memory alone; the modal names every
+  // section about to go and requires an explicit click on its own button.
+  var [clearSectionsConfirmOpen, setClearSectionsConfirmOpen] = useState(false);
   function clearAllSections() {
     if (!pkgEditable || editorSections.length === 0) return;
-    var totalD = editorSections.reduce(function(n, sec) { return n + sec.dishes.length; }, 0);
-    if (!window.confirm('Remove all ' + editorSections.length + ' sections (' + totalD + ' dishes) from "' + (selPkg || '') + '"? Dishes will be removed from this package (but stay in the Dish Library).')) return;
+    setClearSectionsConfirmOpen(true);
+  }
+  function confirmClearAllSections() {
     setEditorSections([]);
     setDirty(true);
+    setClearSectionsConfirmOpen(false);
   }
 
   // ── Section drag-and-drop reorder (V74) ──────────────────────────
@@ -3008,6 +3014,44 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
               <button onClick={function() { setPkgConflict(null); savePackage(true); }}
                 style={{ padding: "7px 16px", borderRadius: 8, background: C.red, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
                 {T2("Overwrite anyway")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* "Clear all sections" confirmation — names every section about to go
+          (not just a count) and requires an explicit click on its own red
+          button, deliberately not window.confirm (one Enter-press away from
+          going through on muscle memory). Still local-only: Save hasn't run
+          yet, so Discard is the undo if this was a mistake. */}
+      {clearSectionsConfirmOpen && (
+        <div onClick={function() { setClearSectionsConfirmOpen(false); }}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 2000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div onClick={function(e) { e.stopPropagation(); }}
+            style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 440, width: "100%", boxShadow: "0 12px 40px rgba(0,0,0,0.3)" }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: C.red, marginBottom: 8 }}>🧹 {T2("Clear all sections")}</div>
+            <div style={{ fontSize: 13, color: C.text, marginBottom: 12, lineHeight: 1.5 }}>
+              {T2("This removes all")} <strong>{editorSections.length} {T2("sections")}</strong> {T2("from")} "{selPkg}" — <strong>{editorSections.reduce(function(n, sec) { return n + sec.dishes.length; }, 0)} {T2("dishes")}</strong> {T2("in total. Dishes stay in the Dish Library; only this package's own section list is cleared.")}
+            </div>
+            <div style={{ maxHeight: 160, overflowY: "auto", border: "1px solid " + C.border, borderRadius: 8, marginBottom: 16 }}>
+              {editorSections.map(function(sec) {
+                return (
+                  <div key={sec.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 10px", fontSize: 12, color: C.text, borderBottom: "1px solid " + C.borderLight }}>
+                    <span>{sec.name || T2("(unnamed section)")}</span>
+                    <span style={{ color: C.muted }}>{sec.dishes.length} {T2("dishes")}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button onClick={function() { setClearSectionsConfirmOpen(false); }}
+                style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                {T2("Cancel")}
+              </button>
+              <button onClick={confirmClearAllSections}
+                style={{ padding: "7px 16px", borderRadius: 8, background: C.red, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                {T2("Remove all sections")}
               </button>
             </div>
           </div>
