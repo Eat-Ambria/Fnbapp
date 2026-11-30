@@ -841,13 +841,22 @@ export function useMenuItemGrouping(params) {
         return !!(currentTopSecId && owners[currentTopSecId]);
       }
       // A dish deselected from THIS specific id's pill (see isExcludedFromSection
-      // above) must drop out of whichever bucket actually renders under that
-      // id — which id that is depends on the shape below: the catalogue
-      // section's own id when it's pooled as a nested subGroup (the
-      // `catSubs.length > 0` branch), or `labelSec.id` (the package section's
-      // own id) when this whole list renders flat under one pill instead.
-      function notExcludedFrom(sectionId) {
-        return function(d){ return !isExcludedFromSection(d.name, sectionId); };
+      // above) stays in whichever bucket actually renders under that id —
+      // which id that is depends on the shape below: the catalogue section's
+      // own id when it's pooled as a nested subGroup (the `catSubs.length > 0`
+      // branch), or `labelSec.id` (the package section's own id) when this
+      // whole list renders flat under one pill instead — but flagged
+      // excludedFromThis rather than dropped, so there's still a card to tap
+      // back on (see the ad-hoc branch below for why a dropped card is a dead
+      // end: previously this filtered the dish OUT of the pool instead, which
+      // is fine when the dish is also browsable as a catalogue alternative
+      // elsewhere, but every one of these pools can ALSO be a dish's only
+      // remaining rendered placement — e.g. a package dish with no real
+      // catalogue counterpart, resynthesized into the "Other" bucket below —
+      // so dropping it here can reproduce the exact same vanished-card bug
+      // this round is fixing, just one level deeper).
+      function markExcluded(d, sectionId) {
+        return isExcludedFromSection(d.name, sectionId) ? { ...d, excludedFromThis: true } : d;
       }
       var directCatDishesRaw = catalogueSectionId ? byCatSectionId[catalogueSectionId] : null;
       var directCatDishes = directCatDishesRaw ? directCatDishesRaw.filter(notRedundantlyOverridden).filter(notOwnedByOtherSection) : directCatDishesRaw;
@@ -877,37 +886,30 @@ export function useMenuItemGrouping(params) {
       if (excludeSubIds) catSubs = catSubs.filter(function(sub){ return !excludeSubIds[sub.id]; });
       var list, subGroups = null;
       if (catSubs.length > 0) {
-        var directCatDishesExcl = directCatDishes ? directCatDishes.filter(notExcludedFrom(catalogueSectionId)) : directCatDishes;
+        var directCatDishesMarked = directCatDishes ? directCatDishes.map(function(d){ return markExcluded(d, catalogueSectionId); }) : directCatDishes;
         subGroups = [];
-        var allCatDishes = (directCatDishesExcl || []).slice();
-        if (directCatDishesExcl && directCatDishesExcl.length > 0) {
-          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishesExcl, pkgDishNames, catalogueSectionId) });
+        var allCatDishes = (directCatDishesMarked || []).slice();
+        if (directCatDishesMarked && directCatDishesMarked.length > 0) {
+          subGroups.push({ id: catalogueSectionId, name: labelSec.name, dishes: pinnedRest(directCatDishesMarked, pkgDishNames, catalogueSectionId) });
         }
         catSubs.forEach(function(sub){
-          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden).filter(notOwnedByOtherSection).filter(notExcludedFrom(sub.id));
+          var subDishes = (byCatSectionId[sub.id] || []).filter(notRedundantlyOverridden).filter(notOwnedByOtherSection).map(function(d){ return markExcluded(d, sub.id); });
           if (subDishes.length === 0) return;
           allCatDishes = allCatDishes.concat(subDishes);
           subGroups.push({ id: sub.id, name: sub.name, dishes: pinnedRest(subDishes, pkgDishNames, sub.id) });
         });
         var foundInSubs = {};
         allCatDishes.forEach(function(d){ foundInSubs[d.name] = true; });
-        // A dish excluded from catalogueSectionId's or one of these catSubs'
-        // own pool (above) correctly drops out of allCatDishes/foundInSubs —
-        // but pkgDishNames was only ever pre-filtered against labelSec.id by
-        // the caller, so without this check it looked "missing" here and got
-        // RE-SYNTHESIZED as a phantom card in the "Other" bucket below,
-        // defeating the whole point of excluding it (caught by a previous
-        // adversarial review round). byCatSectionId only ever pools a dish
-        // under ONE id (its single primary d.section_id), so it can only
-        // ever have been "found" via at most one of these checks; checking
-        // all of them for every name is simply never-excluded for the rest,
-        // never over-broad.
-        var missingFromSubs = pkgDishNames.filter(function(n){
-          if (foundInSubs[n]) return false;
-          if (isExcludedFromSection(n, catalogueSectionId)) return false;
-          for (var i = 0; i < catSubs.length; i++) { if (isExcludedFromSection(n, catSubs[i].id)) return false; }
-          return true;
-        }).map(function(n){ return resolveOrSynth(n, labelSec); });
+        // Every genuine catalogue member is in allCatDishes/foundInSubs now
+        // (marked, not dropped, when excluded) — so a name only lands here
+        // when it's a true name-mismatch/no-catalogue-counterpart package
+        // dish, which can only ever have been excluded via labelSec.id (the
+        // id this "Other" bucket itself resolves back to through
+        // stripUnplacedSuffix) — never via catalogueSectionId or a catSub's
+        // own id, since a dish actually found there is already marked above.
+        var missingFromSubs = pkgDishNames.filter(function(n){ return !foundInSubs[n]; }).map(function(n){
+          return markExcluded(resolveOrSynth(n, labelSec), labelSec.id);
+        });
         if (missingFromSubs.length > 0) subGroups.unshift({ id: labelSec.id + '__unplaced', name: T2('Other'), dishes: missingFromSubs });
         if (subGroups.length === 0) subGroups = null;
         list = missingFromSubs.concat(allCatDishes);
@@ -915,19 +917,34 @@ export function useMenuItemGrouping(params) {
         // Flat rendering (no catalogue subsectioning): this whole list ends
         // up under labelSec.id (the pkgSecs.forEach/catOnlyTop.forEach
         // caller's own `own.list`/`subResolved.list` fallback below), so
-        // exclusion here is checked against labelSec.id, same as pkgDishNames
-        // already is (pre-filtered by the caller before this function runs).
-        var directCatDishesExcl2 = directCatDishes.filter(notExcludedFrom(labelSec.id));
+        // exclusion here is checked against labelSec.id, same as the missing-
+        // dish synthesis just below.
+        var directCatDishesMarked2 = directCatDishes.map(function(d){ return markExcluded(d, labelSec.id); });
         // Package dish names that don't exist among this catalogue section's
         // own dishes (name mismatch, or added to the package from elsewhere)
         // — resolve or synthesize them too, so the package's own count is
         // never short.
         var foundNames = {};
-        directCatDishesExcl2.forEach(function(d){ foundNames[d.name] = true; });
-        var missing = pkgDishNames.filter(function(n){ return !foundNames[n]; }).map(function(n){ return resolveOrSynth(n, labelSec); });
-        list = missing.concat(pinnedRest(directCatDishesExcl2, pkgDishNames, catalogueSectionId));
+        directCatDishesMarked2.forEach(function(d){ foundNames[d.name] = true; });
+        var missing = pkgDishNames.filter(function(n){ return !foundNames[n]; }).map(function(n){
+          return markExcluded(resolveOrSynth(n, labelSec), labelSec.id);
+        });
+        list = missing.concat(pinnedRest(directCatDishesMarked2, pkgDishNames, catalogueSectionId));
       } else {
-        list = pkgDishNames.map(function(name){ return resolveOrSynth(name, labelSec); });
+        // No catalogue link at all (an ad-hoc package section, e.g. "Assembly
+        // Menu") — there's no alternate catalogue pool a deselected dish could
+        // still browse from, so unlike the catalogue-linked branches above
+        // (which drop an excluded dish from THIS pool because it's still
+        // reachable as a browsable alternative elsewhere in the catalogue),
+        // dropping it here would leave no card at all to re-select it from —
+        // reported: unchecking "Assorted Soft Drinks" from "Assembly Menu"
+        // made its card disappear from that section entirely, with no way to
+        // turn it back on there. Keep the card, flagged excludedFromThis so
+        // ItemsTab's DishCard renders it unchecked (regardless of selectedSet,
+        // since the dish is very likely still selected via another native
+        // placement) and wires its click to restore this one placement
+        // instead of the normal toggle/remove paths.
+        list = pkgDishNames.map(function(name){ return markExcluded(resolveOrSynth(name, labelSec), labelSec.id); });
       }
       return { list: list, subGroups: subGroups };
     }
@@ -980,7 +997,7 @@ export function useMenuItemGrouping(params) {
         // would have been excluded from; resolveOwnDishes's own internal
         // filtering handles every OTHER id shape (a linked catalogue
         // section/subsection) on its own.
-        var ownDishNames = (sec.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sec.id); });
+        var ownDishNames = (sec.dishes || []).filter(Boolean);
         var own = resolveOwnDishes(ownDishNames, sec.catalogue_section_id, sec, null, sec.id);
         pooled = pooled.concat(own.list);
         if (own.subGroups) {
@@ -995,7 +1012,7 @@ export function useMenuItemGrouping(params) {
       }
 
       matchingSubs.forEach(function(sub){
-        var subDishNames = (sub.dishes || []).filter(function(n){ return !isExcludedFromSection(n, sub.id); });
+        var subDishNames = (sub.dishes || []).filter(Boolean);
         var subResolved = resolveOwnDishes(subDishNames, sub.catalogue_section_id, sub, null, sec.id);
         if (subResolved.list.length === 0) return;
         pooled = pooled.concat(subResolved.list);

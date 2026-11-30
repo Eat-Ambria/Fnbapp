@@ -1392,23 +1392,48 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // was a full removal regardless of other placements).
   function visiblePlacementIdsFor(name) {
     var ids = [];
+    // A card kept visible-but-excluded (useMenuItemGrouping.js's
+    // resolveOwnDishes, excludedFromThis) isn't a real placement — it's a
+    // deliberately-unchecked "tap to restore" card for a placement already
+    // excluded, not a second live spot the dish is showing selected under.
+    // Counting it here would make removeDishFromThisSection think the dish
+    // still has 2+ genuine placements after this was its last one.
     (groupedByCat || []).forEach(function(g){
       if (g.id === '__extras__') return;
       if (g.subGroups && g.subGroups.length > 0) {
         g.subGroups.forEach(function(sg){
-          if ((sg.dishes || []).some(function(d){ return d.name === name; })) ids.push(sg.id);
+          if ((sg.dishes || []).some(function(d){ return d.name === name && !d.excludedFromThis; })) ids.push(sg.id);
         });
-      } else if ((g.dishes || []).some(function(d){ return d.name === name; })) {
+      } else if ((g.dishes || []).some(function(d){ return d.name === name && !d.excludedFromThis; })) {
         ids.push(g.id);
       }
     });
     return ids;
   }
+  // Un-does removeDishFromThisSection's marker for exactly this one id —
+  // tapping a card that's showing visible-but-excluded (see resolveOwnDishes's
+  // excludedFromThis) re-includes the dish in THIS placement without
+  // disturbing its other placement(s) or its selection anywhere else.
+  function restoreDishToThisSection(name, targetId) {
+    var realId = stripUnplacedSuffix(targetId);
+    var raw = sectionOverrides && sectionOverrides[name];
+    var rawArr = Array.isArray(raw) ? raw.slice() : (raw ? [raw] : []);
+    var marker = excludeMarkerFor(realId);
+    var next = rawArr.filter(function(id){ return id !== marker; });
+    if (onRetagDish) onRetagDish(name, next).catch(function(e){ sayFail(T2('Could not update that dish\'s sections'), e); });
+  }
   // The actual deselect wiring: unchecking a dish that's visible under 2+
   // placements excludes it from just the one pill being looked at, leaving
   // it selected under the rest; unchecking its one and only placement (or
-  // checking it on in the first place) behaves exactly as before.
-  function smartToggle(name, sectionId) {
+  // checking it on in the first place) behaves exactly as before. A card kept
+  // visible-but-excluded (d.excludedFromThis) takes neither path — tapping it
+  // restores this one placement instead.
+  function smartToggle(d, sectionId) {
+    var name = d.name;
+    if (d.excludedFromThis) {
+      restoreDishToThisSection(name, sectionId);
+      return;
+    }
     if (selectedSet[name] && visiblePlacementIdsFor(name).length > 1) {
       removeDishFromThisSection(name, sectionId);
       return;
@@ -1853,7 +1878,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                 {grp.icon} {grp.name} <span style={{ color: C.muted, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>· {grp.dishes.length}</span>
               </div>
               {grp.subGroups.map(function(sub){
-                var selInSub = sub.dishes.filter(function(d){ return !!selectedSet[d.name]; }).length;
+                var selInSub = sub.dishes.filter(function(d){ return !!selectedSet[d.name] && !d.excludedFromThis; }).length;
                 return (
                   <div key={sub.id} style={{ marginBottom: 16, marginLeft: 4 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: C.text, marginBottom: 8, padding: "0 2px" }}>
@@ -1861,7 +1886,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                     </div>
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
                       {sub.dishes.map(function(d){
-                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, sub.id) ? function(){ removeDishFromThisSection(d.name, sub.id); } : undefined} onToggle={function(){ smartToggle(d.name, sub.id); }} />;
+                        return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, sub.id) ? function(){ removeDishFromThisSection(d.name, sub.id); } : undefined} onToggle={function(){ smartToggle(d, sub.id); }} />;
                       })}
                     </div>
                   </div>
@@ -1877,7 +1902,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 14 }}>
               {grp.dishes.map(function(d){
-                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, grp.id) ? function(){ removeDishFromThisSection(d.name, grp.id); } : undefined} onToggle={function(){ smartToggle(d.name, grp.id); }} />;
+                return <DishCard key={d.name} d={d} templateSet={templateSet} selectedSet={selectedSet} outsourcedSet={outsourcedSet} onToggleOutsourced={onToggleOutsourced} focSet={focSet} onToggleFoc={onToggleFoc} salesMeta={salesMeta} onAddToSection={currentUser ? openAddToSection : undefined} onRemoveFromSection={isAdHocRemovableFor(d.name, grp.id) ? function(){ removeDishFromThisSection(d.name, grp.id); } : undefined} onToggle={function(){ smartToggle(d, grp.id); }} />;
               })}
             </div>
           </div>
@@ -2144,7 +2169,11 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
 // (grouped by catalogue subsection) as well as a plain flat grid.
 function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onRemoveFromSection, onToggle }) {
   var inT = !!templateSet[d.name];
-  var isSel = !!selectedSet[d.name];
+  // excludedFromThis (useMenuItemGrouping.js's resolveOwnDishes) is a card
+  // kept visible so it can be tapped to re-include, not an actually-selected
+  // placement — the dish can still be genuinely selected via selectedSet (its
+  // OTHER native placement), so that alone isn't enough to call this card "on".
+  var isSel = !!selectedSet[d.name] && !d.excludedFromThis;
   var isOut = !!(outsourcedSet && outsourcedSet[d.name]);
   var isFoc = !!(focSet && focSet[d.name]);
   var meta = salesMeta[d.name];
