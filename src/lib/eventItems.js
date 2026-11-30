@@ -37,6 +37,62 @@ function resolvePkgName(raw) {
   return idx[normalizePkgName(raw)] || null;
 }
 
+// Catalogue section dept, inheriting from a subsection's PARENT when its own
+// sales_dept is unset — matches useMenuItemGrouping.js's own groupedByPlacements
+// (catDeptFor) exactly, the one other place this same resolution needs to
+// happen, so the two can't independently drift on this specific rule the way
+// sectionSalesDeptMap's flatter `s.sales_dept || 'kit'` (used elsewhere in
+// this same file, for a dish with NO real placement at all — see below)
+// already has a documented, so-far-unhit latent gap for.
+function catDeptForWithInherit(sectionId, sectionsById) {
+  const s = sectionsById[sectionId];
+  if (!s) return 'kit';
+  if (s.sales_dept) return s.sales_dept;
+  const parent = s.parent_section_id && sectionsById[s.parent_section_id];
+  return (parent && parent.sales_dept) || 'kit';
+}
+
+// Every DISTINCT department a dish's real event_item_placements rows
+// resolve to, for one event — a dish can now genuinely belong to 2+
+// departments at once (its own real catalogue section, per placement — see
+// the session's plan file, decision 4), not just one. Dedupes by `dept`
+// since 2 placements can share the same department (e.g. "Assembly Menu"
+// and "Phera Menu" are both kit).
+function buildEventPlacementDeptContext(placementsForEvent, sectionsArr) {
+  const sectionsById = {};
+  sectionsArr.forEach(s => { sectionsById[s.id] = s; });
+  const deptsByDish = {};
+  (placementsForEvent || []).forEach(p => {
+    if (!p || !p.dish_name || !p.catalogue_section_id) return;
+    const dept = catDeptForWithInherit(p.catalogue_section_id, sectionsById);
+    const set = deptsByDish[p.dish_name] || (deptsByDish[p.dish_name] = []);
+    if (set.indexOf(dept) === -1) set.push(dept);
+  });
+  return deptsByDish;
+}
+
+// Every department `name` belongs to on this event — real placements win
+// outright when any exist (decision 4: a dish's real catalogue section IS
+// its department, no more guessing via package-section-list order); a dish
+// with ZERO placement rows at all falls back to the OLDER resolveDeptForDish
+// precedence below, UNCHANGED. This fallback matters for real, not just
+// historically: the seed paths that first add a dish to an event
+// (seedFromLegacyMenuIfNeeded, loadPackageDefaultItems, a package switch)
+// don't yet create placement rows of their own (a separate, not-yet-done
+// piece of this rebuild) — a freshly-seeded or just-package-switched event's
+// dishes have no placements yet, and must still route correctly via the
+// package's own section list until that's fixed, not silently fall through
+// to Extras/DEFAULT_DEPT. Every event this session's own migration already
+// backfilled (every one with an active menu before this cutover shipped)
+// has real placements and takes the new, more-correct multi-dept path
+// immediately; everything else safely keeps today's exact behavior until
+// the seed paths are updated too.
+function resolveDeptsForDish(name, placementDeptsByDish, ctx) {
+  const placed = placementDeptsByDish[name];
+  if (placed && placed.length > 0) return placed;
+  return [resolveDeptForDish(name, ctx)];
+}
+
 // Per-event maps that feed resolveDeptForDish — computed once per event from
 // shared (cross-event) lookups plus this one event's own package/overrides.
 function buildEventDeptContext(event, sectionsArr) {
@@ -120,10 +176,11 @@ export async function getEventItemsByDept(event) {
   // at its old index. `ordering` is the column every other screen that
   // assembles this same list already sorts by (dbConfig.js, MenuBuilderView,
   // EventMenuBuilderView) — this was the one place that didn't.
-  const [itemsRes, sectionsRes, metaRes] = await Promise.all([
+  const [itemsRes, sectionsRes, metaRes, placementsRes] = await Promise.all([
     supabase.from('event_items').select('dish_name').eq('event_id', event.id).order('ordering', { ascending: true }),
     supabase.from('dish_catalogue_sections').select('id, sales_dept, parent_section_id'),
     supabase.from('sales_items_meta').select('dish_name, sales_dept'),
+    supabase.from('event_item_placements').select('dish_name, catalogue_section_id').eq('event_id', event.id),
   ]);
   const items = itemsRes.data || [];
   if (items.length === 0) {
@@ -149,13 +206,21 @@ export async function getEventItemsByDept(event) {
 
   const { dishNameToPkgDept, sectionOverrideDept } = buildEventDeptContext(event, sectionsArr);
   const ctx = { allDishesByName, sectionSalesDeptMap, metaDeptByName, dishNameToPkgDept, sectionOverrideDept };
+  const placementDeptsByDish = buildEventPlacementDeptContext(placementsRes.data || [], sectionsArr);
 
   items.forEach(it => {
-    const dept = resolveDeptForDish(it.dish_name, ctx);
-    if (!out[dept]) out[dept] = [];
-    out[dept].push(it.dish_name);
+    const depts = resolveDeptsForDish(it.dish_name, placementDeptsByDish, ctx);
     const d = allDishesByName[it.dish_name];
-    if (d && d.hasRecipe && dept !== 'bev' && dept !== 'frt') out.kitchenTracked.push(it.dish_name);
+    let kitchenTracked = false;
+    depts.forEach(dept => {
+      if (!out[dept]) out[dept] = [];
+      out[dept].push(it.dish_name);
+      if (d && d.hasRecipe && dept !== 'bev' && dept !== 'frt') kitchenTracked = true;
+    });
+    // Pushed at most once per dish regardless of how many departments it
+    // spans — kitchenTracked is "does Kitchen cook this at all", not one
+    // entry per placement.
+    if (kitchenTracked) out.kitchenTracked.push(it.dish_name);
   });
   return out;
 }
@@ -233,14 +298,18 @@ export async function syncAllKitchenMenuMirrors(events) {
     // in full: kitchen_tracking keys a dish by array INDEX into events.menu,
     // so an unordered result here can silently reassign one dish's recorded
     // progress to a different dish the next time this batch mirror-sync runs.
-    const [itemRows, sectionsRes, metaRes] = await Promise.all([
+    const [itemRows, sectionsRes, metaRes, placementRows] = await Promise.all([
       fetchAllRows(() => supabase.from('event_items').select('event_id, dish_name').in('event_id', ids).order('ordering', { ascending: true })),
       supabase.from('dish_catalogue_sections').select('id, sales_dept, parent_section_id'),
       supabase.from('sales_items_meta').select('dish_name, sales_dept'),
+      fetchAllRows(() => supabase.from('event_item_placements').select('event_id, dish_name, catalogue_section_id').in('event_id', ids)),
     ]);
 
     const itemsByEvent = {};
     (itemRows || []).forEach(r => { (itemsByEvent[r.event_id] = itemsByEvent[r.event_id] || []).push(r.dish_name); });
+
+    const placementsByEvent = {};
+    (placementRows || []).forEach(r => { (placementsByEvent[r.event_id] = placementsByEvent[r.event_id] || []).push(r); });
 
     const sectionsArr = sectionsRes.data || [];
     const sectionSalesDeptMap = {};
@@ -257,14 +326,18 @@ export async function syncAllKitchenMenuMirrors(events) {
       const items = itemsByEvent[event.id] || [];
       const { dishNameToPkgDept, sectionOverrideDept } = buildEventDeptContext(event, sectionsArr);
       const ctx = { allDishesByName, sectionSalesDeptMap, metaDeptByName, dishNameToPkgDept, sectionOverrideDept };
+      const placementDeptsByDish = buildEventPlacementDeptContext(placementsByEvent[event.id] || [], sectionsArr);
       // Has a recipe, same as getEventItemsByDept's kitchenTracked — except
       // Beverage/Fruit stay excluded, since those already have their own
-      // dedicated Ops screens (see that function's comment for why).
+      // dedicated Ops screens (see that function's comment for why). A dish
+      // spanning 2+ depts (real placements) is kitchen-tracked the moment
+      // ANY of them isn't bev/frt — same "at least one" rule
+      // getEventItemsByDept's own kitchenTracked above uses.
       const kitNames = items.filter(name => {
         const d = allDishesByName[name];
         if (!d || !d.hasRecipe) return false;
-        const dept = resolveDeptForDish(name, ctx);
-        return dept !== 'bev' && dept !== 'frt';
+        const depts = resolveDeptsForDish(name, placementDeptsByDish, ctx);
+        return depts.some(dept => dept !== 'bev' && dept !== 'frt');
       });
       const current = Array.isArray(event.menu) ? event.menu : [];
       const same = kitNames.length === current.length && kitNames.every((n, i) => n === current[i]);

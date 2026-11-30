@@ -1339,7 +1339,228 @@ export function useMenuItemGrouping(params) {
     return out;
   }, [templateInfo.name, visibleDishesAnyDept, catalogueBrowsePool, visibleDishes, activeDept, catSubsByParent, T2, sectionOverrides, catalogueSectionOptions, sections, searchQ, sectionSalesDeptMap]);
 
-  var resolvedGrouping = groupedByPkgSection || groupedBySection || groupedByCat;
+  // ── groupedByPlacements — the menu-placement rebuild's own grouping,
+  // used ONLY when a caller passes real event_item_placements rows
+  // (`params.placements`; Proposals never does, so its path above stays
+  // completely untouched by everything below — see the session's plan
+  // file, §4, for why this is a branch inside the one shared hook rather
+  // than a second forked copy).
+  //
+  // Replaces groupedByPkgSection/groupedBySection's own pooling entirely:
+  // a dish's checked state per pill is now a direct fact (does a placement
+  // row exist for [dish, this exact catalogue section id]?), not a guess
+  // re-derived from a package list + a JSON blob of tags/markers — so
+  // there is no exclusion-marker convention here at all, no
+  // dishOwnedBySections suppression (a package-owned dish is now always
+  // ALSO browsable, unchecked, under any other real catalogue section it
+  // belongs to — see this file's own dishOwnedBySections comment above for
+  // the OLD behavior this replaces), and no "__unplaced"/"__extras__" id
+  // shapes (a dish with zero placement rows is simply Extras).
+  //
+  // Every catalogue section tagged to the active dept renders as a pill —
+  // not just ones the package happens to cover — ordered by the package's
+  // own arrangement first, with any catalogue-only sections the package
+  // doesn't use appended after in the catalogue's own sort order. A
+  // catalogue subsection always renders nested inside its parent's pill,
+  // never as its own standalone pill.
+  var groupedByPlacements = useMemo(function(){
+    var placements = params.placements;
+    if (!placements) return null;
+
+    var placedIdsByDish = {};
+    placements.forEach(function(p){
+      if (!p || !p.dish_name || !p.catalogue_section_id) return;
+      (placedIdsByDish[p.dish_name] = placedIdsByDish[p.dish_name] || {})[p.catalogue_section_id] = true;
+    });
+    function isPlacedAt(dishName, catalogueSectionId) {
+      var set = placedIdsByDish[dishName];
+      return !!(set && set[catalogueSectionId]);
+    }
+    function anyPlacement(dishName) { return !!placedIdsByDish[dishName]; }
+
+    var catByIdLocal = {};
+    sections.forEach(function(s){ catByIdLocal[s.id] = s; });
+    function catDeptFor(sectionId) {
+      var s = catByIdLocal[sectionId];
+      if (!s) return 'kit';
+      if (s.sales_dept) return s.sales_dept;
+      var parent = s.parent_section_id && catByIdLocal[s.parent_section_id];
+      return (parent && parent.sales_dept) || 'kit';
+    }
+    var catByNameLocal = {};
+    sections.forEach(function(s){
+      var n = (s.name || '').toLowerCase().trim();
+      if (n && !catByNameLocal[n]) catByNameLocal[n] = s.id;
+    });
+    function catalogueIdFor(secLike) {
+      if (secLike.catalogue_section_id && catByIdLocal[secLike.catalogue_section_id]) return secLike.catalogue_section_id;
+      return catByNameLocal[(secLike.name || '').toLowerCase().trim()] || null;
+    }
+
+    var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
+    // catalogue id -> { name (the PACKAGE's own section/subsection name,
+    // preferred over the catalogue's raw name — same precedent the FP
+    // print uses, so the builder and the print never show two different
+    // vocabularies for the same section), pkgOrder (this id's position in
+    // the package's own arrangement), dishNames (its own native picks, for
+    // pinning only — never a membership gate; see decision 5 above) }.
+    var pkgInfoByCatId = {};
+    var pkgTopOrder = []; // top-level catalogue ids, in the package's own order
+    pkgSecs.forEach(function(sec, i){
+      var topCatId = catalogueIdFor(sec);
+      if (topCatId) {
+        if (!pkgInfoByCatId[topCatId]) {
+          pkgInfoByCatId[topCatId] = { name: sec.name, pkgOrder: i, dishNames: (sec.dishes || []).slice() };
+          pkgTopOrder.push(topCatId);
+        }
+      }
+      (sec.subsections || []).forEach(function(sub, j){
+        var subCatId = catalogueIdFor(sub);
+        if (!subCatId) return;
+        if (!pkgInfoByCatId[subCatId]) pkgInfoByCatId[subCatId] = { name: sub.name, pkgOrder: i * 1000 + j, dishNames: (sub.dishes || []).slice() };
+      });
+    });
+
+    var byExact = {}, byLoose = {};
+    catalogueBrowsePool.forEach(function(d){
+      byExact[d.name] = d;
+      var k = (d.name || '').toLowerCase().trim();
+      if (!byLoose[k]) byLoose[k] = d;
+    });
+    var byCatSectionIdLocal = {};
+    catalogueBrowsePool.forEach(function(d){
+      (d.section_ids || []).forEach(function(sid){
+        if (!sid) return;
+        if (!byCatSectionIdLocal[sid]) byCatSectionIdLocal[sid] = [];
+        byCatSectionIdLocal[sid].push(d);
+      });
+    });
+
+    function iconFor(sopCat) {
+      if (!sopCat) return '🍽';
+      var cat = (RECIPE_DB.cats || []).find(function(c){ return c.name === sopCat || c.id === sopCat; });
+      return (cat && cat.icon) ? cat.icon : '🍽';
+    }
+    function sortOrderFor(d, sectionId) {
+      if (d.section_sort && sectionId != null && d.section_sort[sectionId] != null) return d.section_sort[sectionId];
+      return d.sort_in_section == null ? 999999 : d.sort_in_section;
+    }
+    // Resolves ONE catalogue (sub)section's own dish list: every real
+    // catalogue member (browsable regardless of placement — the whole
+    // point of full-catalogue browsing), plus any package-native dish name
+    // with no real catalogue counterpart at all (name mismatch, or a
+    // custom dish never added to the library), synthesized the same way
+    // groupedByPkgSection's own resolveOrSynth always has. Marks each dish
+    // placedHere per THIS id specifically — a dish can be placedHere under
+    // one pill and not another, independently.
+    function dishesFor(catalogueSectionId, labelSec) {
+      var real = (byCatSectionIdLocal[catalogueSectionId] || []).slice();
+      var foundNames = {};
+      real.forEach(function(d){ foundNames[d.name] = true; });
+      var pkgNames = (pkgInfoByCatId[catalogueSectionId] && pkgInfoByCatId[catalogueSectionId].dishNames) || [];
+      var synthesized = pkgNames.filter(function(n){ return n && !foundNames[n]; }).map(function(n){
+        var match = byExact[n] || byLoose[(n || '').toLowerCase().trim()];
+        if (match) return match;
+        return { name: n, hindi: '', catId: 'other', catName: labelSec.name, catIcon: iconFor(labelSec.sop_category),
+          image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null };
+      });
+      var all = synthesized.concat(real);
+      var pkgOrderIdx = {};
+      pkgNames.forEach(function(n, i){ pkgOrderIdx[n] = i; });
+      var pinned = [], rest = [];
+      all.forEach(function(d){ (Object.prototype.hasOwnProperty.call(pkgOrderIdx, d.name) ? pinned : rest).push(d); });
+      pinned.sort(function(a, b){ return pkgOrderIdx[a.name] - pkgOrderIdx[b.name]; });
+      rest.sort(function(a, b){
+        var sa = sortOrderFor(a, catalogueSectionId), sb = sortOrderFor(b, catalogueSectionId);
+        if (sa !== sb) return sa - sb;
+        return a.name.localeCompare(b.name);
+      });
+      return pinned.concat(rest).map(function(d){ return Object.assign({}, d, { placedHere: isPlacedAt(d.name, catalogueSectionId) }); });
+    }
+
+    var topSections = sections.filter(function(s){ return !s.parent_section_id && catDeptFor(s.id) === activeDept; });
+    var topIds = [];
+    var seenTop = {};
+    pkgTopOrder.forEach(function(id){
+      if (seenTop[id]) return;
+      if (catDeptFor(id) !== activeDept) return; // this package section belongs to a different dept tab
+      seenTop[id] = true;
+      topIds.push(id);
+    });
+    topSections.slice().sort(function(a, b){ return (a.sort_order || 0) - (b.sort_order || 0) || (a.name || '').localeCompare(b.name || ''); })
+      .forEach(function(s){ if (!seenTop[s.id]) { seenTop[s.id] = true; topIds.push(s.id); } });
+
+    var out = [];
+    topIds.forEach(function(topId){
+      var topRow = catByIdLocal[topId];
+      if (!topRow) return; // a package-only id that never resolved to a real catalogue row — nothing to render
+      var label = pkgInfoByCatId[topId] || { name: topRow.name };
+      var subs = (catSubsByParent[topId] || []).filter(function(sub){ return catDeptFor(sub.id) === activeDept; });
+
+      var ownDishes = dishesFor(topId, topRow);
+      var subGroups = null;
+      var pooled = ownDishes.slice();
+      if (subs.length > 0) {
+        subGroups = [];
+        if (ownDishes.length > 0) subGroups.push({ id: topId, name: label.name, dishes: ownDishes });
+        subs.forEach(function(sub){
+          var subLabel = pkgInfoByCatId[sub.id] || { name: sub.name };
+          var subDishes = dishesFor(sub.id, sub);
+          if (subDishes.length === 0) return;
+          pooled = pooled.concat(subDishes);
+          subGroups.push({ id: sub.id, name: subLabel.name, dishes: subDishes });
+        });
+        if (subGroups.length === 0) subGroups = null;
+      }
+      if (pooled.length === 0) return;
+      out.push({ id: topId, name: label.name, icon: iconFor(topRow.sop_category_hint), catSectionId: topId, dishes: pooled, subGroups: subGroups });
+    });
+
+    // Extras: a selected dish with NO real placement anywhere (not just
+    // none in this dept — a dish fully placed under a DIFFERENT dept's
+    // section already renders correctly there and must not also leak into
+    // this dept's Extras), whose own fallback dept resolves to this tab.
+    //
+    // `anyPlacement` alone is the right and sufficient guard here —
+    // deliberately NOT also skipping a dish merely because it happens to
+    // appear (unchecked, placedHere:false) as a browsable card in some
+    // pill above. An earlier version of this function tracked a `consumed`
+    // set for every dish rendered in ANY pill, checked/unchecked alike, and
+    // used that (instead of anyPlacement) to gate Extras — caught by
+    // adversarial review before this was ever wired to a real event: a
+    // dish seeded through loadPackageDefaultItems/computePackageSwitchDiff
+    // (neither of which creates a placement row) would silently vanish
+    // from Extras and show ONLY as an unchecked browsable card elsewhere,
+    // even though it's genuinely on the menu. A dish that DOES have a real
+    // placement is still correctly excluded here, since anyPlacement(name)
+    // is true for it and it already renders correctly (checked) in
+    // whichever pill that placement belongs to.
+    var extras = [];
+    dishItems.forEach(function(item){
+      var name = item.dish_name;
+      if (anyPlacement(name)) return; // placed, just under a different dept's section (or this one, already rendered)
+      var d = allDishesByName[name];
+      var meta = salesMeta[name];
+      var dept = pinnedDeptForDish(name) || (meta && meta.sales_dept) || DEFAULT_DEPT;
+      if (dept !== activeDept) return;
+      extras.push(d || { name: name, hindi: '', catId: 'other', catName: 'Extras', catIcon: '⚠',
+        image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null, isPhantom: true });
+    });
+    if (extras.length > 0) {
+      // placedHere: true here specifically means "checked" (this dish is
+      // genuinely selected, event_items row and all) — there's no real
+      // catalogue_section_id backing an Extras card, so toggling one off
+      // means a full removal (toggleDishItem), never a scoped placement
+      // delete; the UI wiring that calls toggleDishPlacement only ever
+      // does so for a real pill's own catalogue section id, never '__extras__'.
+      out.push({ id: '__extras__', name: 'Extras', icon: '✨', dishes: extras.map(function(d){ return Object.assign({}, d, { placedHere: true }); }) });
+    }
+
+    return out;
+  // eslint-disable-next-line
+  }, [params.placements, templateInfo.name, sections, catalogueBrowsePool, catSubsByParent, activeDept, dishItems, allDishesByName, salesMeta]);
+
+  var resolvedGrouping = groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat;
 
   return {
     allDishes: allDishes,
@@ -1368,6 +1589,7 @@ export function useMenuItemGrouping(params) {
     groupedByCat: groupedByCat,
     groupedBySection: groupedBySection,
     groupedByPkgSection: groupedByPkgSection,
+    groupedByPlacements: groupedByPlacements,
     catalogueTree: catalogueTree,
     resolvedGrouping: resolvedGrouping,
   };

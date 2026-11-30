@@ -915,7 +915,7 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 // ITEMS TAB — works for any item-having dept (kit/bev/bak/frt)
 // ═══════════════════════════════════════════════════════════════
-function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept }) {
+function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement }) {
   var isMobile = useIsMobile();
   // "Add dish" (free-text create) and "Add section" are the only two places
   // left that can create brand-new master catalogue data (a dish or a
@@ -1448,6 +1448,19 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   // restores this one placement instead.
   function smartToggle(d, sectionId) {
     var name = d.name;
+    // Placements mode (Events, once wired) — d.placedHere is a direct,
+    // per-card fact backed by a real event_item_placements row, not a
+    // guess; a single call does everything the whole exclusion-marker
+    // apparatus below exists to approximate (scoped removal, restoring an
+    // unchecked-but-browsable card, adding a brand-new placement), with no
+    // marker, no merge-on-write. '__extras__' has no real catalogue id to
+    // scope by, so an Extras card always does a full toggle instead —
+    // same `onToggle` every OTHER mode already falls through to.
+    if (onTogglePlacement) {
+      if (sectionId === '__extras__') { onToggle(name); return; }
+      onTogglePlacement(name, sectionId);
+      return;
+    }
     if (d.excludedFromThis) {
       restoreDishToThisSection(name, sectionId);
       return;
@@ -2187,11 +2200,18 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
 // (grouped by catalogue subsection) as well as a plain flat grid.
 function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onRemoveFromSection, onToggle }) {
   var inT = !!templateSet[d.name];
-  // excludedFromThis (useMenuItemGrouping.js's resolveOwnDishes) is a card
-  // kept visible so it can be tapped to re-include, not an actually-selected
-  // placement — the dish can still be genuinely selected via selectedSet (its
-  // OTHER native placement), so that alone isn't enough to call this card "on".
-  var isSel = !!selectedSet[d.name] && !d.excludedFromThis;
+  // placedHere (useMenuItemGrouping.js's groupedByPlacements — the menu-
+  // placement rebuild) is a direct, per-card fact: does a real
+  // event_item_placements row exist for THIS exact card's section? When
+  // present (Events, once wired), it's authoritative on its own — a dish
+  // can be genuinely selected overall yet unchecked on THIS one card
+  // (placed elsewhere), so selectedSet alone would overcheck it.
+  // excludedFromThis is the OLDER, Proposals-only convention (no real
+  // placement rows exist there) — a card kept visible so it can be tapped
+  // to re-include, not an actually-selected placement; the dish can still
+  // be genuinely selected via selectedSet (its OTHER native placement), so
+  // that alone isn't enough to call THIS card "on" either.
+  var isSel = d.placedHere !== undefined ? !!d.placedHere : (!!selectedSet[d.name] && !d.excludedFromThis);
   var isOut = !!(outsourcedSet && outsourcedSet[d.name]);
   var isFoc = !!(focSet && focSet[d.name]);
   var meta = salesMeta[d.name];

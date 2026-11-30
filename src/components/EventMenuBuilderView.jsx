@@ -128,6 +128,19 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // the item builder and the Function Plan.
   var [activeDeptTab, setActiveDeptTab] = useState('items'); // 'items' | 'configs'
   var [dishItems, setDishItems]     = useState(function(){ return (preload && preload.items) || []; });        // event_items rows
+  // event_item_placements rows — the menu-placement rebuild's real, stored
+  // "which catalogue section is this dish placed in" fact (one row per
+  // dish per real placement; a dish can have 2+). Starts null and STAYS
+  // null for a public preload (no live session to read this table, same
+  // reasoning dishItems' own realtime effect below already uses) — the
+  // public FP hub keeps rendering via the older, guessed resolution for
+  // now (useMenuItemGrouping treats a falsy placements param exactly like
+  // Proposals' own, untouched path). Once a real (non-preload) boot's load
+  // below completes, this becomes a real array — even an empty one is
+  // truthy-enough-to-matter here, since useMenuItemGrouping's own guard is
+  // `if (!placements) return null`, so loadPlacements must always resolve
+  // to at least `[]`, never leave this null after a successful load.
+  var [placements, setPlacements] = useState(null);
   var [salesMeta, setSalesMeta]     = useState(function(){ return preload ? buildSalesMetaMap(preload.salesMeta) : {}; });
   var [loading, setLoading]         = useState(function(){ return !preload; }); // preload already has everything synchronously
   // Boot's own catch below just alerts and leaves dishItems empty — without
@@ -305,6 +318,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var itemsOpsConfig = {
     itemsTable: 'event_items', itemsFk: 'event_id', itemsFkValue: event.id,
     parentTable: 'events', parentIdValue: event.id, initializedColumn: 'event_items_initialized',
+    placementsTable: 'event_item_placements',
   };
 
   // Placed early (right after `sections` is declared) rather than down near
@@ -319,6 +333,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     dishItems: dishItems, templateInfo: templateInfo, sections: sections, sectionOverrides: sectionOverrides,
     activeDept: activeDept, dietFilter: dietFilter, searchQ: searchQ, showAddons: showAddons,
     salesMeta: salesMeta, dishLibBump: dishLibBump, pax: event && event.pax, noPackage: !templateInfo.name, T2: T2,
+    placements: placements,
   });
   var allDishes = grouping.allDishes;
   var allDishesByName = grouping.allDishesByName;
@@ -337,6 +352,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var deptDishes = grouping.deptDishes;
   var templateDishesInDept = grouping.templateDishesInDept;
   var visibleDishes = grouping.visibleDishes;
+  var groupedByPlacements = grouping.groupedByPlacements;
   var catalogueTree = grouping.catalogueTree;
   var groupedByCat = grouping.groupedByCat;
   var groupedBySection = grouping.groupedBySection;
@@ -400,6 +416,21 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
   }
 
+  // ── Load event_item_placements — see the placements state's own comment
+  // above for why this always resolves to a real array (never leaves
+  // `placements` state null after a successful boot). ──
+  async function loadPlacements() {
+    if (!event || !event.id) return [];
+    try {
+      var res = await supabase.from('event_item_placements').select('*').eq('event_id', event.id);
+      if (res.error) throw res.error;
+      return res.data || [];
+    } catch (e) {
+      console.error('[EventMenuBuilder] loadPlacements failed:', e);
+      return [];
+    }
+  }
+
   // ── First-open seeder: migrate the event's existing flat `menu` array (kitchen
   // dishes only, same as it's always been) into event_items, once. ──
   async function seedFromLegacyMenuIfNeeded() {
@@ -457,6 +488,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         await loadSalesMeta();
         var items = await seedFromLegacyMenuIfNeeded();
         if (!cancelled) setDishItems(items || []);
+        var loadedPlacements = await loadPlacements();
+        if (!cancelled) setPlacements(loadedPlacements);
       } catch (e) {
         console.error('[EventMenuBuilder] boot failed:', e);
         alert(T2('A one-time menu setup step failed for this function — the Items tab may show as empty. Try reloading the page; if it keeps happening, contact support.'));
@@ -484,6 +517,36 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
             setDishItems(function(prev){ return prev.filter(function(x){ return x.dish_name !== payload.old.dish_name; }); });
           } else if (payload.eventType === 'UPDATE' && payload.new) {
             setDishItems(function(prev){ return prev.map(function(x){ return x.dish_name === payload.new.dish_name ? payload.new : x; }); });
+          }
+        })
+      .subscribe();
+    return function(){ supabase.removeChannel(chan); };
+  }, [event && event.id]);
+
+  // ── Realtime for event_item_placements on this event — a second open
+  // tab/device placing or removing a dish from a specific section must be
+  // reflected here too, same reasoning as event_items' own channel above.
+  // A placement row's real key is (dish_name, catalogue_section_id), not
+  // dish_name alone — a dish can have 2+ rows, so dedup/removal/update all
+  // match on BOTH columns, never dish_name by itself. ──
+  useEffect(function(){
+    if (preload) return;
+    if (!event || !event.id) return;
+    var chan = supabase.channel('eplacements_rt_' + event.id)
+      .on('postgres_changes',
+        { event: '*', schema: 'public', table: 'event_item_placements', filter: 'event_id=eq.' + event.id },
+        function(payload){
+          function sameKey(a, b) { return a.dish_name === b.dish_name && a.catalogue_section_id === b.catalogue_section_id; }
+          if (payload.eventType === 'INSERT' && payload.new) {
+            setPlacements(function(prev){
+              var list = prev || [];
+              if (list.some(function(x){ return sameKey(x, payload.new); })) return list;
+              return list.concat([payload.new]);
+            });
+          } else if (payload.eventType === 'DELETE' && payload.old) {
+            setPlacements(function(prev){ return (prev || []).filter(function(x){ return !sameKey(x, payload.old); }); });
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            setPlacements(function(prev){ return (prev || []).map(function(x){ return sameKey(x, payload.new) ? payload.new : x; }); });
           }
         })
       .subscribe();
@@ -1641,6 +1704,26 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
   }
 
+  // The menu-placement rebuild's own per-card toggle — catalogueSectionId is
+  // always a real dish_catalogue_sections id (every pill groupedByPlacements
+  // builds is keyed by one), so there is no tag/marker resolution needed at
+  // all: toggleDishPlacement itself decides add / scoped-remove / full-remove
+  // from the dish's own current placement count.
+  async function onTogglePlacement(dishName, catalogueSectionId) {
+    if (blockIfMenuLocked()) return;
+    try {
+      var result = await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements || [], dishName, catalogueSectionId, !!templateSet[dishName], setDishItems, setPlacements);
+      logFpHistory((result.action === 'added-placement' ? T2('Added dish') : (result.action === 'removed' ? T2('Removed dish') : T2('Updated dish'))) + ': ' + dishName);
+      if (isKitchenTrackedDish(dishName)) await mirrorKitchenMenu(result.nextItems);
+      if (result.action === 'removed') clearKitchenTrackingForRemovedDishes([dishName]);
+    } catch (e) {
+      console.error('[EventMenuBuilder] placement toggle failed:', e);
+      await loadItems().then(setDishItems);
+      await loadPlacements().then(setPlacements);
+      alert(T2('Failed to update dish:') + ' ' + (e.message || e));
+    }
+  }
+
   // V87 — persist a dish's section/subsection tag on the SAME events.menu_section_overrides
   // column Build Menu's MenuEditor.jsx writes, so tagging here and tagging there agree.
   function saveSectionOverride(dishName, sectionId, clearMarkers) {
@@ -1665,9 +1748,30 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       var catalogueSectionId = explicitCatalogueSectionId || resolveOverrideToCatalogueSectionId(sectionId, sections, pkgSecs);
       var lib = await createCustomDishInLibrary(supabase, name, catId, catalogueSectionId);
       setDishLibBump(function(n){ return n + 1; });
-      await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
+      // Placements mode (placements is loaded — always true for a real,
+      // non-preload boot by the time this is reachable): a resolved
+      // catalogue id IS the placement to create, via the same
+      // toggleDishPlacement every checkbox already uses — no separate
+      // sectionOverrides tag. Left blank (no section resolved at all),
+      // just select the dish with zero placements (today's Extras case).
+      if (placements && catalogueSectionId) {
+        // isTemplate: false, always — addCustomDish/addExistingDish exist
+        // specifically for manually adding an EXTRA dish (a brand-new
+        // custom one, or an existing-but-not-yet-selected one), never a
+        // package template default. The function this replaced
+        // (addDishItem) had no isTemplate concept at all and hardcoded
+        // is_addon:true unconditionally — passing true here instead of
+        // false flips that (toggleDishItem sets is_addon = !isTemplate),
+        // silently marking every dish added this way as a package baseline
+        // item instead of an add-on: no add-on pricing, no "ADD-ON" badge,
+        // and no "+" line on the printed Function Plan. Caught by
+        // adversarial review before this ever reached a real event.
+        await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements, name, catalogueSectionId, false, setDishItems, setPlacements);
+      } else {
+        await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
+        if (!placements && sectionId) await saveSectionOverride(name, sectionId); // pre-rebuild fallback path only
+      }
       logFpHistory(T2('Added dish') + ': ' + name);
-      if (sectionId) await saveSectionOverride(name, sectionId); // raw placement id — unchanged, this is the per-event override
       setPendingKitchenMirror({ name: name }); // deferred — see the useEffect above for why this can't run synchronously here
       if (lib.masterError || lib.categoryError || lib.recipeError) {
         alert('"' + name + '" ' + T2('was added, but its library/SOP recipe entry did not fully save, so Kitchen Hub may not track it. Check it in the Dish Library.') + ' ' + (((lib.recipeError || lib.categoryError || lib.masterError) || {}).message || ''));
@@ -1686,9 +1790,26 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   async function addExistingDish(name, sectionId) {
     if (blockIfMenuLocked()) return;
     try {
-      await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
+      var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
+      var catalogueSectionId = sectionId ? resolveOverrideToCatalogueSectionId(sectionId, sections, pkgSecs) : null;
+      if (placements && catalogueSectionId) {
+        // isTemplate: false, always — addCustomDish/addExistingDish exist
+        // specifically for manually adding an EXTRA dish (a brand-new
+        // custom one, or an existing-but-not-yet-selected one), never a
+        // package template default. The function this replaced
+        // (addDishItem) had no isTemplate concept at all and hardcoded
+        // is_addon:true unconditionally — passing true here instead of
+        // false flips that (toggleDishItem sets is_addon = !isTemplate),
+        // silently marking every dish added this way as a package baseline
+        // item instead of an add-on: no add-on pricing, no "ADD-ON" badge,
+        // and no "+" line on the printed Function Plan. Caught by
+        // adversarial review before this ever reached a real event.
+        await menuItemOps.toggleDishPlacement(itemsOpsConfig, dishItems, placements, name, catalogueSectionId, false, setDishItems, setPlacements);
+      } else {
+        await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
+        if (!placements && sectionId) await saveSectionOverride(name, sectionId); // pre-rebuild fallback path only
+      }
       logFpHistory(T2('Added dish') + ': ' + name);
-      if (sectionId) await saveSectionOverride(name, sectionId); // raw placement id — the per-event override
       setPendingKitchenMirror({ name: name }); // deferred — effectiveDeptForDish inside isKitchenTrackedDish must see the tag just saved above, not a stale pre-tag dept
     } catch (e) {
       console.error('[EventMenuBuilder] addExistingDish failed:', e);
@@ -1774,6 +1895,39 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // reader to infer it from a pile of individual "− dish" diff lines.
   async function removeWholeSection(grp) {
     if (blockIfMenuLocked()) return;
+    // Placements mode: grp.id/grp.subGroups[].id are always real catalogue
+    // section ids (groupedByPlacements never synthesizes a package-local or
+    // '__unplaced' id) — removeSectionPlacements itself only ever touches
+    // REAL placement rows at those ids, so there's no need to pre-filter
+    // grp.dishes (which also includes dishes merely browsable, not placed,
+    // there) the way the pre-rebuild path below has to.
+    if (placements) {
+      var allIds = [grp.id].concat((grp.subGroups || []).map(function(sg){ return sg.id; }));
+      var idSet = {};
+      allIds.forEach(function(id){ idSet[id] = true; });
+      var affectedNames = {};
+      placements.forEach(function(p){ if (idSet[p.catalogue_section_id]) affectedNames[p.dish_name] = true; });
+      var affectedCount = Object.keys(affectedNames).length;
+      if (affectedCount === 0) return;
+      var confirmMsg2 = T2('Remove the whole') + ' "' + grp.name + '" ' + T2('section') + ' (' + affectedCount + ' ' + T2('dishes') + ')'
+        + ' ' + T2('from this menu? A dish also placed in another section will be kept.');
+      if (!window.confirm(confirmMsg2)) return;
+      try {
+        var beforeNames = {};
+        dishItems.forEach(function(x){ beforeNames[x.dish_name] = true; });
+        var result2 = await menuItemOps.removeSectionPlacements(itemsOpsConfig, dishItems, placements, allIds, setDishItems, setPlacements);
+        var fullyRemovedNames = Object.keys(beforeNames).filter(function(n){ return !result2.nextItems.some(function(x){ return x.dish_name === n; }); });
+        if (fullyRemovedNames.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result2.nextItems);
+        if (fullyRemovedNames.length > 0) clearKitchenTrackingForRemovedDishes(fullyRemovedNames);
+        logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + affectedCount + ' ' + T2('dishes') + ')');
+      } catch (e) {
+        console.error('[EventMenuBuilder] removeWholeSection failed:', e);
+        await loadItems().then(setDishItems);
+        await loadPlacements().then(setPlacements);
+        alert(T2('Failed to remove section:') + ' ' + (e.message || e));
+      }
+      return;
+    }
     var selectedInGrp = (grp.dishes || []).filter(function(d){ return selectedSet[d.name]; }).map(function(d){ return d.name; });
     // A catalogue-linked package section pools in every alternative from its
     // shared catalogue section, including a dish whose own department
@@ -2109,7 +2263,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   showAddons={showAddons} setShowAddons={setShowAddons}
                   deptDishes={deptDishes}
                   visibleDishes={visibleDishes}
-                  groupedByCat={groupedByPkgSection || groupedBySection || groupedByCat}
+                  groupedByCat={groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat}
+                  onTogglePlacement={placements ? onTogglePlacement : undefined}
                   catalogueTree={catalogueTree}
                   templateSet={templateSet}
                   selectedSet={selectedSet}

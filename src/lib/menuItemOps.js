@@ -183,6 +183,119 @@ export async function addDishItem(config, dishItems, dishName, onOptimistic) {
   return { nextItems: nextItems, row: ins.data };
 }
 
+// ── Placement-aware ops (Events only — see useMenuItemGrouping.js's
+// `placements`-gated fork and EventMenuBuilderView.jsx's own wiring;
+// Proposals never calls these, no Proposal config sets placementsTable) ──
+//
+// A "placement" is one row in event_item_placements: (itemsFk value, dish
+// name, a real catalogue_section_id) — the stored fact this rebuild exists
+// to introduce, replacing every independent re-derived guess at "which
+// section is this dish in." toggleDishItem above still owns the underlying
+// "is this dish selected at all" fact (one event_items row per dish) —
+// these ops layer placement rows on top of that, never instead of it.
+//
+// `placements`: every currently-loaded event_item_placements row for this
+// event (live, realtime-synced client state), same role dishItems already
+// plays for event_items.
+export async function toggleDishPlacement(config, dishItems, placements, dishName, catalogueSectionId, isTemplate, onOptimisticItems, onOptimisticPlacements) {
+  var isSelected = dishItems.some(function(x){ return x.dish_name === dishName; });
+  var dishPlacements = (placements || []).filter(function(p){ return p.dish_name === dishName; });
+  var hasThisOne = dishPlacements.some(function(p){ return p.catalogue_section_id === catalogueSectionId; });
+
+  if (hasThisOne) {
+    if (dishPlacements.length > 1) {
+      // Scoped removal: drop just this one placement — the dish stays
+      // selected via its other placement(s). This is the entire
+      // replacement for the old exclusion-marker mechanism: no marker, no
+      // merge-on-write, just delete the one row that represented this one
+      // placement — the card still shows (unchecked) wherever the dish is
+      // genuinely catalogue-browsable, or disappears if it isn't, exactly
+      // symmetric with how it got added.
+      var nextPlacements = (placements || []).filter(function(p){
+        return !(p.dish_name === dishName && p.catalogue_section_id === catalogueSectionId);
+      });
+      onOptimisticPlacements(nextPlacements);
+      var del = await supabase.from(config.placementsTable).delete()
+        .eq(config.itemsFk, config.itemsFkValue).eq('dish_name', dishName).eq('catalogue_section_id', catalogueSectionId);
+      if (del.error) throw del.error;
+      return { action: 'removed-placement', nextItems: dishItems, nextPlacements: nextPlacements };
+    }
+    // This was the dish's only placement — a full removal. Deletes the
+    // event_items row; the FK's ON DELETE CASCADE removes the now-orphaned
+    // placement row for free, no separate placements delete needed here.
+    var removed = await toggleDishItem(config, dishItems, dishName, isTemplate, onOptimisticItems);
+    var placementsAfterFullRemoval = (placements || []).filter(function(p){ return p.dish_name !== dishName; });
+    onOptimisticPlacements(placementsAfterFullRemoval);
+    return { action: 'removed', nextItems: removed.nextItems, nextPlacements: placementsAfterFullRemoval };
+  }
+
+  // Not placed here yet — select the dish first if it isn't selected at
+  // all, then add this one placement. A dish already selected elsewhere
+  // (e.g. "Extras" with zero placements, or genuinely placed under a
+  // different section) just gains an additional placement here — purely
+  // additive, the same action as ticking any other card for the first time.
+  var nextItems = dishItems;
+  if (!isSelected) {
+    var added = await toggleDishItem(config, dishItems, dishName, isTemplate, onOptimisticItems);
+    nextItems = added.nextItems;
+  }
+  var placementRow = {};
+  placementRow[config.itemsFk] = config.itemsFkValue;
+  placementRow.dish_name = dishName;
+  placementRow.catalogue_section_id = catalogueSectionId;
+  var optimisticPlacements = (placements || []).concat([placementRow]);
+  onOptimisticPlacements(optimisticPlacements);
+  // Same upsert+ignoreDuplicates race guard as toggleDishItem/addDishItem —
+  // two tabs placing the same (dish, section) within the realtime
+  // propagation window no-ops instead of throwing a duplicate-key error.
+  var ins = await supabase.from(config.placementsTable)
+    .upsert(placementRow, { onConflict: config.itemsFk + ',dish_name,catalogue_section_id', ignoreDuplicates: true })
+    .select().maybeSingle();
+  if (ins.error) throw ins.error;
+  var finalPlacements = ins.data
+    ? optimisticPlacements.map(function(p){ return p === placementRow ? ins.data : p; })
+    : optimisticPlacements;
+  onOptimisticPlacements(finalPlacements);
+  return { action: 'added-placement', nextItems: nextItems, nextPlacements: finalPlacements };
+}
+
+// "Remove whole section" — scoped to just that section's own placements; a
+// dish also living somewhere else on this event survives, only loses this
+// one placement. catalogueSectionIds is the section's id plus every one of
+// its subsections' ids (caller's job to include both). Deletes every
+// matching placement row for this event in one round trip, then deletes
+// the event_items row for any dish whose ENTIRE placement set lived inside
+// this one removal (nothing left anywhere else) — a dish that also has a
+// placement elsewhere just loses this one, same rule toggleDishPlacement's
+// own scoped-removal branch uses.
+export async function removeSectionPlacements(config, dishItems, placements, catalogueSectionIds, onOptimisticItems, onOptimisticPlacements) {
+  var idSet = {};
+  (catalogueSectionIds || []).forEach(function(id){ idSet[id] = true; });
+  var toRemoveHere = (placements || []).filter(function(p){ return idSet[p.catalogue_section_id]; });
+  if (toRemoveHere.length === 0) return { nextItems: dishItems, nextPlacements: placements };
+
+  var touchedNames = {};
+  toRemoveHere.forEach(function(p){ touchedNames[p.dish_name] = true; });
+  var nextPlacements = (placements || []).filter(function(p){ return !idSet[p.catalogue_section_id]; });
+  var stillPlacedElsewhere = {};
+  nextPlacements.forEach(function(p){ stillPlacedElsewhere[p.dish_name] = true; });
+  var namesToFullyRemove = Object.keys(touchedNames).filter(function(n){ return !stillPlacedElsewhere[n]; });
+
+  onOptimisticPlacements(nextPlacements);
+  var nextItems = (dishItems || []).filter(function(x){ return namesToFullyRemove.indexOf(x.dish_name) === -1; });
+  onOptimisticItems(nextItems);
+
+  var del = await supabase.from(config.placementsTable).delete()
+    .eq(config.itemsFk, config.itemsFkValue).in('catalogue_section_id', catalogueSectionIds);
+  if (del.error) throw del.error;
+  if (namesToFullyRemove.length > 0) {
+    var delItems = await supabase.from(config.itemsTable).delete()
+      .eq(config.itemsFk, config.itemsFkValue).in('dish_name', namesToFullyRemove);
+    if (delItems.error) throw delItems.error;
+  }
+  return { nextItems: nextItems, nextPlacements: nextPlacements };
+}
+
 // NON-optimistic bulk add of whatever template dishes aren't already
 // selected; also marks config.initializedColumn = true on the parent row.
 // Throws on error. Returns { added: [...] } — an empty array means "nothing

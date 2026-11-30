@@ -60,19 +60,35 @@ vi.mock('./supabase.js', () => ({
         delete() {
           return {
             eq(fk, fkValue) {
-              // Two different real call shapes share this first .eq(): bulk
-              // removal chains a second .in(col, values) (addSectionFromLibrary/
-              // removeAdHocSection), toggleDishItem's single-dish removal
-              // chains a second .eq(col, value) and resolves directly with
-              // no further chain.
+              // Three real call shapes share this first .eq(): bulk removal
+              // chains a second .in(col, values) (addSectionFromLibrary/
+              // removeAdHocSection); toggleDishItem's single-dish removal
+              // chains a second .eq(col, value) and resolves there;
+              // toggleDishPlacement's scoped-placement removal chains a
+              // THIRD .eq(col2, value2) (dish_name, then catalogue_section_id)
+              // before resolving. The second .eq()'s own return is both
+              // awaitable (a thenable, so a bare 2-level chain behaves
+              // exactly as before) AND itself chainable with one more .eq(),
+              // recording col2/value2 onto the same dbCalls entry rather than
+              // pushing a second, disconnected one.
               var chained = {
                 in(col, values) {
                   dbCalls.push({ table: table, op: 'delete', fk: fk, fkValue: fkValue, col: col, values: values.slice() });
                   return Promise.resolve({ error: null });
                 },
                 eq(col, value) {
-                  dbCalls.push({ table: table, op: 'delete', fk: fk, fkValue: fkValue, col: col, value: value });
-                  return Promise.resolve({ error: null });
+                  var call = { table: table, op: 'delete', fk: fk, fkValue: fkValue, col: col, value: value };
+                  return {
+                    eq(col2, value2) {
+                      call.col2 = col2; call.value2 = value2;
+                      dbCalls.push(call);
+                      return Promise.resolve({ error: null });
+                    },
+                    then(resolve, reject) {
+                      dbCalls.push(call);
+                      resolve({ error: null });
+                    },
+                  };
                 },
               };
               return chained;
@@ -121,11 +137,12 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 
-const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem } = await import('./menuItemOps.js');
+const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem, toggleDishPlacement, removeSectionPlacements } = await import('./menuItemOps.js');
 
 const ITEMS_CONFIG = {
   itemsTable: 'event_items', itemsFk: 'event_id', itemsFkValue: 'EVT-1',
   parentTable: 'events', parentIdValue: 'EVT-1', initializedColumn: 'event_items_initialized',
+  placementsTable: 'event_item_placements',
 };
 
 const PKG_NAME = '__menuitemops_test_pkg__';
@@ -508,6 +525,109 @@ describe('addDishItem', () => {
     expect(result.nextItems).toBe(existing); // unchanged — nothing new to append
     expect(result.row.dish_name).toBe('Papdi Chaat');
     expect(onOptimistic).not.toHaveBeenCalled();
+  });
+});
+
+// --- toggleDishPlacement is the core per-pill toggle of the menu-placement
+// rebuild: a dish's "section" is now a real event_item_placements row, not
+// a guess re-derived from a package definition + a JSON blob of tags/
+// markers. Unlike the old exclusion-marker convention, a scoped removal is
+// just deleting the one row that represented that one placement — no
+// marker, no merge-on-write. ---
+
+describe('toggleDishPlacement', () => {
+  beforeEach(() => { dbCalls = []; upsertShouldConflict = false; upsertShouldFailWith = null; });
+
+  it('placing a brand-new dish selects it AND adds its one placement', async () => {
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await toggleDishPlacement(ITEMS_CONFIG, [], [], 'Papdi Chaat', 'cat-chaat-station', true, onItems, onPlacements);
+    expect(result.action).toBe('added-placement');
+    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Papdi Chaat']);
+    expect(result.nextPlacements).toEqual([{ event_id: 'EVT-1', dish_name: 'Papdi Chaat', catalogue_section_id: 'cat-chaat-station', id: 'new-row-id' }]);
+    const upsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_item_placements');
+    expect(upsert.opts).toEqual({ onConflict: 'event_id,dish_name,catalogue_section_id', ignoreDuplicates: true });
+  });
+
+  it('adding a second placement to an already-selected dish does not re-select it', async () => {
+    const existingItems = [{ dish_name: 'Mineral Water 250ml', is_addon: false }];
+    const existingPlacements = [{ event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-beverages' }];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await toggleDishPlacement(ITEMS_CONFIG, existingItems, existingPlacements, 'Mineral Water 250ml', 'cat-assembly-menu', true, onItems, onPlacements);
+    expect(result.action).toBe('added-placement');
+    expect(result.nextItems).toBe(existingItems); // untouched — already selected
+    expect(result.nextPlacements.length).toBe(2);
+    const itemsUpsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_items');
+    expect(itemsUpsert).toBeUndefined(); // never re-inserted
+  });
+
+  it('unchecking one of 2+ placements removes only that one, keeping the dish selected', async () => {
+    const items = [{ dish_name: 'Mineral Water 250ml', is_addon: false }];
+    const placements = [
+      { event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-beverages' },
+      { event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-assembly-menu' },
+    ];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await toggleDishPlacement(ITEMS_CONFIG, items, placements, 'Mineral Water 250ml', 'cat-assembly-menu', true, onItems, onPlacements);
+    expect(result.action).toBe('removed-placement');
+    expect(result.nextItems).toBe(items); // dish stays selected
+    expect(result.nextPlacements).toEqual([{ event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-beverages' }]);
+    const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_item_placements');
+    expect(del.col).toBe('dish_name');
+    expect(del.value).toBe('Mineral Water 250ml');
+    expect(del.col2).toBe('catalogue_section_id');
+    expect(del.value2).toBe('cat-assembly-menu');
+  });
+
+  it('unchecking a dish\'s ONLY placement fully removes it from the menu', async () => {
+    const items = [{ dish_name: 'Papdi Chaat', is_addon: true }];
+    const placements = [{ event_id: 'EVT-1', dish_name: 'Papdi Chaat', catalogue_section_id: 'cat-chaat-station' }];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await toggleDishPlacement(ITEMS_CONFIG, items, placements, 'Papdi Chaat', 'cat-chaat-station', true, onItems, onPlacements);
+    expect(result.action).toBe('removed');
+    expect(result.nextItems).toEqual([]);
+    expect(result.nextPlacements).toEqual([]);
+    const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_items');
+    expect(del).toBeTruthy();
+  });
+});
+
+describe('removeSectionPlacements', () => {
+  beforeEach(() => { dbCalls = []; });
+
+  it('removes every placement at the given ids, keeping a dish that also lives elsewhere', async () => {
+    const items = [
+      { dish_name: 'Assorted Soft Drinks', is_addon: false },
+      { dish_name: 'Chili Paneer Dry', is_addon: false },
+    ];
+    const placements = [
+      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-assembly-menu' },
+      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-phera-menu' },
+      { event_id: 'EVT-1', dish_name: 'Chili Paneer Dry', catalogue_section_id: 'cat-assembly-menu' },
+    ];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await removeSectionPlacements(ITEMS_CONFIG, items, placements, ['cat-assembly-menu'], onItems, onPlacements);
+    // Assorted Soft Drinks survives via Phera Menu; Chili Paneer Dry had only
+    // this one placement and comes off the menu entirely.
+    expect(result.nextPlacements).toEqual([{ event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-phera-menu' }]);
+    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Assorted Soft Drinks']);
+    const itemsDel = dbCalls.find(c => c.op === 'delete' && c.table === 'event_items');
+    expect(itemsDel.values).toEqual(['Chili Paneer Dry']);
+  });
+
+  it('a section with no placements at all is a no-op', async () => {
+    const items = [{ dish_name: 'Paneer Tikka', is_addon: false }];
+    const placements = [{ event_id: 'EVT-1', dish_name: 'Paneer Tikka', catalogue_section_id: 'cat-tandoori' }];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await removeSectionPlacements(ITEMS_CONFIG, items, placements, ['cat-unrelated'], onItems, onPlacements);
+    expect(result.nextItems).toBe(items);
+    expect(result.nextPlacements).toBe(placements);
+    expect(dbCalls.length).toBe(0);
   });
 });
 
