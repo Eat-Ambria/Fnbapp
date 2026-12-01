@@ -178,6 +178,19 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // showing 0 dishes/0 sections instead of refusing to open at all.
   var [bootError, setBootError] = useState(false);
   var [seeding, setSeeding]         = useState(false);
+  // Replaces window.confirm() for every destructive gate in this file
+  // (removeWholeSection x2, loadPackageDefaults) — MenuPackagesView.jsx's own
+  // V80 note documents window.confirm() NOT reliably pausing for input in
+  // this app's runtime (it can resolve without ever showing a prompt at
+  // all), already a suspected cause of one menu-wipe bug slipping past a
+  // window.confirm guard unnoticed. Reported here as: "Load defaults" button
+  // clicked, the toRemove-dishes confirm should have appeared, nothing
+  // visibly happened and the stale add-on placements were never actually
+  // reset — exactly this failure mode (the confirm() resolving falsy with no
+  // visible dialog, so the whole function returned before doing any work).
+  // A real in-app modal, gated on an explicit button click, can't silently
+  // auto-resolve the same way.
+  var [pendingConfirm, setPendingConfirm] = useState(null); // { message, onConfirm } | null
   var [searchQ, setSearchQ]         = useState('');
   var [dietFilter, setDietFilter]   = useState('all');
   var [showAddons, setShowAddons]   = useState(false);
@@ -2171,21 +2184,22 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       if (affectedCount === 0) return;
       var confirmMsg2 = T2('Remove the whole') + ' "' + grp.name + '" ' + T2('section') + ' (' + affectedCount + ' ' + T2('dishes') + ')'
         + ' ' + T2('from this menu? A dish also placed in another section will be kept.');
-      if (!window.confirm(confirmMsg2)) return;
-      try {
-        var beforeNames = {};
-        dishItems.forEach(function(x){ beforeNames[x.dish_name] = true; });
-        var result2 = await menuItemOps.removeSectionPlacements(itemsOpsConfig, dishItems, placements, allIds, setDishItems, setPlacements);
-        var fullyRemovedNames = Object.keys(beforeNames).filter(function(n){ return !result2.nextItems.some(function(x){ return x.dish_name === n; }); });
-        if (fullyRemovedNames.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result2.nextItems);
-        if (fullyRemovedNames.length > 0) clearKitchenTrackingForRemovedDishes(fullyRemovedNames);
-        logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + affectedCount + ' ' + T2('dishes') + ')');
-      } catch (e) {
-        console.error('[EventMenuBuilder] removeWholeSection failed:', e);
-        await loadItems().then(setDishItems);
-        await loadPlacements().then(setPlacements);
-        alert(T2('Failed to remove section:') + ' ' + (e.message || e));
-      }
+      setPendingConfirm({ title: T2('Remove this section?'), confirmLabel: T2('Remove'), confirmIcon: 'trash', message: confirmMsg2, onConfirm: async function() {
+        try {
+          var beforeNames = {};
+          dishItems.forEach(function(x){ beforeNames[x.dish_name] = true; });
+          var result2 = await menuItemOps.removeSectionPlacements(itemsOpsConfig, dishItems, placements, allIds, setDishItems, setPlacements);
+          var fullyRemovedNames = Object.keys(beforeNames).filter(function(n){ return !result2.nextItems.some(function(x){ return x.dish_name === n; }); });
+          if (fullyRemovedNames.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result2.nextItems);
+          if (fullyRemovedNames.length > 0) clearKitchenTrackingForRemovedDishes(fullyRemovedNames);
+          logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + affectedCount + ' ' + T2('dishes') + ')');
+        } catch (e) {
+          console.error('[EventMenuBuilder] removeWholeSection failed:', e);
+          await loadItems().then(setDishItems);
+          await loadPlacements().then(setPlacements);
+          alert(T2('Failed to remove section:') + ' ' + (e.message || e));
+        }
+      } });
       return;
     }
     var selectedInGrp = (grp.dishes || []).filter(function(d){ return selectedSet[d.name]; }).map(function(d){ return d.name; });
@@ -2203,17 +2217,18 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     var confirmMsg = T2('Remove the whole') + ' "' + grp.name + '" ' + T2('section') + ' (' + names.length + ' ' + T2('dishes') + ')'
       + (keptElsewhere > 0 ? ' — ' + keptElsewhere + ' ' + T2('also used in another department will be kept') : '')
       + ' ' + T2('from this menu?');
-    if (!window.confirm(confirmMsg)) return;
-    try {
-      var result = await menuItemOps.removeSectionItems(itemsOpsConfig, dishItems, names, setDishItems);
-      if (names.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
-      clearKitchenTrackingForRemovedDishes(names);
-      logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + names.length + ' ' + T2('dishes') + ')');
-    } catch (e) {
-      console.error('[EventMenuBuilder] removeWholeSection failed:', e);
-      await loadItems().then(setDishItems);
-      alert(T2('Failed to remove section:') + ' ' + (e.message || e));
-    }
+    setPendingConfirm({ title: T2('Remove this section?'), confirmLabel: T2('Remove'), confirmIcon: 'trash', message: confirmMsg, onConfirm: async function() {
+      try {
+        var result = await menuItemOps.removeSectionItems(itemsOpsConfig, dishItems, names, setDishItems);
+        if (names.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
+        clearKitchenTrackingForRemovedDishes(names);
+        logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + names.length + ' ' + T2('dishes') + ')');
+      } catch (e) {
+        console.error('[EventMenuBuilder] removeWholeSection failed:', e);
+        await loadItems().then(setDishItems);
+        alert(T2('Failed to remove section:') + ' ' + (e.message || e));
+      }
+    } });
   }
 
   // RESETS the menu to exactly the package's defaults — removes anything
@@ -2221,10 +2236,10 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // dish individually picked from a no-auto-select section/dish) and adds
   // whatever's missing. User-requested change (2026-11-25): this used to
   // only ever ADD missing package dishes, never touching an existing
-  // selection; confirms first whenever anything would actually be removed
-  // (same window.confirm pattern removeWholeSection above already uses in
-  // this file — purely additive runs, the common case, skip the confirm
-  // entirely, same ergonomics as before).
+  // selection; confirms first (via the shared pendingConfirm modal —
+  // removeWholeSection above uses the same one) whenever anything would
+  // actually be removed — purely additive runs, the common case, skip the
+  // confirm entirely, same ergonomics as before.
   async function loadPackageDefaults() {
     if (blockIfMenuLocked()) return;
     if (!event || !event.id || templateInfo.dishes.length === 0 || seeding) return;
@@ -2235,9 +2250,38 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       var toRemove = dishItems.filter(function(x){ return !wantSet[x.dish_name]; }).map(function(x){ return x.dish_name; });
       if (toRemove.length > 0) {
         var preview = toRemove.slice(0, 8).join(', ') + (toRemove.length > 8 ? '…' : '');
-        if (!window.confirm(T2('Reset to package defaults? This removes') + ' ' + toRemove.length + ' ' + T2('dish(es) not in the package\'s default selection') + ': ' + preview)) return;
+        setPendingConfirm({
+          title: T2('Reset to package defaults?'), confirmLabel: T2('Reset'), confirmIcon: 'refresh',
+          message: T2('This removes') + ' ' + toRemove.length + ' ' + T2('dish(es) not in the package\'s default selection') + ': ' + preview,
+          onConfirm: function(){ applyPackageDefaults(seedDishes, toRemove); }
+        });
+        return;
       }
-      var result = await menuItemOps.loadPackageDefaultItems(itemsOpsConfig, dishItems, seedDishes, setDishItems);
+      await applyPackageDefaults(seedDishes, toRemove);
+    } catch (e) {
+      console.error('[EventMenuBuilder] loadPackageDefaults failed:', e);
+      alert(T2('Failed to load package defaults:') + ' ' + (e.message || e));
+    } finally {
+      setSeeding(false);
+    }
+  }
+
+  async function applyPackageDefaults(seedDishes, toRemove) {
+    setSeeding(true);
+    try {
+      // dishItemsRef.current, not the closed-over dishItems state var — this
+      // function is now invoked from a modal's onConfirm, which can fire an
+      // arbitrarily long time after loadPackageDefaults computed its closure
+      // (the user takes their time clicking "Reset"), long enough for
+      // another tab/device's realtime edit to land in between. A stale
+      // dishItems snapshot here could re-list an already-added dish in
+      // toAdd, and loadPackageDefaultItems's own insert (unlike
+      // toggleDishItem/addDishItem elsewhere in this file) isn't
+      // upsert+ignoreDuplicates-guarded — it would throw on the real unique
+      // constraint instead of no-op'ing, surfacing as "Failed to load
+      // package defaults" with nothing actually reset. Caught by
+      // adversarial review.
+      var result = await menuItemOps.loadPackageDefaultItems(itemsOpsConfig, dishItemsRef.current, seedDishes, function(next){ dishItemsRef.current = next; setDishItems(next); });
       var placementsTouched = 0;
       if (placements) {
         // A FULL reset, not just a backfill — decided explicitly by the
@@ -2730,6 +2774,22 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         confirmDisabled={!unlockReason.trim() || (showUnlockCodeField && !unlockCode.trim())}
         onConfirm={confirmUnlock}
         onClose={function(){ setFpLockModal(null); setUnlockReason(''); setUnlockCode(''); }} />
+
+      {/* A real modal, not window.confirm() — see pendingConfirm's own
+          declaration comment above for why: window.confirm() is documented
+          elsewhere in this codebase (MenuPackagesView.jsx's V80 note) as not
+          reliably pausing for input in this app's runtime at all. */}
+      <KModal open={!!pendingConfirm} toneName="warn" icon="alert"
+        title={pendingConfirm ? pendingConfirm.title : ''}
+        body={pendingConfirm ? pendingConfirm.message : ''}
+        confirmLabel={pendingConfirm ? pendingConfirm.confirmLabel : ''}
+        confirmIcon={pendingConfirm ? pendingConfirm.confirmIcon : undefined}
+        onConfirm={function(){
+          var fn = pendingConfirm && pendingConfirm.onConfirm;
+          setPendingConfirm(null);
+          if (fn) fn();
+        }}
+        onClose={function(){ setPendingConfirm(null); }} />
     </div>
   );
 }
