@@ -410,11 +410,26 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
   // incoming relative order (the diet/name ordering sortedByVeg already
   // applied). Options dishes are pinned to the very front (order -1,
   // beating any real section order) regardless of this re-sort.
-  function expandPlacements(names) {
+  // deptId: this dish is printing inside ONE specific department's own block
+  // (the caller already knows which — e.g. menuDiffByDept[deptId]'s own
+  // "added" list) — but dishPrintPlacements[n] holds EVERY real placement
+  // this dish has, across every department it spans (a dish can now be
+  // genuinely placed in 2+ departments at once, e.g. "Steam Rice" under both
+  // a kitchen section and a Beverages one). Without filtering to just this
+  // dept's own placement(s), expanding inside the WRONG department's block
+  // pulled in every placement regardless of which department it actually
+  // belongs to: a kit+bev dish's Kitchen-side section heading printed
+  // nested under the Beverage block too, and vice versa. Reported against a
+  // real event. Falls back to the UNFILTERED list if filtering would leave
+  // nothing (an older/undated entry with no `dept` field, or a genuine gap)
+  // rather than silently dropping the dish from this block entirely.
+  function expandPlacements(names, deptId) {
     var flat = [];
     names.forEach(function(n){
       var placements = (dishPrintPlacements && dishPrintPlacements[n]) || [{ name: (dishSectionName && dishSectionName[n]) || 'Extras', order: (dishSectionOrder && dishSectionOrder[n] != null) ? dishSectionOrder[n] : Infinity }];
-      placements.forEach(function(p){ flat.push({ name: n, sectionName: p.name, order: altGroupOf[n] ? -1 : p.order }); });
+      var scoped = deptId ? placements.filter(function(p){ return p.dept === deptId; }) : placements;
+      if (deptId && scoped.length === 0) scoped = placements;
+      scoped.forEach(function(p){ flat.push({ name: n, sectionName: p.name, order: altGroupOf[n] ? -1 : p.order }); });
     });
     flat.sort(function(a, b){ return a.order - b.order; });
     return flat;
@@ -783,7 +798,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                           if (combined.length === 0 && excludedEntries.length === 0) return null;
                           var signByName = {};
                           combined.forEach(function(x){ signByName[x.name] = x.sign; });
-                          var flatEntries = expandPlacements(sortedByVeg(combined.map(function(x){ return x.name; }), dishSectionOrder));
+                          var flatEntries = expandPlacements(sortedByVeg(combined.map(function(x){ return x.name; }), dishSectionOrder), d.id);
                           // These carry their own already-resolved section name
                           // (the package section menuDiffByDept actually found
                           // the exclusion marker on) instead of going through
@@ -872,7 +887,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                   var names = (itemsByDept && itemsByDept[d.id]) || [];
                   if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) names = names.filter(function(n){ return !altGroupOf[n]; });
                   if (names.length === 0) return null;
-                  var flatEntries = expandPlacements(sortedByVeg(names, dishSectionOrder));
+                  var flatEntries = expandPlacements(sortedByVeg(names, dishSectionOrder), d.id);
                   var lastSection; // undefined sentinel — first item always re-evaluates
                   return (
                     <div key={d.id}>

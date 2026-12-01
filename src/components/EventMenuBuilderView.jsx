@@ -1416,7 +1416,18 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       });
       (allDishes || []).forEach(function(d){
         var ids = byDish[d.name] || [];
-        if (ids.length === 0) { out[d.name] = [{ name: 'Extras', order: Infinity }]; return; }
+        // `dept` on every entry — the FP print's expandPlacements (FunctionPlanPrintView.jsx)
+        // re-expands a dish name to every one of its real placements once per
+        // department block it's being printed in (one dish can now be "added"
+        // in 2+ departments independently, e.g. placed under both a kitchen
+        // section and a Beverages one). Without a dept to filter by, expanding
+        // inside the WRONG department's block pulled in every placement
+        // regardless of which department it actually belongs to — a dish's
+        // Beverages placement printed its Kitchen-side section heading nested
+        // under the Beverage block, and vice versa. Reported against a real
+        // event: "Steam Rice" (kit + bev placements) printed BOTH "Refreshing
+        // Station" and "Rice Factory" headings under "Beverage (Add-on)".
+        if (ids.length === 0) { out[d.name] = [{ name: 'Extras', order: Infinity, dept: effectiveDeptForDish(d.name) }]; return; }
         var seen = {};
         var entries = [];
         ids.forEach(function(id){
@@ -1424,7 +1435,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           seen[id] = true;
           var s = byId[id];
           var ord = orderKeyFor(id);
-          entries.push({ name: packageSectionNameByCatId[id] || (s ? s.name : 'Extras'), order: ord == null ? Infinity : ord });
+          entries.push({ name: packageSectionNameByCatId[id] || (s ? s.name : 'Extras'), order: ord == null ? Infinity : ord, dept: resolveDeptForOverrideTarget(id, [], sections) || 'kit' });
         });
         out[d.name] = entries;
       });
@@ -1480,7 +1491,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       out[d.name] = [{ name: s ? s.name : 'Extras', order: ord2 == null ? Infinity : ord2 }];
     });
     return out;
-  }, [allDishes, sections, sectionOverrides, templateInfo.name, effectiveSectionIdByDish, placements, packageSectionNameByCatId]);
+  // eslint-disable-next-line
+  }, [allDishes, sections, sectionOverrides, templateInfo.name, effectiveSectionIdByDish, placements, packageSectionNameByCatId, salesMeta, dishNameToPkgDept, sectionSalesDeptMap, sectionOverrideDept]);
 
   // Dishes in a no_auto_select section (Soup Station: pick any 2-3 of 8-10),
   // OR individually flagged no_auto_select on dishes_master itself (a 2-way
