@@ -105,9 +105,9 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
         )}
 
-        {(orderedGroups || []).map(function (g) {
+        {(orderedGroups || []).map(function (g, gi) {
           return (
-            <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid" }}>
+            <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid", breakBefore: gi === 0 ? "auto" : "page" }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
                 {g.cat.icon} {PT(g.cat.name)}
               </div>
