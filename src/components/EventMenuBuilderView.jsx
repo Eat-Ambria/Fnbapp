@@ -1454,7 +1454,12 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           seen[id] = true;
           var s = byId[id];
           var ord = orderKeyFor(id);
-          entries.push({ name: packageSectionNameByCatId[id] || (s ? s.name : 'Extras'), order: ord == null ? Infinity : ord, dept: resolveDeptForOverrideTarget(id, [], sections) || 'kit' });
+          // catId carried through (not just the resolved name/order/dept) so
+          // the FP print's diff rendering can resolve ONE specific placement
+          // by id — see menuDiffByDept's own `added` entries, which now
+          // carry the exact catalogue id that was actually added, not just
+          // the dish name.
+          entries.push({ name: packageSectionNameByCatId[id] || (s ? s.name : 'Extras'), order: ord == null ? Infinity : ord, dept: resolveDeptForOverrideTarget(id, [], sections) || 'kit', catId: id });
         });
         out[d.name] = entries;
       });
@@ -1816,19 +1821,23 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var removedHere = [];
         baseline.forEach(function(n){ if (!current.has(n)) removedHere.push(n); });
         if (addedHere.length > 0) {
-          // A Set, not a plain push — a dish newly placed at 2+ catalogue
-          // ids in the SAME department at once (e.g. checked under two
-          // different catalogue-browsed pills neither of which is its
-          // package default) would otherwise land in `added` once per id.
-          // `added` is consumed downstream as "distinct dish names added to
-          // this dept" — dishPrintPlacements independently expands each
-          // name to ALL of its real placements for the actual print
-          // bullets, so a duplicate NAME here doesn't just print twice, it
-          // multiplies: expandPlacements processes every occurrence of the
-          // name independently, so 2 occurrences × 2 real placements prints
-          // 4 lines instead of the intended 2. Caught by adversarial review.
-          var addedSet = addedByDept[dept] || (addedByDept[dept] = new Set());
-          addedHere.forEach(function(n){ addedSet.add(n); });
+          // One {name, catId} entry per genuinely-added placement — NOT
+          // deduped by dish name alone. A dish newly placed at 2+
+          // catalogue ids in the SAME department at once (e.g. checked
+          // under two different catalogue-browsed pills, neither its
+          // package default) is two separate real additions and prints
+          // two separate lines; the print resolves each pair to its OWN
+          // specific placement (dishPrintPlacements' catId field) instead
+          // of re-expanding the dish name to EVERY one of its current
+          // placements in this dept. That re-expansion used to also catch
+          // an untouched, pre-existing placement of the same dish and
+          // wrongly mark it "+" too — reported: Ambala Golgappe (native to
+          // Chaat Station, manually also added under Assembly Menu)
+          // printed "+" under BOTH, even though Chaat Station was never
+          // touched. User's explicit call: add-to-new must never read as
+          // remove-from-old.
+          var addedList = addedByDept[dept] || (addedByDept[dept] = []);
+          addedHere.forEach(function(n){ addedList.push({ name: n, catId: catId }); });
         }
         if (removedHere.length > 0) {
           // Whole-section collapse: every one of this id's baseline dishes
@@ -1850,7 +1859,9 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       });
       var outP = {};
       SALES_DEPTS.forEach(function(d){
-        var added = addedByDept[d.id] ? Array.from(addedByDept[d.id]) : [];
+        // Already a plain array of {name, catId} pairs — not a Set, see
+        // addedByDept's own comment above.
+        var added = addedByDept[d.id] || [];
         var excluded = removedEntriesByDept[d.id] || [];
         var removedSections = removedSectionsByDept[d.id] || [];
         if (added.length === 0 && excluded.length === 0 && removedSections.length === 0) return;

@@ -369,7 +369,11 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
       OPTIONS_DEPT_IDS.forEach(function(deptId){
         var diff = menuDiffByDept && menuDiffByDept[deptId];
         if (!diff) return;
-        (diff.added || []).forEach(function(n){ if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: '+' }); } });
+        // diff.added entries are {name, catId} pairs in placements mode (see
+        // menuDiffByDept, EventMenuBuilderView.jsx) — only the name matters
+        // here. diff.removed stays plain dish-name strings either way
+        // (placements mode never populates it; the pre-rebuild branch does).
+        (diff.added || []).forEach(function(a){ var n = a && a.name != null ? a.name : a; if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: '+' }); } });
         (diff.removed || []).forEach(function(n){ if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: '-' }); } });
       });
     } else {
@@ -807,8 +811,30 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                           // lists — a swap list of any real length used to read
                           // as an unordered pile with no sense of where each
                           // dish actually sits on the menu.
+                          //
+                          // menuDiffByDept's `added` entries are {name, catId}
+                          // pairs in placements mode (this print's one real
+                          // caller today) — catId pins the EXACT placement that
+                          // was actually added, so each resolves to ONE specific
+                          // section via dishPrintPlacements, not every CURRENT
+                          // placement for that dish name in this dept.
+                          // Re-expanding to every placement (the old
+                          // expandPlacements-for-added-dishes approach) used to
+                          // also catch an untouched, pre-existing placement of
+                          // the same dish and wrongly mark it "+" too —
+                          // reported: Ambala Golgappe (native to Chaat Station,
+                          // manually also added under Assembly Menu) printed "+"
+                          // under BOTH, even though Chaat Station was never
+                          // touched. Add-to-a-new-section must never read as
+                          // remove-from-the-old one. The older, pre-rebuild
+                          // branch (not reachable from this print's one caller
+                          // today, kept only so this doesn't assume a shape it
+                          // can't get) emits plain dish-name strings instead —
+                          // those still go through the old full-expansion path.
+                          var addedPairs = (diff.added || []).filter(function(a){ return a && typeof a === 'object' && a.catId; });
+                          var legacyAddedNames = (diff.added || []).filter(function(a){ return !(a && typeof a === 'object' && a.catId); }).map(function(a){ return (a && typeof a === 'object') ? a.name : a; });
                           var combined = []
-                            .concat((diff.added || []).map(function(n){ return { name: n, sign: '+' }; }))
+                            .concat(legacyAddedNames.map(function(n){ return { name: n, sign: '+' }; }))
                             .concat((diff.removed || []).map(function(n){ return { name: n, sign: '-' }; }));
                           // A dish dropped from just ONE of its own 2+ native
                           // package-section placements (menuDiffByDept's
@@ -820,13 +846,23 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                           // Options dishes (Kitchen/Beverage/Bakery alt_group swaps)
                           // print once in the consolidated block above instead.
                           if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) {
+                            addedPairs = addedPairs.filter(function(a){ return !altGroupOf[a.name]; });
                             combined = combined.filter(function(x){ return !altGroupOf[x.name]; });
                             excludedEntries = excludedEntries.filter(function(x){ return !altGroupOf[x.name]; });
                           }
-                          if (combined.length === 0 && excludedEntries.length === 0) return null;
+                          if (addedPairs.length === 0 && combined.length === 0 && excludedEntries.length === 0) return null;
                           var signByName = {};
                           combined.forEach(function(x){ signByName[x.name] = x.sign; });
                           var flatEntries = expandPlacements(sortedByVeg(combined.map(function(x){ return x.name; }), dishSectionOrder), d.id);
+                          // Each genuinely-pinned addition resolves to its OWN
+                          // one placement — never the dish's other, untouched
+                          // ones.
+                          addedPairs.forEach(function(a){
+                            var placementsForDish = (dishPrintPlacements && dishPrintPlacements[a.name]) || [];
+                            var match = null;
+                            for (var pi = 0; pi < placementsForDish.length; pi++) { if (placementsForDish[pi].catId === a.catId) { match = placementsForDish[pi]; break; } }
+                            flatEntries.push({ name: a.name, sectionName: (match && match.name) || 'Extras', order: altGroupOf[a.name] ? -1 : ((match && match.order != null) ? match.order : Infinity), forcedSign: '+' });
+                          });
                           // These carry their own already-resolved section name
                           // (the package section menuDiffByDept actually found
                           // the exclusion marker on) instead of going through
