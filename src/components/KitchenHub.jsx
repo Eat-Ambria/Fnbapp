@@ -25,6 +25,7 @@ import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from '.
 import { hasPermission } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror } from '../lib/eventItems.js';
+import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
 
 // Function Planning's auto yield-adjust default, before anyone has touched
 // the slider for that event (events.yield_multiplier_auto) — bigger
@@ -1255,6 +1256,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const [planCalMo, setPlanCalMo] = useState(()=>new Date().getMonth());
   const [planUnmappedOpen, setPlanUnmappedOpen] = useState(false); // Planning: the "Unmapped" list starts folded
   const [planSecModal, setPlanSecModal] = useState(null); // Planning: the section (cat id) whose dish table is open in a modal
+  const [showDaySheet, setShowDaySheet] = useState(false); // Planning: the combined "Download Day Sheet" print overlay
   const [planCalYr, setPlanCalYr] = useState(()=>new Date().getFullYear());
   const [planRows, setPlanRows] = useState({});          // {dishName: row}
   const [planDrafts, setPlanDrafts] = useState({});      // {dishName: string being edited}
@@ -6360,6 +6362,43 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           .filter(c=>grouped.has(c.id))
           .map(c=>grouped.get(c.id));
 
+        // "Download Day Sheet" (the Combined Kitchen Day Sheet print) always
+        // covers every function on planSelDate..effRangeEnd, independent of
+        // whichever single-function/combined view this tab happens to be
+        // showing right now — clicking it must never silently flip what the
+        // rest of this screen displays. dateEvs itself is ALREADY mode-
+        // independent (see its own definition above: it resolves to "every
+        // event on this date" whether or not planEvId is currently a
+        // combined-mode id), so this just re-runs the same dish→SOP-section
+        // resolution orderedGroups above already uses, against the day's
+        // full dish set instead of whatever `dishes` (selEv-scoped) holds.
+        // Gated on showDaySheet (not computed unconditionally every render)
+        // — this tab is already one of the two heaviest-rendered screens in
+        // the app (see this session's own earlier perf-audit work), and this
+        // duplicates orderedGroups' own per-dish classification loop; no
+        // reason to pay that twice on every render when the sheet isn't
+        // even open. Caught by adversarial review.
+        let dayOrderedGroups = [];
+        let dayContributingEvsForDish = () => [];
+        if(showDaySheet){
+          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>menuArr(ev))));
+          const dayGrouped = new Map();
+          dayDishNames.forEach(dish=>{
+            if(isDishNoSopMarked(dish)) return;
+            const st = dishStatus(dish);
+            if(!st.catId) return; // unmapped or store-issued — same exclusion orderedGroups applies, nothing to prep from an SOP
+            if(!dayGrouped.has(st.catId)){
+              const cat = RECIPE_DB.cats.find(c=>c.id===st.catId) || {id:st.catId,name:st.catId,icon:"🍽"};
+              dayGrouped.set(st.catId,{cat,items:[]});
+            }
+            dayGrouped.get(st.catId).items.push(dish);
+          });
+          dayOrderedGroups = RECIPE_DB.cats
+            .filter(c=>dayGrouped.has(c.id))
+            .map(c=>dayGrouped.get(c.id));
+          dayContributingEvsForDish = dish => dateEvs.filter(ev=>menuArr(ev).includes(dish));
+        }
+
         // V90 — Base Gravy demand: gravies aren't selected as menu dishes
         // themselves, they're consumed BY other dishes via ingredient-level
         // BG rows (Dish Library -> Ingredients -> type 'BG'). Sum how much of
@@ -6612,6 +6651,24 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       {nEv} {nEv===1?T2("function scheduled"):T2("functions scheduled")}
                     </span>
                   </div>
+                  {/* Covers every function on this date (or range), grouped
+                      by SOP section and then by function — independent of
+                      whichever single-function/combined selection is active
+                      below, so clicking it never changes what's shown there. */}
+                  {nEv>0 && (
+                    <div style={{marginTop:14,paddingTop:14,borderTop:`1px dashed ${K.cardWarmLine}`,
+                      display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+                      <button onClick={()=>setShowDaySheet(true)} className="kh-rip" onPointerDown={ripple}
+                        style={{display:"inline-flex",alignItems:"center",gap:8,padding:"9px 16px",borderRadius:999,
+                          background:K.brand,color:"#FFFFFF",border:"none",cursor:"pointer",
+                          fontFamily:K.fontBody,fontSize:12.5,fontWeight:700,whiteSpace:"nowrap"}}>
+                        <Icon name="fileText" size={14} strokeWidth={2}/>{T2("Download Day Sheet")}
+                      </button>
+                      <span style={{fontFamily:K.fontBody,fontSize:11,color:K.textFaint}}>
+                        {T2("Every function's menu, combined & grouped by section")}
+                      </span>
+                    </div>
+                  )}
                   {isRange && (
                     <div style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${K.cardWarmLine}`}}>
                       <button onClick={()=>{setPlanRangeEnd(null);setPlanEvId(makeCombinedId(planSelDate));}}
@@ -7471,6 +7528,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             })()}
             </div>{/* end .kh-an-below */}
             </div>{/* end .kh-an-row */}
+            {showDaySheet && planSelDate && (
+              <DayDishSheetPrint dateEvs={dateEvs} orderedGroups={dayOrderedGroups}
+                contributingEvsForDish={dayContributingEvsForDish}
+                date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
+                anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
+            )}
           </div>
         );
       })()}

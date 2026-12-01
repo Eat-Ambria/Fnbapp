@@ -1,0 +1,130 @@
+// Ambria FnB — Kitchen Day Sheet (printable)
+// Every function booked on a given date (or date range), combined and
+// grouped by SOP section (Kitchen Hub's own recipe categories — RECIPE_DB.cats
+// / recipe_categories, NOT the Sales Catalogue sections the Function Plan
+// print uses), with each section further broken down per function so a
+// chef can see, at a glance, which function actually needs which dish from
+// a station everyone shares. Built from KitchenHub.jsx's Planning tab's own
+// `dishStatus`/`isDishNoSopMarked`/`resolveDishStore` resolution so a dish's
+// section here always matches the one its own Planning tile already shows —
+// deliberately NOT re-deriving a second, possibly-drifting classification.
+// Place in: src/components/DayDishSheetPrint.jsx
+import React from "react";
+import { createPortal } from "react-dom";
+
+function FCell({ value, label, last }) {
+  return (
+    <div style={{ flex: 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
+      <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
+    </div>
+  );
+}
+
+// dateEvs: every event (function) on the selected date/range — already
+// resolved by the caller independent of whichever single-function/combined
+// view the rest of the Planning tab happens to be showing.
+// orderedGroups: [{ cat: {id, name, icon}, items: [dishName, ...] }], same
+// RECIPE_DB.cats ordering and dish→category resolution the on-screen
+// Planning tiles use, just computed for the whole day rather than one view.
+// contributingEvsForDish(dishName): the subset of dateEvs whose own menu
+// actually includes that dish.
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, date, rangeEnd, isRange, anaGp, onClose, T2 }) {
+  function prettyDate(d) {
+    try {
+      var dp = String(d).split('-');
+      var dObj = new Date(+dp[0], (+dp[1]) - 1, +dp[2]);
+      return dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', weekday: 'long' });
+    } catch (e) { return d; }
+  }
+  var dateLabel = isRange ? (prettyDate(date) + ' – ' + prettyDate(rangeEnd)) : prettyDate(date);
+  var combinedPax = (dateEvs || []).reduce(function (s, e) { return s + (Number(e.pax) || 0); }, 0);
+  var totalDishes = (orderedGroups || []).reduce(function (s, g) { return s + g.items.length; }, 0);
+
+  // Same portal-to-body + visibility-swap print technique as
+  // FunctionPlanPrintView.jsx (see that file's own header comment for the
+  // full "why" — in short: a position:fixed overlay deep in the app tree
+  // doesn't paginate correctly for print without this).
+  return createPortal(
+    <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
+      <style>{"@media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
+        <button onClick={onClose}
+          style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+          {T2("Close")}
+        </button>
+        <button onClick={function () { window.print(); }}
+          style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+          🖨 {T2("Print")}
+        </button>
+      </div>
+
+      <div style={{ maxWidth: 880, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
+          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{T2("Kitchen Day Sheet")} — {T2("Combined, by section")}</div>
+        </div>
+
+        <div style={{ border: "2px solid #000", display: "flex" }}>
+          <FCell value={dateLabel} label={T2("Date")} />
+          <FCell value={(dateEvs || []).length + " " + T2("functions")} label={T2("Scope")} />
+          <FCell value={combinedPax.toLocaleString() + " " + T2("pax") + " · " + totalDishes + " " + T2("dishes")} label={T2("Combined")} last />
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
+          {(dateEvs || []).map(function (ev) {
+            var vc = anaGp(ev.venue);
+            return (
+              <span key={ev.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                {vc.code} — {ev.guest || T2("Function")} ({ev.pax || 0})
+              </span>
+            );
+          })}
+        </div>
+
+        {(orderedGroups || []).length === 0 && (
+          <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{T2("No SOP-mapped dishes on this day's menus yet.")}</div>
+        )}
+
+        {(orderedGroups || []).map(function (g) {
+          return (
+            <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid" }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
+                {g.cat.icon} {g.cat.name}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "14px 20px" }}>
+                {(dateEvs || []).map(function (ev) {
+                  var fnDishes = g.items.filter(function (dish) {
+                    return contributingEvsForDish(dish).some(function (e) { return e.id === ev.id; });
+                  });
+                  if (fnDishes.length === 0) return null;
+                  var vc = anaGp(ev.venue);
+                  return (
+                    <div key={ev.id} style={{ minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: 5 }}>
+                        <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                        {vc.code} — {ev.guest || T2("Function")}
+                        <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {T2("pax")}</span>
+                      </div>
+                      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                        {fnDishes.map(function (dish) {
+                          return (
+                            <li key={dish} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                              <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dish}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>,
+    document.body
+  );
+}
