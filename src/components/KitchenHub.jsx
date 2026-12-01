@@ -1321,6 +1321,81 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     return ()=>{ cancelled=true; };
   },[showDaySheet, daySheetBreadDishes]);
 
+  // Day Sheet: which dishes actually belong to a function — read from
+  // event_items (CLAUDE.md's own documented source of truth for "is this
+  // dish selected"), NOT from events.menu (the Kitchen-only mirror
+  // `menuArr()` reads everywhere else in this file). Reported live: the
+  // mirror can disagree with what's actually ticked in the Menu Builder's
+  // package/catalogue-section pills, so the Day Sheet specifically needs
+  // the real selection, not the mirror every OTHER Kitchen Hub screen is
+  // content to read.
+  // Deliberately NOT event_item_placements — spot-checked live across 60
+  // upcoming events and found a real one (100 event_items, only 65 with a
+  // placement row — 35 selected dishes with none at all) where sourcing
+  // from placements, even with an event_items fallback gated on "zero
+  // placements", would have silently dropped those 35 dishes. event_items
+  // alone has no such coverage gap; which catalogue section a dish sits
+  // under is irrelevant to this feature's own grouping anyway (it prints by
+  // SOP/recipe category, see dishStatus() below — unchanged by this fetch).
+  // {event_id: Set<dishName>}, null until first loaded.
+  const [daySheetDishesByEvent, setDaySheetDishesByEvent] = useState(null);
+  // Inlines the same "__combined__:from..to" parsing the Planning tab IIFE's
+  // own isCombinedId/combinedRangeOf do, so this top-level effect can
+  // compute the same event-id set dateEvs itself resolves to, without
+  // needing those IIFE-scoped helpers to exist outside a render.
+  const daySheetEvIdsKey = useMemo(()=>{
+    if(!showDaySheet || !planSelDate) return '';
+    const upcoming = evList.filter(e=>e.date>=TODAY);
+    let ids;
+    if(planEvId && typeof planEvId==='string' && planEvId.startsWith('__combined__:')){
+      const raw = planEvId.slice('__combined__:'.length);
+      const sep = raw.indexOf('..');
+      const from = sep>=0 ? raw.slice(0,sep) : raw;
+      const to = sep>=0 ? raw.slice(sep+2) : raw;
+      ids = upcoming.filter(e=>e.date>=from && e.date<=to).map(e=>e.id);
+    } else {
+      ids = upcoming.filter(e=>e.date===planSelDate).map(e=>e.id);
+    }
+    return ids.slice().sort().join(',');
+  },[showDaySheet, planSelDate, planEvId, evList]);
+  useEffect(()=>{
+    if(!daySheetEvIdsKey){ setDaySheetDishesByEvent(null); return; }
+    const ids = daySheetEvIdsKey.split(',').filter(Boolean);
+    if(ids.length===0){ setDaySheetDishesByEvent({}); return; }
+    let cancelled = false;
+    (async()=>{
+      try{
+        // fetchAllRows, not a bare .select() — a busy day's combined
+        // event_items across every function can exceed Supabase's default
+        // 1000-row cap (confirmed live: 6 functions on one real day already
+        // totalled 1007 rows), which a plain .in() query silently truncates
+        // rather than erroring on.
+        const rows = await fetchAllRows(()=>supabase.from('event_items').select('event_id, dish_name').in('event_id', ids));
+        const byEvent = {};
+        rows.forEach(r=>{ (byEvent[r.event_id] = byEvent[r.event_id] || new Set()).add(r.dish_name); });
+        if(!cancelled) setDaySheetDishesByEvent(byEvent);
+      }catch(e){
+        console.error('[DayDishSheet] failed to load real per-function selection', e);
+        if(!cancelled) setDaySheetDishesByEvent({});
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[daySheetEvIdsKey]);
+  // Same post-selection filtering menuArr() applies (outsourced dishes,
+  // external caterer, pinned-dept exclusions) — just sourced from the real
+  // event_items fetch above instead of the stale events.menu mirror.
+  function daySheetMenuArr(ev){
+    if (ev.external_caterer) return [];
+    let arr = Array.from((daySheetDishesByEvent||{})[ev.id] || []);
+    const out = ev.outsourced_dishes;
+    if (Array.isArray(out) && out.length > 0) {
+      const skip = new Set(out);
+      arr = arr.filter(n => !skip.has(n));
+    }
+    arr = arr.filter(n => !pinnedDeptForDish(n));
+    return arr;
+  }
+
   // -- Sync yieldAdjustPct + yieldSavedPct UI from event.yield_multiplier when a Planning event is selected (Phase 3) --
   useEffect(()=>{
     if(!planEvId) return;
@@ -6425,6 +6500,18 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // duplicates orderedGroups' own per-dish classification loop; no
         // reason to pay that twice on every render when the sheet isn't
         // even open. Caught by adversarial review.
+        //
+        // Reported live: "Tanya Ahlawat" printed 2 of her 3 real Soup Station
+        // picks under the wrong SOP page (Manchow Soup/Khao Suey Soup are
+        // SOP-tagged 'chinese', not 'soup') — but the bigger issue was that
+        // events.menu (menuArr's own source, the Kitchen-only mirror) can
+        // itself disagree with what's actually ticked in the Menu Builder's
+        // package/catalogue-section pills. Per the user: decide WHICH dishes
+        // belong to a function from the real package/catalogue-section
+        // selection (daySheetMenuArr, sourced from event_items — see its
+        // own comment above), and keep deciding WHICH PAGE each one
+        // prints on from its SOP/recipe category (dishStatus/orderedGroups,
+        // unchanged) — the two stay independent on purpose.
         let dayOrderedGroups = [];
         let dayContributingEvsForDish = () => [];
         if(showDaySheet){
@@ -6434,7 +6521,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           // not the SOP/recipe category, since bread dishes are scattered
           // across several SOP categories (tandoor, maincourse, ...).
           const breadSet = daySheetBreadDishes || new Set();
-          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>menuArr(ev))))
+          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>daySheetMenuArr(ev))))
             .filter(dish=>!breadSet.has(dish));
           const dayGrouped = new Map();
           dayDishNames.forEach(dish=>{
@@ -6451,7 +6538,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           dayOrderedGroups = RECIPE_DB.cats
             .filter(c=>dayGrouped.has(c.id))
             .map(c=>dayGrouped.get(c.id));
-          dayContributingEvsForDish = dish => dateEvs.filter(ev=>menuArr(ev).includes(dish));
+          dayContributingEvsForDish = dish => dateEvs.filter(ev=>daySheetMenuArr(ev).includes(dish));
         }
 
         // V90 — Base Gravy demand: gravies aren't selected as menu dishes
