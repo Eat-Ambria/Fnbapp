@@ -877,6 +877,22 @@ export default function App() {
         if(suRaw){ const emp=JSON.parse(suRaw); if(emp&&(emp.id||emp.staffListId||emp.staff_id)){ hadCachedSession = true; const rid=emp.id||emp.staffListId||emp.staff_id; setCurrentUser({...emp,id:rid,staffListId:emp.staffListId||rid}); } }
       } catch(e) {}
 
+      // Started before config is awaited below: none of these four fetches
+      // read anything config hydrates (dbLoad only touches supabase/
+      // localStorage/the table name) — running them concurrently with
+      // loadAllConfig's own 24-table Promise.all instead of waiting for it
+      // to fully finish turns boot into max(config, this) instead of the
+      // sum of both. Results are only CONSUMED after the hydrate block below
+      // (the events mapping further down needs MENU_PACKAGES/matchMenuPackage,
+      // which hydrateMenuPackages fills in) — never attach .then processing
+      // here, just await the promise later.
+      const bootDataPromise = Promise.all([
+        dbLoad('staff', EMPLOYEE_DB_INIT),
+        dbLoad('events', []),
+        dbLoad('kitchen_tracking', []),
+        dbLoad('transport_queue', []),
+      ]);
+
       // ── Hydrate config data from Supabase (replaces hardcoded constants) ──
       try {
         const cfg = await loadAllConfig();
@@ -901,12 +917,7 @@ export default function App() {
         if(cfg.checklists) setDbChecklists(cfg.checklists);
       } catch(e) { console.warn('Config hydration failed, using fallbacks:', e); }
 
-      const [staffData, eventsData, ktData, tqData] = await Promise.all([
-        dbLoad('staff', EMPLOYEE_DB_INIT),
-        dbLoad('events', []),
-        dbLoad('kitchen_tracking', []),
-        dbLoad('transport_queue', []),
-      ]);
+      const [staffData, eventsData, ktData, tqData] = await bootDataPromise;
 
       // Merge: Supabase is authoritative; fill any missing entries from EMPLOYEE_DB_INIT
       // (ensures device/role accounts — gate kiosks, section tablets, HC — always exist

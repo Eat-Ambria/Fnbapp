@@ -1,5 +1,5 @@
 ﻿// Ambria FnB — Department View / Selector
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, Suspense } from "react";
 import { C, ALL_DEPARTMENTS, SECTION_META, AMBRIA_VENUES, VEHICLES, COLD_ITEMS } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { TODAY, TODAY_LABEL, safeArr, safeNum, safePct, safeObj, TOMORROW, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, storeItemKey, markAllCollected, mergeDishState, stepDone } from '../utils/helpers.js';
@@ -12,10 +12,13 @@ import { dbUpsert } from '../lib/db.js';
 import { supabase } from '../lib/supabase.js';
 import { RECIPE_DB } from '../data/recipeData.js';
 import { FruitSelectionPicker } from './FruitSelectionPicker.jsx';
-// Used by the ODC "Kitchen Tasks" tab further down. It was referenced without
-// ever being imported, so opening that tab threw "KitchenHub is not defined".
-// KitchenHub does not import DeptView, so there is no cycle here.
-import { KitchenHub } from './KitchenHub.jsx';
+// Used by the ODC "Kitchen Tasks" tab further down. Lazy, not a static
+// import — KitchenHub.jsx is 8,000+ lines, App.jsx already lazy-loads it as
+// its own chunk, and a static import here pulled the whole thing back into
+// the main bundle for every session regardless, since DeptView itself is
+// imported eagerly from App.jsx. KitchenHub does not import DeptView, so
+// there is no cycle here.
+const KitchenHub = React.lazy(() => import('./KitchenHub.jsx').then(function(m){ return { default: m.KitchenHub }; }));
 import { getExplicitCatIdForDish, isFruitSelectionDish, fmtT, getFullSteps, getStepsForDish, getIngrForDish } from '../data/recipeData.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
 import { DEPT_CONFIGS } from '../data/salesConfig.js';
@@ -1638,7 +1641,9 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
 
       {/* ══════ ODC: Kitchen Tasks (full KitchenHub for ODC events) ══════ */}
       {selDept==="odc"&&activeTab==="kitchen"&&(
-        <KitchenHub events={events} kitchenTracking={kitchenTracking} setKitchenTracking={setKitchenTracking} lang={lang} odcOnly={true}/>
+        <Suspense fallback={<div style={{display:"flex",alignItems:"center",justifyContent:"center",padding:"80px 20px",color:C.muted,fontSize:13}}>{T2("Loading…")}</div>}>
+          <KitchenHub events={events} kitchenTracking={kitchenTracking} setKitchenTracking={setKitchenTracking} lang={lang} odcOnly={true}/>
+        </Suspense>
       )}
 
       {/* ══════ ODC: Site Checklist ══════ */}

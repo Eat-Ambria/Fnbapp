@@ -1,5 +1,5 @@
 ﻿// Ambria FnB — Dashboard (light mode redesign)
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { C, SECTION_META, AMBRIA_VENUES } from '../data/constants.js';
 import { T } from '../data/translations.js';
@@ -21,6 +21,11 @@ import { filterAutoSeedable, computePackageSwitchDiff } from '../lib/menuItemOps
 import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
 
 const FIELD_LABEL = {...type.label,fontSize:10.5,letterSpacing:.7,color:K.hdrMeta,marginBottom:5};
+// A stable empty-array reference for "no events on this date" — returning a
+// fresh `[]` from evsOn() every call would give every empty calendar cell
+// its own unique-but-equal-looking array, which is harmless for rendering
+// but pointless garbage on a 42-cell grid evaluated every render.
+const NO_EVS = [];
 
 // Every form field sits in its own panel with an icon naming it. A bare stack
 // of label-over-input gave the eye no way to find one field among eleven; the
@@ -140,7 +145,9 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     }
     setLmsSyncing(false);
   }
-  const safeEvs = Array.isArray(events)?events.filter(e=>e&&typeof e.date==="string"&&e.date.length===10):[];
+  const safeEvs = useMemo(function(){
+    return Array.isArray(events)?events.filter(e=>e&&typeof e.date==="string"&&e.date.length===10):NO_EVS;
+  }, [events]);
   const today = new Date(); today.setHours(0,0,0,0);
   const todayStr = TODAY;
   // Venue master, not a hardcoded list — see Access Manager's "Manage
@@ -261,9 +268,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   const isODC = form.venue === "Outdoor Catering (ODC)";
 
   // Computed
-  const filtered = venFil==="All"?safeEvs:safeEvs.filter(e=>e.venue===venFil);
-  const todayEvs = safeEvs.filter(e=>e.date===todayStr);
-  const upcoming = filtered.filter(e=>e.date>todayStr).sort((a,b)=>a.date.localeCompare(b.date));
+  const filtered = useMemo(function(){
+    return venFil==="All"?safeEvs:safeEvs.filter(e=>e.venue===venFil);
+  }, [safeEvs, venFil]);
+  const todayEvs = useMemo(function(){ return safeEvs.filter(e=>e.date===todayStr); }, [safeEvs]);
+  const upcoming = useMemo(function(){
+    return filtered.filter(e=>e.date>todayStr).sort((a,b)=>a.date.localeCompare(b.date));
+  }, [filtered]);
   // Six to a page: the sidebar list.
   const UP_PER_PAGE = 6;
   const upPages = Math.max(1,Math.ceil(upcoming.length/UP_PER_PAGE));
@@ -287,7 +298,17 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   while(calCells.length<42) calCells.push({d:calCells.length-calFirst-calDim+1,c:false});
   const calDate = cell=>cell.c?`${calYr}-${pad(calMo+1)}-${pad(cell.d)}`:null;
   // Reads `filtered`, so the venue pills above the calendar thin its dots too.
-  const evsOn = d=>filtered.filter(e=>e.date===d);
+  // Grouped once into a Map rather than re-filtering the whole list per cell
+  // — the calendar grid calls evsOn() up to 42 times in one render.
+  const evsByDate = useMemo(function(){
+    var m = new Map();
+    filtered.forEach(function(e){
+      var arr = m.get(e.date);
+      if (arr) arr.push(e); else m.set(e.date, [e]);
+    });
+    return m;
+  }, [filtered]);
+  const evsOn = d => evsByDate.get(d) || NO_EVS;
   const calPrev = ()=>{if(calMo===0){setCalMo(11);setCalYr(y=>y-1);}else setCalMo(m=>m-1);};
   const calNext = ()=>{if(calMo===11){setCalMo(0);setCalYr(y=>y+1);}else setCalMo(m=>m+1);};
   const selEvs = sel?evsOn(sel):[];
@@ -302,14 +323,21 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   // the FY total reading 0 every January.
   const fyStartYr = mo>=3 ? yr : yr-1;
   const FY_START=`${fyStartYr}-04-01`, FY_END=`${fyStartYr+1}-03-31`;
-  const fyEvs=safeEvs.filter(ev=>ev.date>=FY_START&&ev.date<=FY_END);
+  const fyEvs = useMemo(function(){
+    return safeEvs.filter(ev=>ev.date>=FY_START&&ev.date<=FY_END);
+  }, [safeEvs, FY_START, FY_END]);
   // Menu-type breakdown for the FY total tile's hover tooltip — grouped by the
   // base package name, not describeEventMenu's "+ Addons/+ Swaps" variants,
   // since the ask is "how many functions of each menu type", not how many
-  // were customized.
-  const fyMenuCounts={};
-  fyEvs.forEach(ev=>{ const name=ev.menuPackage||T2("Custom"); fyMenuCounts[name]=(fyMenuCounts[name]||0)+1; });
-  const fyMenuBreakdown=Object.entries(fyMenuCounts).sort((a,b)=>b[1]-a[1]);
+  // were customized. Keyed on `lang`, not `T2` — T2 is a brand-new closure
+  // every render, which would defeat this memo every time regardless of
+  // whether fyEvs/lang actually changed.
+  const fyMenuBreakdown = useMemo(function(){
+    var fyMenuCounts = {};
+    var custom = T("Custom", lang);
+    fyEvs.forEach(function(ev){ var name=ev.menuPackage||custom; fyMenuCounts[name]=(fyMenuCounts[name]||0)+1; });
+    return Object.entries(fyMenuCounts).sort((a,b)=>b[1]-a[1]);
+  }, [fyEvs, lang]);
 
 
   // Kitchen stats

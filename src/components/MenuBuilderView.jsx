@@ -2360,11 +2360,19 @@ function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourc
       </span>
 
       {/* Image area — a tinted panel with the category glyph when a dish has no
-          photograph of its own, rather than a grey box that reads as broken. */}
-      <div style={{ height: 116, display: "flex", alignItems: "center", justifyContent: "center",
-        background: img ? "transparent" : ((dietMeta && dietMeta.color ? dietMeta.color : K.brand) + "14"),
-        backgroundImage: img ? "url(" + img + ")" : "none", backgroundSize: "cover", backgroundPosition: "center" }}>
-        {!img && <span style={{ fontSize: 34, opacity: 0.55 }}>{d.catIcon}</span>}
+          photograph of its own, rather than a grey box that reads as broken.
+          A real <img loading="lazy"> now, not a CSS background-image — this
+          grid can hold forty-plus cards at once, and every one of them was
+          downloading its full image immediately regardless of whether it was
+          ever scrolled into view. Same pattern already used in
+          EventDayTab.jsx/KitchenHub.jsx's own dish thumbnails. */}
+      <div style={{ height: 116, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden",
+        background: img ? "transparent" : ((dietMeta && dietMeta.color ? dietMeta.color : K.brand) + "14") }}>
+        {img
+          ? <img src={img} alt="" aria-hidden="true" loading="lazy"
+              onError={function(e){ e.currentTarget.style.display = "none"; }}
+              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+          : <span style={{ fontSize: 34, opacity: 0.55 }}>{d.catIcon}</span>}
       </div>
 
       {/* Text area */}

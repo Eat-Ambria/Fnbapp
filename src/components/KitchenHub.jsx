@@ -378,11 +378,20 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     : [];
   const sectionDisplayName = sectionCatNames.length ? sectionCatNames.join(' + ') : null;
 
-  const evList0 = safeArr(events);
-  const evList = odcOnly ? evList0.filter(e=>/outdoor|odc/i.test(e.venue)) : evList0;
-  const kt = kitchenTracking && typeof kitchenTracking === "object" ? kitchenTracking : {};
-  const todayEvs = evList.filter(e=>e.date===TODAY).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
-  const tomorrowEvs = evList.filter(e=>e.date===TOMORROW).sort((a,b)=>(a.time||"").localeCompare(b.time||""));
+  // Memoized — this component re-renders constantly (a live :2152 tick,
+  // every dish-panel toggle, every local UI state change), and these five
+  // derivations used to run fresh every single time, each one a brand-new
+  // array even when `events`/`kitchenTracking` hadn't actually changed. That
+  // also silently defeated the two useMemos further down that key off
+  // `evList` itself, since a new array reference looks like a real change.
+  // Safe to key purely on the plain inputs below: nothing in this file or
+  // EventDayTab.jsx ever sorts/pushes/splices these specific arrays in
+  // place (verified) — every mutation goes through setEvents/setKitchenTracking.
+  const evList0 = useMemo(function(){ return safeArr(events); }, [events]);
+  const evList = useMemo(function(){ return odcOnly ? evList0.filter(e=>/outdoor|odc/i.test(e.venue)) : evList0; }, [evList0, odcOnly]);
+  const kt = useMemo(function(){ return kitchenTracking && typeof kitchenTracking === "object" ? kitchenTracking : {}; }, [kitchenTracking]);
+  const todayEvs = useMemo(function(){ return evList.filter(e=>e.date===TODAY).sort((a,b)=>(a.time||"").localeCompare(b.time||"")); }, [evList]);
+  const tomorrowEvs = useMemo(function(){ return evList.filter(e=>e.date===TOMORROW).sort((a,b)=>(a.time||"").localeCompare(b.time||"")); }, [evList]);
 
   const [tab, setTab] = useState(()=>todayEvs.length>0?"today":"d1");
   const [expandedDishes, setExpandedDishes] = useState(()=>new Set());
