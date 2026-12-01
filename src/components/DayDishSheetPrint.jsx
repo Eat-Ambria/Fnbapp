@@ -11,6 +11,8 @@
 // Place in: src/components/DayDishSheetPrint.jsx
 import React from "react";
 import { createPortal } from "react-dom";
+import { T } from "../data/translations.js";
+import { dishLabel } from "../data/recipeData.js";
 
 function FCell({ value, label, last }) {
   return (
@@ -30,6 +32,12 @@ function FCell({ value, label, last }) {
 // contributingEvsForDish(dishName): the subset of dateEvs whose own menu
 // actually includes that dish.
 export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, date, rangeEnd, isRange, anaGp, onClose, T2 }) {
+  // Printed-page language is a separate, explicit choice from the app's own
+  // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
+  // whichever language the office tablet that opened this print happens to
+  // be set to) — defaults to English, chef picks Hindi per print.
+  var [printLang, setPrintLang] = React.useState("en");
+  var PT = function (s) { return T(s, printLang); };
   function prettyDate(d) {
     try {
       var dp = String(d).split('-');
@@ -49,6 +57,16 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
       <style>{"@media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
+        <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
+          <button onClick={function () { setPrintLang("en"); }}
+            style={{ padding: "7px 14px", border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "en" ? "#8A70C8" : "#FFFFFF", color: printLang === "en" ? "#fff" : "#374867" }}>
+            English
+          </button>
+          <button onClick={function () { setPrintLang("hi"); }}
+            style={{ padding: "7px 14px", border: "none", borderLeft: "1px solid #E8E3D6", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "hi" ? "#8A70C8" : "#FFFFFF", color: printLang === "hi" ? "#fff" : "#374867" }}>
+            हिंदी
+          </button>
+        </div>
         <button onClick={onClose}
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
@@ -62,13 +80,13 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
       <div style={{ maxWidth: 880, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
         <div style={{ textAlign: "center", marginBottom: 18 }}>
           <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
-          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{T2("Kitchen Day Sheet")} — {T2("Combined, by section")}</div>
+          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{PT("Kitchen Day Sheet")} — {PT("Combined, by section")}</div>
         </div>
 
         <div style={{ border: "2px solid #000", display: "flex" }}>
-          <FCell value={dateLabel} label={T2("Date")} />
-          <FCell value={(dateEvs || []).length + " " + T2("functions")} label={T2("Scope")} />
-          <FCell value={combinedPax.toLocaleString() + " " + T2("pax") + " · " + totalDishes + " " + T2("dishes")} label={T2("Combined")} last />
+          <FCell value={dateLabel} label={PT("Date")} />
+          <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
+          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + totalDishes + " " + PT("dishes")} label={PT("Combined")} last />
         </div>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
@@ -77,21 +95,21 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             return (
               <span key={ev.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                {vc.code} — {ev.guest || T2("Function")} ({ev.pax || 0})
+                {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
               </span>
             );
           })}
         </div>
 
         {(orderedGroups || []).length === 0 && (
-          <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{T2("No SOP-mapped dishes on this day's menus yet.")}</div>
+          <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
         )}
 
         {(orderedGroups || []).map(function (g) {
           return (
             <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid" }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
-                {g.cat.icon} {g.cat.name}
+                {g.cat.icon} {PT(g.cat.name)}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "14px 20px" }}>
                 {(dateEvs || []).map(function (ev) {
@@ -104,14 +122,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                     <div key={ev.id} style={{ minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: 5 }}>
                         <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                        {vc.code} — {ev.guest || T2("Function")}
-                        <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {T2("pax")}</span>
+                        {vc.code} — {ev.guest || PT("Function")}
+                        <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                       </div>
                       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                         {fnDishes.map(function (dish) {
                           return (
                             <li key={dish} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
-                              <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dish}
+                              <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(dish, printLang)}
                             </li>
                           );
                         })}

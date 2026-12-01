@@ -36,6 +36,10 @@ const HI = {
   // those, unlike a literal "made".
   "Print Menu":"मेनू प्रिंट करें","Made":"तैयार","Left":"बचा","Actual Used":"वास्तविक उपयोग",
   "Print":"प्रिंट करें","Function":"फंक्शन",
+  // Kitchen Day Sheet print (DayDishSheetPrint.jsx)
+  "Kitchen Day Sheet":"किचन डे शीट","Combined, by section":"संयुक्त, विभाग अनुसार",
+  "Scope":"कार्यक्षेत्र","Combined":"संयुक्त",
+  "No SOP-mapped dishes on this day's menus yet.":"इस दिन के मेनू में अभी तक कोई SOP-मैप्ड व्यंजन नहीं है।",
   "Special:":"विशेष:","Extras from Sales:":"सेल्स एक्सट्रा:","Extras:":"एक्सट्रा:",
   "veg":"वेज","non-veg":"नॉन-वेज","prep done":"तैयारी हुई",
 

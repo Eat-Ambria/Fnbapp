@@ -1257,6 +1257,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const [planUnmappedOpen, setPlanUnmappedOpen] = useState(false); // Planning: the "Unmapped" list starts folded
   const [planSecModal, setPlanSecModal] = useState(null); // Planning: the section (cat id) whose dish table is open in a modal
   const [showDaySheet, setShowDaySheet] = useState(false); // Planning: the combined "Download Day Sheet" print overlay
+  const [daySheetBreadDishes, setDaySheetBreadDishes] = useState(null); // Day Sheet: dish names tagged to the "Assorted Indian Breads"/"Meerut Ka Tandoor" dish_catalogue_sections — null until fetched once, then a Set (lazy, only on first open per session)
   const [planCalYr, setPlanCalYr] = useState(()=>new Date().getFullYear());
   const [planRows, setPlanRows] = useState({});          // {dishName: row}
   const [planDrafts, setPlanDrafts] = useState({});      // {dishName: string being edited}
@@ -1290,6 +1291,35 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     }).catch(e=>{ if(!cancelled){ console.error('[production_plans load]', e); setPlanLoading(false);}});
     return ()=>{ cancelled=true; };
   },[planEvId]);
+
+  // Day Sheet: lazy, one-time fetch of every dish tagged to the "Assorted
+  // Indian Breads" / "Meerut Ka Tandoor" dish_catalogue_sections — per the
+  // user's explicit ask, bread items are identified via the SALES CATALOGUE
+  // section (dish_section_links), not the SOP/recipe category, so this is a
+  // separate lookup from dishStatus()'s RECIPE_DB.cats resolution. Matched
+  // by name rather than a hardcoded id since dish_catalogue_sections rows
+  // are user-editable (DishSectionsEditor.jsx) with no stable id contract.
+  useEffect(()=>{
+    if(!showDaySheet || daySheetBreadDishes!==null) return;
+    let cancelled = false;
+    (async()=>{
+      try{
+        const secRes = await supabase.from('dish_catalogue_sections').select('id, name');
+        if(secRes.error) throw secRes.error;
+        const breadSecIds = (secRes.data||[])
+          .filter(s=>/assorted indian breads/i.test(s.name||'') || /meerut.*tandoor/i.test(s.name||''))
+          .map(s=>s.id);
+        if(breadSecIds.length===0){ if(!cancelled) setDaySheetBreadDishes(new Set()); return; }
+        const linkRes = await supabase.from('dish_section_links').select('dish_name').in('section_id', breadSecIds);
+        if(linkRes.error) throw linkRes.error;
+        if(!cancelled) setDaySheetBreadDishes(new Set((linkRes.data||[]).map(r=>r.dish_name)));
+      }catch(e){
+        console.error('[DayDishSheet] failed to load bread-section dish list', e);
+        if(!cancelled) setDaySheetBreadDishes(new Set());
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[showDaySheet, daySheetBreadDishes]);
 
   // -- Sync yieldAdjustPct + yieldSavedPct UI from event.yield_multiplier when a Planning event is selected (Phase 3) --
   useEffect(()=>{
@@ -6398,12 +6428,20 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         let dayOrderedGroups = [];
         let dayContributingEvsForDish = () => [];
         if(showDaySheet){
-          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>menuArr(ev))));
+          // Per the user's explicit ask: the Day Sheet hides the APC SOP
+          // section outright, and hides bread items — identified via the
+          // SALES CATALOGUE section (daySheetBreadDishes, fetched above),
+          // not the SOP/recipe category, since bread dishes are scattered
+          // across several SOP categories (tandoor, maincourse, ...).
+          const breadSet = daySheetBreadDishes || new Set();
+          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>menuArr(ev))))
+            .filter(dish=>!breadSet.has(dish));
           const dayGrouped = new Map();
           dayDishNames.forEach(dish=>{
             if(isDishNoSopMarked(dish)) return;
             const st = dishStatus(dish);
             if(!st.catId) return; // unmapped or store-issued — same exclusion orderedGroups applies, nothing to prep from an SOP
+            if(st.catId==="apc") return; // hidden on the Day Sheet per the user's explicit ask
             if(!dayGrouped.has(st.catId)){
               const cat = RECIPE_DB.cats.find(c=>c.id===st.catId) || {id:st.catId,name:st.catId,icon:"🍽"};
               dayGrouped.set(st.catId,{cat,items:[]});
