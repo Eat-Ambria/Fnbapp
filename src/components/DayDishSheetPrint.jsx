@@ -62,6 +62,44 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   var combinedPax = (dateEvs || []).reduce(function (s, e) { return s + (Number(e.pax) || 0); }, 0);
   var totalDishes = (orderedGroups || []).reduce(function (s, g) { return s + g.items.length; }, 0);
 
+  // Repeated at the top of EVERY printed page (each SOP section is its own
+  // page via breakBefore below) — a chef who flips straight to one section's
+  // page, without page 1 in hand, still sees the date/scope/function list.
+  function renderHeader() {
+    return (
+      <React.Fragment>
+        <div style={{ textAlign: "center", marginBottom: 18 }}>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
+          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{PT("Kitchen Day Sheet")} — {PT("Combined, by section")}</div>
+        </div>
+
+        <div style={{ border: "2px solid #000", display: "flex" }}>
+          <FCell value={dateLabel} label={PT("Date")} />
+          <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
+          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + totalDishes + " " + PT("dishes")} label={PT("Combined")} last />
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
+          {(dateEvs || []).map(function (ev) {
+            var vc = anaGp(ev.venue);
+            var session = sessionLabelFor(ev);
+            var pkg = pkgNameFor(ev);
+            var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
+            return (
+              <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                  {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
+                </span>
+                {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
+              </span>
+            );
+          })}
+        </div>
+      </React.Fragment>
+    );
+  }
+
   // Same portal-to-body + visibility-swap print technique as
   // FunctionPlanPrintView.jsx (see that file's own header comment for the
   // full "why" — in short: a position:fixed overlay deep in the app tree
@@ -91,42 +129,17 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
       </div>
 
       <div style={{ maxWidth: 880, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
-        <div style={{ textAlign: "center", marginBottom: 18 }}>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
-          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{PT("Kitchen Day Sheet")} — {PT("Combined, by section")}</div>
-        </div>
-
-        <div style={{ border: "2px solid #000", display: "flex" }}>
-          <FCell value={dateLabel} label={PT("Date")} />
-          <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
-          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + totalDishes + " " + PT("dishes")} label={PT("Combined")} last />
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
-          {(dateEvs || []).map(function (ev) {
-            var vc = anaGp(ev.venue);
-            var session = sessionLabelFor(ev);
-            var pkg = pkgNameFor(ev);
-            var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
-            return (
-              <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                  {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
-                </span>
-                {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
-              </span>
-            );
-          })}
-        </div>
-
         {(orderedGroups || []).length === 0 && (
-          <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
+          <React.Fragment>
+            {renderHeader()}
+            <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
+          </React.Fragment>
         )}
 
         {(orderedGroups || []).map(function (g, gi) {
           return (
             <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid", breakBefore: gi === 0 ? "auto" : "page" }}>
+              {renderHeader()}
               <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
                 {g.cat.icon} {PT(g.cat.name)}
               </div>
