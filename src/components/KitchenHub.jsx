@@ -15,7 +15,7 @@ import { fetchAllRows, dbInsert } from '../lib/db.js';
 import { supabase } from '../lib/supabase.js';
 import { opsSupabase } from '../lib/opsSupabase.js';
 import { MENU_PACKAGES, MENU_PACKAGE_NAMES, describeEventMenu } from '../data/menuPackages.js';
-import { getSectionForDish, getCatIdForDish, getCatForDish, GENERIC_STEPS, RECIPE_INGREDIENTS, RECIPE_DB, DISH_NAME_MAP, findRecipeForDish, isDishNoSopMarked, getStepsForDish, fmtT, BEV_RE, getFullSteps, getDishImageUrl, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, interpolatePax, hasIngredients, dishLabel, resolveDishStore } from '../data/recipeData.js';
+import { getSectionForDish, getCatIdForDish, getExplicitCatIdForDish, getCatForDish, GENERIC_STEPS, RECIPE_INGREDIENTS, RECIPE_DB, DISH_NAME_MAP, findRecipeForDish, isDishNoSopMarked, getStepsForDish, fmtT, BEV_RE, getFullSteps, getDishImageUrl, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, interpolatePax, hasIngredients, dishLabel, resolveDishStore } from '../data/recipeData.js';
 import { kitchenDishKey, dishesTrackedByEvents, combinedBucketAfterPartialReset, isExcludedFromKitchenTracking } from '../lib/kitchenDishKey.js';
 import { Avatar, Card, Btn, Chip, STag, SelfieCapture, SectionHeader } from './SharedUI.jsx';
 import { K, type, tone } from '../utils/theme.js';
@@ -6219,7 +6219,24 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         function dishStatus(lmsName) {
           const found = findRecipeForDish(lmsName);
           if(!found) return { state:"missing", color:C.red, catId:null, baseYield:null, basePcs:null };
-          const catId = found.cat?.id || null;
+          // A dish's own explicit SOP-section tag (Dish Mapping modal's "SOP /
+          // recipe section" pills, dish_categories table) wins over whichever
+          // category the RECIPE it's linked to happens to be filed under —
+          // the recipe link is about which write-up/yield data to cook from,
+          // not which station this dish itself shows under. Reported live:
+          // "Hing Papad" is tagged APC but its linked recipe ("Aerated
+          // Drinks", reused for yield purposes) is filed under Beverages, so
+          // it printed on the Day Dish Sheet — and was already grouped on
+          // this same tab's own on-screen tiles — under Beverages instead of
+          // APC. getExplicitCatIdForDish reads the SAME dish_categories
+          // override the Dish Mapping modal's pills write; falls through to
+          // the recipe's own category only when no explicit tag exists,
+          // matching getCatIdForDish's own precedence (used elsewhere for
+          // this exact purpose) without inheriting its "always guesses
+          // something, never null" fallback — that would silently empty out
+          // this tab's "Unmapped" bucket, which depends on catId staying
+          // null for a dish with truly no recipe match at all.
+          const catId = getExplicitCatIdForDish(lmsName) || found.cat?.id || null;
           const y = found.ingredients?.base_yield?.kg;
           const baseYield = (typeof y==="number" && y>0) ? y : null;
           const yp = found.ingredients?.base_yield?.pcs;
