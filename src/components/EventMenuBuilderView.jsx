@@ -2282,6 +2282,20 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       // package defaults" with nothing actually reset. Caught by
       // adversarial review.
       var result = await menuItemOps.loadPackageDefaultItems(itemsOpsConfig, dishItemsRef.current, seedDishes, function(next){ dishItemsRef.current = next; setDishItems(next); });
+      // loadPackageDefaultItems deletes a removed dish's event_items row and
+      // relies on the DB's ON DELETE CASCADE to drop its event_item_placements
+      // rows server-side — real, but server-side only: nothing here told the
+      // local `placements` state the same thing, so the FP print (reading
+      // local state, not a fresh fetch) kept showing a just-removed dish's
+      // old placement as a "+" add-on until a full reload re-fetched
+      // everything fresh. toggleDishPlacement's own full-removal branch
+      // already prunes placements locally the same way — this mirrors that.
+      if (result.removed && result.removed.length > 0) {
+        var removedSet = {}; result.removed.forEach(function(n){ removedSet[n] = true; });
+        var placementsAfterRemoval = (placementsRef.current || []).filter(function(p){ return !removedSet[p.dish_name]; });
+        placementsRef.current = placementsAfterRemoval;
+        setPlacements(placementsAfterRemoval);
+      }
       var placementsTouched = 0;
       if (placements) {
         // A FULL reset, not just a backfill — decided explicitly by the

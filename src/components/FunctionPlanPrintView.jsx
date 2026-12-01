@@ -434,6 +434,34 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     flat.sort(function(a, b){ return a.order - b.order; });
     return flat;
   }
+  // Groups an already order-sorted flat entry list by its own resolved
+  // section NAME into one bucket per name, instead of only merging
+  // consecutive runs of the same name — a "+added"/"-removed" diff (the
+  // Swap/Add-on/Deduction dept blocks) builds its flat list by concatenating
+  // the whole added list then the whole removed list before sorting by
+  // order, so a section with BOTH an addition and a removal can land in two
+  // separate, non-adjacent spots (an added dish's order comes from its real
+  // current placement row; a removed dish's comes from the package's own
+  // static baseline position for that dish — these aren't always identical
+  // even for dishes nominally in "the same" section) — printing the exact
+  // same section heading twice with other sections' entries sandwiched in
+  // between, reading as if it changed twice instead of once. Reported by
+  // the user with a screenshot: "Chaat Station" and "Signature Dishes &
+  // Curries" each appeared as two separate headings under one dept.
+  // Groups preserve each entry's pre-sort relative order (first occurrence
+  // of a name sets the group's own sort position), so a section's own
+  // internal dish ordering is untouched — only the heading is deduplicated.
+  function groupFlatEntriesBySection(flatEntries) {
+    var order = [];
+    var bySec = {};
+    flatEntries.forEach(function(entry){
+      var sec = altGroupOf[entry.name] ? T2('Options') : entry.sectionName;
+      var g = bySec[sec];
+      if (!g) { g = bySec[sec] = { sec: sec, entries: [] }; order.push(sec); }
+      g.entries.push(entry);
+    });
+    return order.map(function(sec){ return bySec[sec]; });
+  }
   function dishChanged(name) {
     if (!ackSnap) return false;
     if (ackSnapDishes.has(name) !== currentDishNames.has(name)) return true;
@@ -814,24 +842,25 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                             flatEntries.push({ name: e.name, sectionName: e.sectionName, order: Infinity, forcedSign: '-' });
                           });
                           flatEntries.sort(function(a, b){ return a.order - b.order; });
-                          var lastSec;
+                          var groups = groupFlatEntriesBySection(flatEntries);
                           return (
                             <>
                               <SubHead>{d.name} <span style={{ fontWeight: 400, fontStyle: "italic" }}>({T2(meta.label)})</span></SubHead>
-                              {flatEntries.map(function(entry, ei){
-                                var n = entry.name;
-                                var sec = altGroupOf[n] ? T2('Options') : entry.sectionName;
-                                var isNewSection = sec !== lastSec;
-                                lastSec = sec;
-                                var sign = entry.forcedSign || signByName[n];
+                              {groups.map(function(g){
                                 return (
-                                  <React.Fragment key={n + '::' + ei}>
-                                    {isNewSection && <SectionSubHead>{sec === 'Extras' ? T2('Extras') : sec}</SectionSubHead>}
-                                    <Bullet dot={false} changed={dishChanged(n)}>
-                                      {sign === '+'
-                                        ? <span style={{ color: "#1C7A3D", fontWeight: 700 }}>+ {n}{outTag(n)}</span>
-                                        : <span style={{ color: "#B3281F", fontWeight: 700 }}>− {n}</span>}
-                                    </Bullet>
+                                  <React.Fragment key={g.sec}>
+                                    <SectionSubHead>{g.sec === 'Extras' ? T2('Extras') : g.sec}</SectionSubHead>
+                                    {g.entries.map(function(entry, ei){
+                                      var n = entry.name;
+                                      var sign = entry.forcedSign || signByName[n];
+                                      return (
+                                        <Bullet key={n + '::' + ei} dot={false} changed={dishChanged(n)}>
+                                          {sign === '+'
+                                            ? <span style={{ color: "#1C7A3D", fontWeight: 700 }}>+ {n}{outTag(n)}</span>
+                                            : <span style={{ color: "#B3281F", fontWeight: 700 }}>− {n}</span>}
+                                        </Bullet>
+                                      );
+                                    })}
                                   </React.Fragment>
                                 );
                               })}
@@ -888,19 +917,18 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                   if (OPTIONS_DEPT_IDS.indexOf(d.id) !== -1) names = names.filter(function(n){ return !altGroupOf[n]; });
                   if (names.length === 0) return null;
                   var flatEntries = expandPlacements(sortedByVeg(names, dishSectionOrder), d.id);
-                  var lastSection; // undefined sentinel — first item always re-evaluates
+                  var groups = groupFlatEntriesBySection(flatEntries);
                   return (
                     <div key={d.id}>
                       <SubHead>{d.name}</SubHead>
-                      {flatEntries.map(function(entry, ei){
-                        var n = entry.name;
-                        var sec = altGroupOf[n] ? T2('Options') : entry.sectionName;
-                        var isNewSection = sec !== lastSection;
-                        lastSection = sec;
+                      {groups.map(function(g){
                         return (
-                          <React.Fragment key={n + '::' + ei}>
-                            {isNewSection && <SectionSubHead>{sec === 'Extras' ? T2('Extras') : sec}</SectionSubHead>}
-                            <Bullet changed={dishChanged(n)}>{n}{outTag(n)}</Bullet>
+                          <React.Fragment key={g.sec}>
+                            <SectionSubHead>{g.sec === 'Extras' ? T2('Extras') : g.sec}</SectionSubHead>
+                            {g.entries.map(function(entry, ei){
+                              var n = entry.name;
+                              return <Bullet key={n + '::' + ei} changed={dishChanged(n)}>{n}{outTag(n)}</Bullet>;
+                            })}
                           </React.Fragment>
                         );
                       })}
