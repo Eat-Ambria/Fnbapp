@@ -36,7 +36,7 @@
 // helpers every other consumer uses to derive a dish's section(s) from
 // dish_section_links instead.
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
@@ -46,7 +46,8 @@ import { upsertDishMaster } from '../data/recipeData.js';
 import { buildDishSectionsMap, sectionIdsFor, primarySectionFor } from '../lib/dishSections.js';
 import { formatMergeWarnings } from '../lib/dishRenameOps.js';
 import { SALES_DEPTS, ITEM_HAVING_DEPTS } from '../data/salesConfig.js';
-import { KToast, KModal } from './KitchenUI.jsx';
+import { KToast, KModal, Icon } from './KitchenUI.jsx';
+import { K, type as KT } from '../utils/theme.js';
 import { uploadMenuPhoto, slugRecipeKey } from '../utils/helpers.js';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
@@ -100,24 +101,45 @@ function FloatingMenu({ anchorRect, onClose, width, minWidth, children }) {
     };
   // eslint-disable-next-line
   }, []);
+  // Keep the menu on screen. It opens below its trigger by default; once its real
+  // height is measured (before paint, so no flicker), it flips above the trigger
+  // when there isn't room below, and caps its height + scrolls inside itself when
+  // neither side is tall enough.
+  const menuRef = useRef(null);
+  const [place, setPlace] = useState(null); // { top, maxHeight }
+  useLayoutEffect(function(){
+    if (!anchorRect || !menuRef.current) return;
+    const GAP = 4, MARGIN = 8;
+    const h = menuRef.current.scrollHeight + 2;
+    const below = window.innerHeight - anchorRect.bottom - GAP - MARGIN;
+    const above = anchorRect.top - GAP - MARGIN;
+    if (h <= below) { setPlace({ top: anchorRect.bottom + GAP, maxHeight: null }); return; }
+    if (h <= above) { setPlace({ top: anchorRect.top - GAP - h, maxHeight: null }); return; }
+    // neither side fits: use the roomier side and scroll inside the menu
+    if (below >= above) setPlace({ top: anchorRect.bottom + GAP, maxHeight: Math.max(160, below) });
+    else setPlace({ top: MARGIN, maxHeight: Math.max(160, above) });
+  }, [anchorRect, children]);
   if (!anchorRect) return null;
   const style = {
     position: 'fixed',
-    top: anchorRect.bottom + 4,
+    top: place ? place.top : anchorRect.bottom + 4,
+    visibility: place ? 'visible' : 'hidden',
     right: Math.max(8, window.innerWidth - anchorRect.right),
     zIndex: 999,
-    background: C.surface,
-    border: '1px solid ' + C.border,
-    borderRadius: 9,
-    boxShadow: '0 6px 20px rgba(0,0,0,0.18)',
+    background: K.surface,
+    border: '1px solid ' + K.line,
+    borderRadius: K.rMd,
+    boxShadow: K.shadowLift,
     overflow: 'hidden',
+    fontFamily: K.fontBody,
   };
+  if (place && place.maxHeight) { style.maxHeight = place.maxHeight; style.overflowY = 'auto'; }
   if (width) style.width = width;
   if (minWidth) style.minWidth = minWidth;
   return createPortal(
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
-      <div onClick={function(e){ e.stopPropagation(); }} style={style}>{children}</div>
+      <div ref={menuRef} onClick={function(e){ e.stopPropagation(); }} style={style}>{children}</div>
     </>,
     document.body
   );
@@ -191,6 +213,25 @@ function DishSectionsEditor(props) {
   // mistake for "didn't save".
   const [dishPickerFor, setDishPickerFor] = useState(null);
   const [dishPickerSearch, setDishPickerSearch] = useState('');
+  // Smart search + status filter (display-only; never touches data)
+  const [searchQ, setSearchQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all'); // all | filled | empty
+  const searchRef = useRef(null);
+  // Which section's 'Menu Builder tab' dropdown is open, and where its trigger sits (for FloatingMenu)
+  const [deptMenuFor, setDeptMenuFor] = useState(null);
+  const [deptMenuPos, setDeptMenuPos] = useState(null);
+  // Press "/" anywhere (outside a text field) to jump to the search box.
+  useEffect(function(){
+    function onKey(e) {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      var t = e.target;
+      var tag = t && t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+      if (searchRef.current) { e.preventDefault(); searchRef.current.focus(); }
+    }
+    window.addEventListener('keydown', onKey);
+    return function(){ window.removeEventListener('keydown', onKey); };
+  }, []);
 
   // ── Data ────────────────────────────────────────────────────────
   // V96: one combined fetch across every dept, no `.eq('dept', ...)` filter.
@@ -1062,6 +1103,70 @@ function DishSectionsEditor(props) {
     setExpanded(function(p){ const s = new Set(p); if (s.has(id)) s.delete(id); else s.add(id); return s; });
   }
 
+  // ── Smart search (additive, display-only) ─────────────────────────
+  // Words can be typed in any order and match across section names, subsection
+  // names, the SOP hint and dish names. Drag-reorder is switched off while a
+  // search or a status filter is active, because the list on screen is then a
+  // subset of the real order.
+  const searching = searchQ.trim().length > 0;
+  const searchTokens = searching ? searchQ.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+  function matchText(t) {
+    if (!searching) return true;
+    const l = String(t || '').toLowerCase();
+    return searchTokens.every(function(x){ return l.indexOf(x) !== -1; });
+  }
+  function hl(text) {
+    const str = String(text == null ? '' : text);
+    if (!searching) return str;
+    const esc = searchTokens.map(function(x){ return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|');
+    if (!esc) return str;
+    const parts = str.split(new RegExp('(' + esc + ')', 'ig'));
+    return parts.map(function(part, i){
+      return i % 2 === 1
+        ? <mark key={i} style={{ background: '#FBE9A8', color: 'inherit', borderRadius: 4, padding: '0 2px' }}>{part}</mark>
+        : <React.Fragment key={i}>{part}</React.Fragment>;
+    });
+  }
+  function secView(sec, isSub) {
+    const dishes = dishesBySection[sec.id] || [];
+    const subsAll = isSub ? [] : (subsByParent[sec.id] || []);
+    if (!searching) return { show: true, dishes: dishes, subs: subsAll, forceOpen: false, matchedCount: dishes.length };
+    const nameMatch = matchText(sec.name) || matchText(sec.sop_category_hint || '');
+    const matchedDishes = dishes.filter(function(d){ return matchText(d.name); });
+    const subViews = subsAll.filter(function(s){ return secView(s, true).show; });
+    const show = nameMatch || matchedDishes.length > 0 || subViews.length > 0;
+    return {
+      show: show,
+      dishes: nameMatch ? dishes : matchedDishes,
+      subs: nameMatch ? subsAll : subViews,
+      forceOpen: matchedDishes.length > 0 || subViews.length > 0,
+      matchedCount: matchedDishes.length,
+    };
+  }
+  function sectionDishTotal(sec) {
+    return (dishesBySection[sec.id] || []).length + (subsByParent[sec.id] || []).reduce(function(n, s){ return n + (dishesBySection[s.id] || []).length; }, 0);
+  }
+  const filledCount = topSections.filter(function(s){ return sectionDishTotal(s) > 0; }).length;
+  const emptyCount = topSections.length - filledCount;
+  const visibleTop = topSections.filter(function(s){
+    if (!secView(s, false).show) return false;
+    if (statusFilter === 'filled') return sectionDishTotal(s) > 0;
+    if (statusFilter === 'empty') return sectionDishTotal(s) === 0;
+    return true;
+  });
+  const dragOff = searching || statusFilter !== 'all';
+  const dishMatchTotal = searching ? allDishNames.filter(matchText).length : 0;
+  const unassignedShown = searching ? unassignedList.filter(function(d){ return matchText(d.name); }) : unassignedList;
+
+  // ── Look & feel (K design tokens, same as the rest of the app) ─────
+  const iconBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: K.rSm, background: 'transparent', border: 0, color: K.textMuted, cursor: 'pointer', padding: 0, flexShrink: 0 };
+  const menuItemBase = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid ' + K.lineSoft, cursor: 'pointer', padding: '12px 16px', fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 500, color: K.textBody };
+  const ghostPill = { display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', background: K.surface, border: '1px solid ' + K.lineStrong, borderRadius: K.rPill, cursor: 'pointer', padding: '7px 14px', fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, color: K.textBody, lineHeight: 1 };
+  const brandBtn = function(disabled) {
+    return { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '11px 20px', borderRadius: K.rPill, background: K.brand, border: '1px solid transparent', color: '#fff', fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, boxShadow: disabled ? 'none' : '0 4px 12px rgba(28,61,43,.22)' };
+  };
+  const textInput = { padding: '11px 14px', border: '1px solid ' + K.lineStrong, borderRadius: K.rMd, fontFamily: K.fontBody, fontSize: 14, color: K.text, background: K.surface, boxSizing: 'border-box' };
+
   // ── Render ────────────────────────────────────────────────────────
   function dishRow(dish, sectionId, idx, total, drag) {
     const isUnassigned = sectionId === '__unassigned__';
@@ -1090,42 +1195,44 @@ function DishSectionsEditor(props) {
     const dietNext = diet === 'veg' ? 'non-veg' : diet === 'nonveg' ? 'egg' : diet ? 'clear' : 'veg';
     const dishMenuKey = 'dish:' + rowKey;
     return (
-      <div ref={drag ? drag.ref : undefined} style={{ ...(drag ? drag.style : null), display: 'flex', alignItems: 'center', gap: 10, padding: '9px 14px 9px ' + (isUnassigned ? '44px' : '12px'), borderTop: idx > 0 ? '0.5px solid ' + C.borderLight : 0, fontSize: 13, background: isPicked ? '#F1F6FC' : 'transparent' }}>
+      <div ref={drag ? drag.ref : undefined} className={'se-row' + (isPicked ? ' is-picked' : '')}
+        style={{ ...(drag ? drag.style : null), display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px 12px ' + (isUnassigned ? '44px' : '16px'), borderTop: idx > 0 ? '1px solid ' + K.lineSoft : 0, fontSize: 14, ...(isPicked ? { background: K.brandSoft } : null) }}>
         {isAdmin && (
           <input type="checkbox" checked={isPicked}
             onChange={function(){ toggleBulk(dish.name); }}
             title="Select for bulk action"
-            style={{ margin: 0, cursor: 'pointer', flexShrink: 0 }} />
+            style={{ margin: 0, cursor: 'pointer', flexShrink: 0, width: 16, height: 16, accentColor: K.brand }} />
         )}
         {isAdmin && !isUnassigned && drag && (
           <span {...drag.dragAttrs} {...drag.dragListeners}
             title="Drag to reorder"
-            style={{ cursor: 'grab', userSelect: 'none', padding: '2px 5px', fontSize: 14, color: C.muted, lineHeight: 1, touchAction: 'none', flexShrink: 0 }}>⠿</span>
+            style={{ cursor: 'grab', userSelect: 'none', display: 'inline-flex', color: K.textFaint, touchAction: 'none', flexShrink: 0 }}><Icon name="grip" size={16} strokeWidth={2} /></span>
         )}
         {isAdmin ? (
           <button onClick={function(){ cycleDishDiet(dish.name, diet); }} disabled={saving}
             title={dietLabel + ' — click to mark ' + dietNext}
-            style={{ width: 12, height: 12, borderRadius: '50%', flexShrink: 0, padding: 0, cursor: saving ? 'wait' : 'pointer',
+            style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, padding: 0, cursor: saving ? 'wait' : 'pointer',
               background: dietColor || 'transparent',
-              border: diet == null ? '1.5px solid ' + C.faint : 'none' }} />
+              border: diet == null ? '1.5px solid ' + K.lineStrong : 'none',
+              boxShadow: dietColor ? '0 0 0 3px #FFFFFF, 0 0 0 4px ' + dietColor + '55' : 'none' }} />
         ) : (
           diet != null && (
             <span title={dietLabel}
-              style={{ width: 12, height: 12, borderRadius: '50%', flexShrink: 0, background: dietColor }} />
+              style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, background: dietColor }} />
           )
         )}
-        <span style={{ flex: 1, minWidth: 60, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{dish.name}</span>
+        <span title={dish.name} style={{ flex: 1, minWidth: 60, color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{hl(dish.name)}</span>
         {otherIds.length > 0 && (
-          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxWidth: 260, justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: 320, justifyContent: 'flex-end' }}>
             {otherIds.map(function(id){
               return (
                 <span key={id} title={'Also in "' + (sectionNameById[id] || '') + '"'}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '2px 7px 2px 9px', borderRadius: 999, background: C.darkCard, color: C.muted, whiteSpace: 'nowrap' }}>
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, padding: '4px 6px 4px 11px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, whiteSpace: 'nowrap' }}>
                   {sectionNameById[id] || '…'}
                   {isAdmin && (
                     <button onClick={function(){ removeDishFromSection(dish.name, id); }} disabled={saving}
                       title={'Remove from "' + (sectionNameById[id] || '') + '"'}
-                      style={{ background: 'transparent', border: 0, cursor: saving ? 'wait' : 'pointer', padding: 0, fontSize: 12, color: C.muted, lineHeight: 1, fontWeight: 700 }}>×</button>
+                      style={{ background: 'rgba(28,61,43,.10)', border: 0, cursor: saving ? 'wait' : 'pointer', width: 18, height: 18, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, color: K.brandText }}><Icon name="close" size={11} strokeWidth={2.6} /></button>
                   )}
                 </span>
               );
@@ -1135,29 +1242,29 @@ function DishSectionsEditor(props) {
         {isAdmin && (
           <div style={{ position: 'relative', flexShrink: 0 }}>
             <button onClick={function(e){ setAddPickerFor(addPickerFor === rowKey ? null : rowKey); setAddPickerSearch(''); setAddPickerPos(e.currentTarget.getBoundingClientRect()); }}
-              title={isUnassigned ? 'Assign to a section' : 'Also add to another section'}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', background: 'transparent', border: '1px solid ' + C.border, borderRadius: 6, cursor: 'pointer', padding: '3px 10px', fontSize: 12.5, color: C.muted, lineHeight: 1.4 }}>+ Add section</button>
+              title={isUnassigned ? 'Assign to a section' : 'Also add to another section'} className="se-btn"
+              style={ghostPill}><Icon name="plus" size={13} strokeWidth={2.4} /> Add section</button>
             {addPickerFor === rowKey && (function(){
               const opts = flatSectionOptions(currentIds).filter(function(o){
                 const q = addPickerSearch.trim().toLowerCase();
                 return !q || o.label.toLowerCase().indexOf(q) !== -1;
               });
               return (
-                <FloatingMenu anchorRect={addPickerPos} onClose={function(){ setAddPickerFor(null); }} width={230}>
+                <FloatingMenu anchorRect={addPickerPos} onClose={function(){ setAddPickerFor(null); }} width={260}>
                     <input autoFocus value={addPickerSearch} onChange={function(e){ setAddPickerSearch(e.target.value); }}
-                      placeholder="Search sections…"
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', border: 0, borderBottom: '1px solid ' + C.borderLight, fontSize: 13, outline: 'none', borderRadius: '9px 9px 0 0' }} />
-                    <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+                      placeholder="Search sections…" className="se-search"
+                      style={{ width: '100%', boxSizing: 'border-box', padding: '12px 16px', border: 0, borderBottom: '1px solid ' + K.line, fontFamily: K.fontBody, fontSize: 14, outline: 'none', borderRadius: 0, background: K.surface }} />
+                    <div style={{ maxHeight: 260, overflowY: 'auto' }}>
                       {opts.map(function(o){
                         return (
-                          <button key={o.id} onClick={function(){ addDishToSection(dish.name, o.id); setAddPickerFor(null); }}
-                            style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '9px 12px', fontSize: 13, color: C.text }}>
+                          <button key={o.id} className="se-menu-item" onClick={function(){ addDishToSection(dish.name, o.id); setAddPickerFor(null); }}
+                            style={menuItemBase}>
                             {o.label}
                           </button>
                         );
                       })}
                       {opts.length === 0 && (
-                        <div style={{ padding: '12px', fontSize: 12, color: C.muted, fontStyle: 'italic' }}>
+                        <div style={{ padding: '14px 16px', fontSize: 13, color: K.textMuted, fontStyle: 'italic' }}>
                           {addPickerSearch.trim() ? 'No match' : 'Already in every section'}
                         </div>
                       )}
@@ -1168,25 +1275,24 @@ function DishSectionsEditor(props) {
           </div>
         )}
         {isAdmin && (function(){
-          const menuItemStyle = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '9px 14px', fontSize: 13, color: C.text };
           return (
             <div style={{ position: 'relative', flexShrink: 0 }}>
-              <button onClick={function(e){ setMenuFor(menuFor === dishMenuKey ? null : dishMenuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions"
-                style={{ background: 'transparent', border: 0, cursor: 'pointer', padding: '3px 8px', fontSize: 16, color: C.muted, borderRadius: 5, lineHeight: 1 }}>⋯</button>
+              <button onClick={function(e){ setMenuFor(menuFor === dishMenuKey ? null : dishMenuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions" className="se-btn"
+                style={iconBtn}><Icon name="more" size={18} strokeWidth={2} /></button>
               {menuFor === dishMenuKey && (
-                <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={200}>
+                <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={230}>
                     {/* Same control as a section's, against dishes_master.image_url.
                         Does NOT appear in the printed menu — that has no per-dish
                         photograph — it's the picture on the dish card in Menu Builder. */}
-                    <label style={{ ...menuItemStyle, borderTop: 0, cursor: photoBusy === dish.name ? 'wait' : 'pointer' }}>
+                    <label className="se-menu-item" style={{ ...menuItemBase, borderTop: 0, cursor: photoBusy === dish.name ? 'wait' : 'pointer' }}>
                       <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoBusy === dish.name}
                         onChange={function(e){ uploadDishPhoto(dish.name, e.target.files && e.target.files[0]); e.target.value = ''; setMenuFor(null); }} />
-                      📷 {dish.image_url ? 'Replace dish photo' : 'Add dish photo'}
+                      <Icon name="camera" size={16} strokeWidth={1.9} /> {dish.image_url ? 'Replace dish photo' : 'Add dish photo'}
                     </label>
                     {!isUnassigned && (
-                      <button onClick={function(){ setMenuFor(null); removeDishFromSection(dish.name, sectionId); }}
+                      <button className="se-menu-item se-menu-danger" onClick={function(){ setMenuFor(null); removeDishFromSection(dish.name, sectionId); }}
                         title={otherIds.length > 0 ? 'It stays in its other sections' : 'Falls to Unassigned'}
-                        style={{ ...menuItemStyle, color: C.red }}>🗑 Remove from this section</button>
+                        style={{ ...menuItemBase, color: K.danger }}><Icon name="trash" size={16} strokeWidth={1.9} /> Remove from this section</button>
                     )}
                 </FloatingMenu>
               )}
@@ -1198,81 +1304,126 @@ function DishSectionsEditor(props) {
   }
 
   function sectionRow(sec, drag, isSub) {
-    const dishes = dishesBySection[sec.id] || [];
-    const isExpanded = expanded.has(sec.id);
+    const view = secView(sec, isSub);
+    if (!view.show) return null;
+    const dishesAll = dishesBySection[sec.id] || [];
+    const dishes = view.dishes;
+    const isExpanded = expanded.has(sec.id) || view.forceOpen;
     const isRenaming = renamingId === sec.id;
     const otherCount = sections.length - 1;
     const printPos = Math.floor((sec.sort_order || 0) / 10);
-    const subs = isSub ? [] : (subsByParent[sec.id] || []);
+    const subs = view.subs;
     const addingSub = addingSubFor === sec.id;
+    const filteredDishes = searching && dishes.length !== dishesAll.length;
     // V73: drag ref/style applied to outer container; listeners applied to grip handle only.
     return (
-      <div ref={drag ? drag.ref : undefined} style={{ ...(drag ? drag.style : null), background: C.surface, border: '0.5px solid ' + C.border, borderRadius: 12, overflow: 'hidden', marginBottom: isSub ? 8 : 10, marginLeft: isSub ? 28 : 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '13px 16px' }}>
+      <div ref={drag ? drag.ref : undefined} className="se-card"
+        style={{ ...(drag ? drag.style : null), backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', marginBottom: isSub ? 10 : 14, marginLeft: isSub ? 36 : 0, boxShadow: isSub ? 'none' : '0 1px 3px rgba(17,28,51,.10)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', rowGap: 8, gap: 12, padding: isSub ? '13px 4px 13px 18px' : '16px 20px', minHeight: isSub ? 64 : 70, boxSizing: 'border-box' }}>
           {isAdmin && drag && (
             <span {...drag.dragAttrs} {...drag.dragListeners}
               title="Drag to reorder"
-              style={{ cursor: 'grab', userSelect: 'none', padding: '2px 5px', fontSize: 14, color: C.muted, lineHeight: 1, touchAction: 'none' }}>
-              ⋮⋮
+              style={{ cursor: 'grab', userSelect: 'none', display: 'inline-flex', color: K.textFaint, touchAction: 'none' }}>
+              <Icon name="grip" size={18} strokeWidth={2} />
             </span>
           )}
-          <span style={{ cursor: 'pointer', color: C.muted, fontSize: 12, padding: '0 2px' }} onClick={function(){ toggleExpand(sec.id); }}>
-            {isExpanded ? '▾' : '▸'}
+          <span style={{ cursor: 'pointer', color: K.textMuted, display: 'inline-flex', padding: 2 }} onClick={function(){ toggleExpand(sec.id); }}>
+            <Icon name={isExpanded ? 'chevronD' : 'chevronR'} size={17} strokeWidth={2.2} />
           </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 28, height: 24, padding: '0 7px', borderRadius: 6, background: C.darkCard, fontSize: 12, fontWeight: 500, color: C.muted }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 30, height: 30, padding: '0 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brand, fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', boxSizing: 'border-box' }}>
             {printPos}
           </span>
           {isRenaming ? (
             <>
-              <input value={renameValue} onChange={function(e){ setRenameValue(e.target.value); }} autoFocus
+              <input value={renameValue} onChange={function(e){ setRenameValue(e.target.value); }} autoFocus className="se-search"
                 onKeyDown={function(e){ if (e.key === 'Enter') renameSection(sec.id); if (e.key === 'Escape') { setRenamingId(null); setRenameValue(''); } }}
-                style={{ flex: 1, padding: '3px 8px', border: '1px solid ' + C.border, borderRadius: 6, fontSize: 13 }} />
-              <button onClick={function(){ renameSection(sec.id); }} disabled={saving} style={{ fontSize: 11, padding: '4px 10px', background: C.green, color: '#fff', border: 0, borderRadius: 6, cursor: 'pointer' }}>Save</button>
-              <button onClick={function(){ setRenamingId(null); setRenameValue(''); }} style={{ fontSize: 11, padding: '4px 10px', background: 'transparent', color: C.muted, border: '1px solid ' + C.border, borderRadius: 6, cursor: 'pointer' }}>Cancel</button>
+                style={{ ...textInput, flex: 1, padding: '8px 12px' }} />
+              <button onClick={function(){ renameSection(sec.id); }} disabled={saving} className="se-btn" style={{ ...brandBtn(saving), padding: '9px 18px' }}>Save</button>
+              <button onClick={function(){ setRenamingId(null); setRenameValue(''); }} className="se-btn" style={{ ...ghostPill, padding: '9px 16px' }}>Cancel</button>
             </>
           ) : (
             <>
-              <span style={{ fontSize: 14, fontWeight: 500, color: C.text, flex: 1, cursor: 'pointer' }} onClick={function(){ toggleExpand(sec.id); }}>{sec.name}</span>
-              {sec.sop_category_hint && <span style={{ fontSize: 11, padding: '3px 9px', borderRadius: 999, background: '#E7F0F7', color: '#1E5A8F', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>SOP · {sec.sop_category_hint}</span>}
+              <span style={{ fontSize: isSub ? 15 : 16.5, fontWeight: isSub ? 600 : 700, color: K.text, flex: 1, minWidth: 140, cursor: 'pointer', lineHeight: 1.3 }} onClick={function(){ toggleExpand(sec.id); }}>{hl(sec.name)}</span>
+              <div className="se-slot-sop" style={{ width: 230, flexShrink: 0, minWidth: 0, display: 'flex', justifyContent: 'flex-end' }}>
+                {sec.sop_category_hint && <span title={'SOP · ' + sec.sop_category_hint} style={{ fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: K.rPill, background: K.okBg, color: K.ok, border: '1px solid ' + K.okBorder, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>SOP · {sec.sop_category_hint}</span>}
+              </div>
               {isAdmin && (
-                <select value={sec.sales_dept || ''}
-                  onChange={function(e){ setSalesDept(sec.id, e.target.value); }}
-                  title="Which Menu Builder sidebar tab shows this section"
-                  style={{ fontSize: 11, padding: '3px 8px', border: '1px solid ' + C.border, borderRadius: 999, background: sec.sales_dept ? '#F4EEDA' : C.surface, color: sec.sales_dept ? '#7A5B12' : C.muted, cursor: 'pointer', fontWeight: sec.sales_dept ? 600 : 400 }}>
-                  <option value="">→ Kitchen tab (default)</option>
-                  {SALES_DEPTS.filter(function(d){ return ITEM_HAVING_DEPTS.indexOf(d.id) >= 0; }).map(function(d){
-                    return <option key={d.id} value={d.id}>→ {d.name} tab</option>;
-                  })}
-                </select>
+                (function(){
+                  const deptOptions = [{ id: '', label: '→ Kitchen tab (default)' }].concat(
+                    SALES_DEPTS.filter(function(d){ return ITEM_HAVING_DEPTS.indexOf(d.id) >= 0; }).map(function(d){ return { id: d.id, label: '→ ' + d.name + ' tab' }; })
+                  );
+                  const cur = deptOptions.filter(function(o){ return o.id === (sec.sales_dept || ''); })[0] || deptOptions[0];
+                  const deptKey = 'dept:' + sec.id;
+                  const open = deptMenuFor === deptKey;
+                  return (
+                    <div style={{ position: 'relative', flexShrink: 0 }}>
+                      <button onClick={function(e){ setDeptMenuFor(open ? null : deptKey); setDeptMenuPos(e.currentTarget.getBoundingClientRect()); }}
+                        title="Which Menu Builder sidebar tab shows this section" className="se-select"
+                        style={{ width: 210, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontFamily: K.fontBody, fontSize: 12.5, height: 34, padding: '0 12px 0 14px', boxSizing: 'border-box',
+                          border: '1px solid ' + (open ? K.brand : (sec.sales_dept ? K.warnBorder : K.lineStrong)), borderRadius: K.rPill,
+                          background: sec.sales_dept ? K.warnBg : K.surface, color: sec.sales_dept ? K.warn : K.textMuted, cursor: 'pointer', fontWeight: sec.sales_dept ? 700 : 500,
+                          boxShadow: open ? '0 0 0 4px rgba(28,61,43,.14)' : 'none' }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cur.label}</span>
+                        <Icon name="chevronD" size={15} strokeWidth={2.2} />
+                      </button>
+                      {open && (
+                        <FloatingMenu anchorRect={deptMenuPos} onClose={function(){ setDeptMenuFor(null); }} width={250}>
+                          <div style={{ padding: '12px 16px 10px', ...KT.label, color: K.textMuted, borderBottom: '1px solid ' + K.lineSoft }}>Show in Menu Builder tab</div>
+                          {deptOptions.map(function(o){
+                            const on = o.id === (sec.sales_dept || '');
+                            return (
+                              <button key={o.id || 'default'} className="se-menu-item"
+                                onClick={function(){ setDeptMenuFor(null); if (!on) setSalesDept(sec.id, o.id); }}
+                                style={{ ...menuItemBase, justifyContent: 'space-between', borderTop: 0, borderBottom: '1px solid ' + K.lineSoft, ...(on ? { background: K.brandBg, color: K.brand, fontWeight: 700 } : null) }}>
+                                <span>{o.label}</span>
+                                {on && <Icon name="check" size={16} strokeWidth={2.4} />}
+                              </button>
+                            );
+                          })}
+                        </FloatingMenu>
+                      )}
+                    </div>
+                  );
+                })()
               )}
-              <span style={{ fontSize: 12, color: C.muted }}>{dishes.length} dish{dishes.length === 1 ? '' : 'es'}</span>
+              <div style={{ width: 108, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: K.rPill, background: dishesAll.length === 0 ? K.idleBg : K.surfaceAlt, color: dishesAll.length === 0 ? K.textFaint : K.textBody, border: '1px solid ' + (dishesAll.length === 0 ? K.idleBorder : K.line), whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                {filteredDishes ? dishes.length + ' of ' + dishesAll.length : dishesAll.length} dish{dishesAll.length === 1 ? '' : 'es'}
+              </span>
+              </div>
+              <div style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+                {!isSub && (subsByParent[sec.id] || []).length > 0 && (
+                  <span title="Dishes can also live inside this section's subsections" style={{ fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, whiteSpace: 'nowrap' }}>
+                    {(subsByParent[sec.id] || []).length} subsection{(subsByParent[sec.id] || []).length === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
               {isAdmin && (function(){
                 const menuKey = 'sec:' + sec.id;
-                const menuItemStyle = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '9px 14px', fontSize: 13, color: C.text };
                 return (
                   <div style={{ position: 'relative', flexShrink: 0 }}>
-                    <button onClick={function(e){ setMenuFor(menuFor === menuKey ? null : menuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions"
-                      style={{ background: 'transparent', border: 0, cursor: 'pointer', padding: '3px 9px', fontSize: 16, color: C.muted, borderRadius: 5, lineHeight: 1 }}>⋯</button>
+                    <button onClick={function(e){ setMenuFor(menuFor === menuKey ? null : menuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions" className="se-btn"
+                      style={iconBtn}><Icon name="more" size={19} strokeWidth={2} /></button>
                     {menuFor === menuKey && (
-                      <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={220}>
-                          <label style={{ ...menuItemStyle, borderTop: 0, cursor: photoBusy === sec.id ? 'wait' : 'pointer' }}>
+                      <FloatingMenu anchorRect={menuPos} onClose={function(){ setMenuFor(null); }} minWidth={250}>
+                          <label className="se-menu-item" style={{ ...menuItemBase, borderTop: 0, cursor: photoBusy === sec.id ? 'wait' : 'pointer' }}>
                             <input type="file" accept="image/*" style={{ display: 'none' }} disabled={photoBusy === sec.id}
                               onChange={function(e){ uploadSectionPhoto(sec, e.target.files && e.target.files[0]); e.target.value = ''; setMenuFor(null); }} />
-                            📷 {sec.image_url ? 'Replace section photo' : 'Add section photo'}
+                            <Icon name="camera" size={16} strokeWidth={1.9} /> {sec.image_url ? 'Replace section photo' : 'Add section photo'}
                           </label>
                           {sec.image_url && (
-                            <button onClick={function(){ clearSectionPhoto(sec); setMenuFor(null); }} style={menuItemStyle}>🗑 Remove section photo</button>
+                            <button className="se-menu-item se-menu-danger" onClick={function(){ clearSectionPhoto(sec); setMenuFor(null); }} style={{ ...menuItemBase, color: K.danger }}><Icon name="trash" size={16} strokeWidth={1.9} /> Remove section photo</button>
                           )}
-                          <button onClick={function(){ setExpanded(function(prev){ return new Set(prev).add(sec.id); }); setDishPickerFor(sec.id); setDishPickerSearch(''); setMenuFor(null); }}
-                            style={menuItemStyle}>+ Add dish</button>
+                          <button className="se-menu-item" onClick={function(){ setExpanded(function(prev){ return new Set(prev).add(sec.id); }); setDishPickerFor(sec.id); setDishPickerSearch(''); setMenuFor(null); }}
+                            style={menuItemBase}><Icon name="plus" size={16} strokeWidth={2.2} /> Add dish</button>
                           {!isSub && (
-                            <button onClick={function(){ setAddingSubFor(sec.id); setNewSubName(''); setMenuFor(null); }} style={menuItemStyle}>⊞ Add subsection</button>
+                            <button className="se-menu-item" onClick={function(){ setAddingSubFor(sec.id); setNewSubName(''); setMenuFor(null); }} style={menuItemBase}><Icon name="layers" size={16} strokeWidth={1.9} /> Add subsection</button>
                           )}
-                          <button onClick={function(){ setRenamingId(sec.id); setRenameValue(sec.name); setMenuFor(null); }} style={menuItemStyle}>✎ Rename</button>
-                          <button onClick={function(){ if (otherCount > 0) { setMergeModal({ sourceId: sec.id, sourceName: sec.name, dishCount: dishes.length }); setMergeTargetId(''); } setMenuFor(null); }}
+                          <button className="se-menu-item" onClick={function(){ setRenamingId(sec.id); setRenameValue(sec.name); setMenuFor(null); }} style={menuItemBase}><Icon name="pencil" size={16} strokeWidth={1.9} /> Rename</button>
+                          <button className="se-menu-item" onClick={function(){ if (otherCount > 0) { setMergeModal({ sourceId: sec.id, sourceName: sec.name, dishCount: dishesAll.length }); setMergeTargetId(''); } setMenuFor(null); }}
                             disabled={otherCount === 0}
-                            style={{ ...menuItemStyle, cursor: otherCount === 0 ? 'not-allowed' : 'pointer', opacity: otherCount === 0 ? 0.4 : 1 }}>⇄ Merge into another section</button>
-                          <button onClick={function(){ setMenuFor(null); deleteSection(sec); }} style={{ ...menuItemStyle, color: C.red }}>🗑 Delete section</button>
+                            style={{ ...menuItemBase, cursor: otherCount === 0 ? 'not-allowed' : 'pointer', opacity: otherCount === 0 ? 0.4 : 1 }}><Icon name="shuffle" size={16} strokeWidth={1.9} /> Merge into another section</button>
+                          <button className="se-menu-item se-menu-danger" onClick={function(){ setMenuFor(null); deleteSection(sec); }} style={{ ...menuItemBase, color: K.danger }}><Icon name="trash" size={16} strokeWidth={1.9} /> Delete section</button>
                       </FloatingMenu>
                     )}
                   </div>
@@ -1282,23 +1433,27 @@ function DishSectionsEditor(props) {
           )}
         </div>
         {isExpanded && dishes.length > 0 && (
-          <div style={{ borderTop: '0.5px solid ' + C.borderLight, maxHeight: 420, overflowY: 'auto' }}>
-            <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={function(event){ onDishDragEnd(sec.id, event); }}>
-              <SortableContext items={dishes.map(function(d){ return d.name; })} strategy={verticalListSortingStrategy}>
-                {dishes.map(function(d, di){
-                  return (
-                    <SortableItem key={d.name} id={d.name}>
-                      {function(drag){ return dishRow(d, sec.id, di, dishes.length, drag); }}
-                    </SortableItem>
-                  );
-                })}
-              </SortableContext>
-            </DndContext>
+          <div className="se-scroll" style={{ borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, maxHeight: 440, overflowY: 'auto' }}>
+            {dragOff ? (
+              dishes.map(function(d, di){ return <React.Fragment key={d.name}>{dishRow(d, sec.id, di, dishes.length, null)}</React.Fragment>; })
+            ) : (
+              <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={function(event){ onDishDragEnd(sec.id, event); }}>
+                <SortableContext items={dishes.map(function(d){ return d.name; })} strategy={verticalListSortingStrategy}>
+                  {dishes.map(function(d, di){
+                    return (
+                      <SortableItem key={d.name} id={d.name}>
+                        {function(drag){ return dishRow(d, sec.id, di, dishes.length, drag); }}
+                      </SortableItem>
+                    );
+                  })}
+                </SortableContext>
+              </DndContext>
+            )}
           </div>
         )}
-        {isExpanded && dishes.length === 0 && (
-          <div style={{ borderTop: '0.5px solid ' + C.borderLight, padding: '10px 12px', fontSize: 11, color: C.muted, fontStyle: 'italic' }}>
-            No dishes assigned yet — use "+ Add dish" above (it also finds a dish that's already in another section).
+        {isExpanded && dishes.length === 0 && subs.length === 0 && (
+          <div style={{ borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, padding: '16px 20px', fontSize: 13, color: K.textMuted, fontStyle: 'italic' }}>
+            No dishes assigned yet — use "Add dish" from the ⋯ menu (it also finds a dish that's already in another section).
           </div>
         )}
         {isExpanded && dishPickerFor === sec.id && (function(){
@@ -1310,135 +1465,181 @@ function DishSectionsEditor(props) {
           });
           const shown = q ? matches : matches.slice(0, 50);
           return (
-            <div style={{ borderTop: '0.5px solid ' + C.borderLight, padding: '10px 12px 12px ' + (isSub ? '0' : '12px') }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-                <input autoFocus value={dishPickerSearch} onChange={function(e){ setDishPickerSearch(e.target.value); }}
+            <div style={{ borderTop: '1px solid ' + K.lineSoft, padding: '16px 20px 18px', background: K.surface }}>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
+                <input autoFocus value={dishPickerSearch} onChange={function(e){ setDishPickerSearch(e.target.value); }} className="se-search"
                   placeholder={'Search all ' + allDishNames.length + ' dishes…'}
-                  style={{ flex: 1, padding: '6px 10px', border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12.5, boxSizing: 'border-box' }} />
-                <button onClick={function(){ setDishPickerFor(null); }}
-                  style={{ padding: '6px 12px', background: 'transparent', color: C.muted, border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Done</button>
+                  style={{ ...textInput, flex: 1 }} />
+                <button onClick={function(){ setDishPickerFor(null); }} className="se-btn"
+                  style={{ ...ghostPill, padding: '11px 18px', fontSize: 13.5 }}>Done</button>
               </div>
-              <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid ' + C.borderLight, borderRadius: 7 }}>
-                {shown.map(function(name){
+              <div className="se-scroll" style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd }}>
+                {shown.map(function(name, i){
                   const elsewhere = ((dishAssignments[name] && dishAssignments[name].sections) || []).length > 0;
                   return (
-                    <button key={name} onClick={function(){ addDishToSection(name, sec.id); }}
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '7px 10px', fontSize: 12.5, color: C.text }}>
+                    <button key={name} className="se-menu-item" onClick={function(){ addDishToSection(name, sec.id); }}
+                      style={{ ...menuItemBase, justifyContent: 'space-between', borderTop: i === 0 ? 0 : '1px solid ' + K.lineSoft }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
-                      {elsewhere && <span style={{ fontSize: 10, color: C.muted, flexShrink: 0 }}>already elsewhere</span>}
+                      {elsewhere && <span style={{ fontSize: 11.5, color: K.textMuted, flexShrink: 0, fontWeight: 600 }}>already elsewhere</span>}
                     </button>
                   );
                 })}
                 {shown.length === 0 && (
-                  <div style={{ padding: 10, fontSize: 11.5, color: C.muted, fontStyle: 'italic' }}>
+                  <div style={{ padding: 14, fontSize: 13, color: K.textMuted, fontStyle: 'italic' }}>
                     {q ? 'No match' : 'Every dish is already in this section'}
                   </div>
                 )}
               </div>
               {!q && matches.length > shown.length && (
-                <div style={{ fontSize: 10.5, color: C.faint, marginTop: 4 }}>+{matches.length - shown.length} more — type to narrow</div>
+                <div style={{ fontSize: 12, color: K.textFaint, marginTop: 8 }}>+{matches.length - shown.length} more — type to narrow</div>
               )}
             </div>
           );
         })()}
         {!isSub && isExpanded && subs.length > 0 && (
-          <div style={{ borderTop: '0.5px solid ' + C.borderLight, padding: '8px 12px 8px 0', maxHeight: 460, overflowY: 'auto' }}>
-            <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={function(event){ onSubDragEnd(sec.id, event); }}>
-              <SortableContext items={subs.map(function(s){ return s.id; })} strategy={verticalListSortingStrategy}>
-                {subs.map(function(sub){
-                  return (
-                    <SortableItem key={sub.id} id={sub.id}>
-                      {function(drag){ return sectionRow(sub, drag, true); }}
-                    </SortableItem>
-                  );
-                })}
-              </SortableContext>
-            </DndContext>
+          <div className="se-scroll" style={{ borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, padding: '14px 16px 4px 0', maxHeight: 520, overflowY: 'auto' }}>
+            {dragOff ? (
+              subs.map(function(sub){ return <React.Fragment key={sub.id}>{sectionRow(sub, null, true)}</React.Fragment>; })
+            ) : (
+              <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={function(event){ onSubDragEnd(sec.id, event); }}>
+                <SortableContext items={subs.map(function(s){ return s.id; })} strategy={verticalListSortingStrategy}>
+                  {subs.map(function(sub){
+                    return (
+                      <SortableItem key={sub.id} id={sub.id}>
+                        {function(drag){ return sectionRow(sub, drag, true); }}
+                      </SortableItem>
+                    );
+                  })}
+                </SortableContext>
+              </DndContext>
+            )}
           </div>
         )}
         {!isSub && addingSub && (
-          <div style={{ borderTop: '0.5px solid ' + C.borderLight, padding: '10px 12px 10px 40px', display: 'flex', gap: 6 }}>
-            <input value={newSubName} onChange={function(e){ setNewSubName(e.target.value); }} placeholder="Subsection name…" autoFocus
+          <div style={{ borderTop: '1px solid ' + K.lineSoft, padding: '14px 20px 16px 52px', display: 'flex', gap: 10, flexWrap: 'wrap', background: K.surface }}>
+            <input value={newSubName} onChange={function(e){ setNewSubName(e.target.value); }} placeholder="Subsection name…" autoFocus className="se-search"
               onKeyDown={function(e){ if (e.key === 'Enter') addSection(sec.id); if (e.key === 'Escape') { setAddingSubFor(null); setNewSubName(''); } }}
-              style={{ flex: 1, padding: '5px 10px', border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, minWidth: 160 }} />
-            <button onClick={function(){ addSection(sec.id); }} disabled={saving || !newSubName.trim()}
-              style={{ padding: '5px 12px', background: C.green, color: '#fff', border: 0, borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: saving || !newSubName.trim() ? 'not-allowed' : 'pointer' }}>Save</button>
-            <button onClick={function(){ setAddingSubFor(null); setNewSubName(''); }}
-              style={{ padding: '5px 12px', background: 'transparent', color: C.muted, border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+              style={{ ...textInput, flex: 1, minWidth: 200 }} />
+            <button onClick={function(){ addSection(sec.id); }} disabled={saving || !newSubName.trim()} className="se-btn"
+              style={brandBtn(saving || !newSubName.trim())}>Save</button>
+            <button onClick={function(){ setAddingSubFor(null); setNewSubName(''); }} className="se-btn"
+              style={{ ...ghostPill, padding: '11px 18px', fontSize: 13.5 }}>Cancel</button>
           </div>
         )}
       </div>
     );
   }
 
+  const modalShell = { position: 'fixed', inset: 0, background: K.modalScrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 };
+  const modalCard = { background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, fontFamily: K.fontBody, boxShadow: K.shadowLift };
+
   return (
-    <div style={{ padding: '4px 0' }}>
+    <div style={{ padding: '4px 0', fontFamily: K.fontBody }}>
+      <style>{
+        '.se-card{transition:box-shadow .15s ease}' +
+        '.se-card:hover{box-shadow:' + K.shadowLift + ' !important}' +
+        '.se-row{transition:background .12s ease}' +
+        '.se-row:not(.is-picked):hover{background:' + K.brandBg + ' !important}' +
+        '.se-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease,background .12s ease}' +
+        '.se-btn:hover:not(:disabled){filter:brightness(.93);transform:translateY(-1px);box-shadow:0 6px 16px rgba(17,28,51,.18)}' +
+        '.se-select:hover{border-color:' + K.brand + ' !important}' +
+        '.se-search{transition:border-color .12s ease,box-shadow .12s ease}' +
+        '.se-search.se-search:focus{outline:none !important;border-color:' + K.brand + ' !important;box-shadow:0 0 0 4px rgba(28,61,43,.14) !important}' +
+        '.se-search::placeholder{color:' + K.textFaint + '}' +
+        '.se-menu-item{transition:background .12s ease}' +
+        '.se-menu-item:hover:not(:disabled),.se-menu-item:focus-visible{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important;outline:none}' +
+        '.se-menu-item.se-menu-danger:hover:not(:disabled),.se-menu-item.se-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
+        '.se-chip{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
+        '.se-chip:hover{filter:brightness(.94);transform:translateY(-1px)}' +
+        '.se-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}'
+      }</style>
+
       {loadError && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: C.redBg, border: '0.5px solid ' + C.red, borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 12.5, color: C.red }}>
-          <span style={{ flex: 1 }}>⚠ {loadError}</span>
-          <button onClick={loadData}
-            style={{ padding: '5px 12px', borderRadius: 6, background: C.red, border: 'none', color: '#fff', fontSize: 11.5, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: K.dangerBg, border: '1px solid ' + K.dangerBorder, borderRadius: K.rMd, padding: '14px 18px', marginBottom: 16, fontSize: 14, color: K.danger }}>
+          <Icon name="alert" size={18} strokeWidth={1.9} />
+          <span style={{ flex: 1 }}>{loadError}</span>
+          <button onClick={loadData} className="se-btn"
+            style={{ ...brandBtn(false), background: K.danger, boxShadow: 'none', padding: '9px 18px', fontSize: 13 }}>
             Retry
           </button>
         </div>
       )}
 
-      {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: C.darkCard, borderRadius: 8, marginBottom: 12, fontSize: 12, flexWrap: 'wrap' }}>
-        <span style={{ color: C.muted }}>
-          <b style={{ color: C.text }}>Dish catalogue</b>
-          {' · '}{topSections.length} sections{sections.length > topSections.length ? ' (' + (sections.length - topSections.length) + ' subsections)' : ''}
-          {unassignedList.length > 0 && <> · <span style={{ color: C.red, fontWeight: 500 }}>{unassignedList.length} unassigned</span></>}
+      {/* Header card: title, live counts, and the Add-section control */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 22px', backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: '0 1px 3px rgba(17,28,51,.10)', marginBottom: 14, flexWrap: 'wrap' }}>
+        <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Icon name="layers" size={21} strokeWidth={1.9} />
         </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>Dish catalogue</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{topSections.length} sections</span>
+            {sections.length > topSections.length && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{sections.length - topSections.length} subsections</span>}
+            <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder }}>{allDishNames.length} dishes</span>
+            {unassignedList.length > 0 && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.dangerBg, color: K.danger, border: '1px solid ' + K.dangerBorder }}>{unassignedList.length} unassigned</span>}
+          </div>
+        </div>
         <div style={{ flex: 1 }} />
-        {isAdmin && !addingSection && (
-          <button onClick={function(){ setAddingSection(true); }}
-            style={{ padding: '6px 14px', background: C.gold, color: '#fff', border: 0, borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-            + Add section
+        {isAdmin && (
+          <button onClick={function(){ setAddError(''); setNewSectionName(''); setAddingSection(true); }} className="se-btn" style={brandBtn(false)}>
+            <Icon name="plus" size={15} strokeWidth={2.4} /> Add section
           </button>
-        )}
-        {isAdmin && addingSection && (
-          <>
-            <input value={newSectionName} onChange={function(e){ setNewSectionName(e.target.value); }} placeholder="Section name…" autoFocus
-              onKeyDown={function(e){ if (e.key === 'Enter') addSection(); if (e.key === 'Escape') { setAddingSection(false); setNewSectionName(''); } }}
-              style={{ padding: '5px 10px', border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, minWidth: 200 }} />
-            {/* Wrapped, not passed by reference: onClick hands the handler a
-                click event, which arrives as parentId and makes addSection
-                treat a top-level section as a subsection.
-                The disabled state is painted, not just declared — it used to
-                keep the full green fill and only change the cursor, so an empty
-                field left a button that looked live and did nothing. */}
-            <button onClick={function(){ addSection(); }} disabled={saving || !newSectionName.trim()}
-              style={{ padding: '5px 12px', color: '#fff', border: 0, borderRadius: 6, fontSize: 12, fontWeight: 500,
-                background: saving || !newSectionName.trim() ? C.border : C.green,
-                opacity: saving || !newSectionName.trim() ? 0.75 : 1,
-                cursor: saving || !newSectionName.trim() ? 'not-allowed' : 'pointer' }}>
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-            <button onClick={function(){ setAddingSection(false); setNewSectionName(''); setAddError(''); }}
-              style={{ padding: '5px 12px', background: 'transparent', color: C.muted, border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Cancel</button>
-            {addError && <span style={{ color: C.red, fontSize: 11.5 }}>{addError}</span>}
-          </>
         )}
       </div>
 
-      {loading && !hasLoadedOnce && <div style={{ padding: 30, textAlign: 'center', color: C.muted, fontSize: 12 }}>Loading…</div>}
+      {/* Smart search — sections, subsections and dishes in one box */}
+      <div style={{ marginBottom: 18 }}>
+        <div style={{ position: 'relative' }}>
+          <span style={{ position: 'absolute', left: 20, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={20} strokeWidth={2} /></span>
+          <input ref={searchRef} value={searchQ} onChange={function(e){ setSearchQ(e.target.value); }} className="se-search"
+            onKeyDown={function(e){ if (e.key === 'Escape') { setSearchQ(''); e.currentTarget.blur(); } }}
+            placeholder="Search sections, subsections or dishes…"
+            style={{ width: '100%', height: 54, padding: '0 108px 0 54px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 16, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 3px rgba(17,28,51,.10)' }} />
+          <div style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {searching ? (
+              <button onClick={function(){ setSearchQ(''); if (searchRef.current) searchRef.current.focus(); }} className="se-btn" title="Clear search (Esc)"
+                style={{ ...ghostPill, padding: '8px 14px', fontSize: 12.5 }}><Icon name="close" size={13} strokeWidth={2.4} /> Clear</button>
+            ) : (
+              <span title="Press / to jump here" style={{ fontSize: 12, fontWeight: 700, color: K.textMuted, padding: '5px 10px', borderRadius: K.rSm, background: K.idleBg, border: '1px solid ' + K.idleBorder, fontFamily: 'monospace' }}>/</span>
+            )}
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          {[['all', 'All', topSections.length], ['filled', 'With dishes', filledCount], ['empty', 'Empty', emptyCount]].map(function(c){
+            const on = statusFilter === c[0];
+            return (
+              <button key={c[0]} onClick={function(){ setStatusFilter(c[0]); }} className="se-chip"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 38, padding: '0 16px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, fontWeight: on ? 700 : 600, lineHeight: 1, cursor: 'pointer',
+                  background: on ? K.brand : K.surface, color: on ? '#fff' : K.textBody, border: '1px solid ' + (on ? K.brand : K.lineStrong), boxShadow: on ? '0 4px 12px rgba(28,61,43,.18)' : '0 1px 2px rgba(17,28,51,.06)' }}>
+                {c[1]} <span style={{ fontVariantNumeric: 'tabular-nums', opacity: on ? 1 : 0.7 }}>{c[2]}</span>
+              </button>
+            );
+          })}
+          <span style={{ fontSize: 13.5, color: K.textMuted, marginLeft: 4 }}>
+            {searching
+              ? <><b style={{ color: K.text }}>{visibleTop.length}</b> section{visibleTop.length === 1 ? '' : 's'} · <b style={{ color: K.text }}>{dishMatchTotal}</b> dish{dishMatchTotal === 1 ? '' : 'es'} match “{searchQ.trim()}”{dragOff ? ' · drag-reorder is off while searching' : ''}</>
+              : <>Words can be in any order — e.g. “paneer tikka” finds “Tikka Paneer”.{statusFilter !== 'all' ? ' · drag-reorder is off while filtering' : ''}</>}
+          </span>
+        </div>
+      </div>
+
+      {loading && !hasLoadedOnce && <div style={{ padding: 40, textAlign: 'center', color: K.textMuted, fontSize: 14 }}>Loading…</div>}
 
       {hasLoadedOnce && !loading && sections.length === 0 && (
-        <div style={{ padding: 30, textAlign: 'center', color: C.muted, fontSize: 12, background: C.surface, border: '0.5px dashed ' + C.border, borderRadius: 10 }}>
-          No sections defined yet. Click <b>+ Add section</b> to create the first one.
+        <div style={{ padding: 40, textAlign: 'center', color: K.textMuted, fontSize: 14, background: K.surface, border: '1px dashed ' + K.lineStrong, borderRadius: K.rLg }}>
+          No sections defined yet. Click <b>Add section</b> to create the first one.
         </div>
       )}
 
       {/* V73: bulk-move toolbar */}
       {isAdmin && bulkSel.size > 0 && (
-        <div style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 10, padding: '10px 14px', background: '#EAF2FA', border: '1.5px solid #7FA9D4', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#1E5A8F' }}>{bulkSel.size} selected</span>
-          <span style={{ fontSize: 12, color: C.muted }}>· Add to:</span>
+        <div style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 14, padding: '12px 18px', background: K.brandSoft, border: '1px solid ' + K.brandBorder, borderRadius: K.rMd, boxShadow: '0 6px 18px rgba(17,28,51,.14)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 14, fontWeight: 800, color: K.brand }}>{bulkSel.size} selected</span>
+          <span style={{ fontSize: 13.5, color: K.textMuted }}>· Add to:</span>
           <select value=""
             onChange={function(e){ const v = e.target.value; if (v) bulkMoveTo(v); e.target.value = ''; }}
             title="Additive — adds every selected dish to the picked section without touching any section it's already in"
-            style={{ padding: '5px 10px', borderRadius: 6, border: '1px solid #7FA9D4', background: C.surface, fontSize: 12, color: C.text, cursor: 'pointer', fontWeight: 600 }}>
+            style={{ height: 38, padding: '0 14px', borderRadius: K.rPill, border: '1px solid ' + K.brandBorder, background: K.surface, fontFamily: K.fontBody, fontSize: 13.5, color: K.text, cursor: 'pointer', fontWeight: 600 }}>
             <option value="">— pick section —</option>
             {flatSectionOptions().map(function(o){
               return <option key={o.id} value={o.id}>{o.label}</option>;
@@ -1446,63 +1647,80 @@ function DishSectionsEditor(props) {
             <option value="__unassign__">— Remove from every section —</option>
           </select>
           {props.onMergeDishes && (
-            <button onClick={openDishMerge}
+            <button onClick={openDishMerge} className="se-btn"
               title={bulkSel.size === 1 ? 'Rename this dish (updates every package that uses it)' : 'Merge selected dishes into one canonical name (updates every package)'}
-              style={{ padding: '5px 12px', borderRadius: 6, background: C.wine, border: 'none', color: '#fff', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
-              🔀 {bulkSel.size === 1 ? 'Rename' : 'Merge'}
+              style={{ ...ghostPill, border: '1px solid ' + K.brandBorder, color: K.brand, height: 38, padding: '0 16px' }}>
+              <Icon name="layers" size={14} strokeWidth={1.9} /> {bulkSel.size === 1 ? 'Rename' : 'Merge'}
             </button>
           )}
-          <button onClick={clearBulk}
-            style={{ marginLeft: 'auto', padding: '5px 12px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+          <button onClick={clearBulk} className="se-btn"
+            style={{ ...ghostPill, marginLeft: 'auto', height: 38, padding: '0 16px', color: K.textMuted }}>
             Clear
           </button>
         </div>
       )}
 
-      {hasLoadedOnce && topSections.length > 0 && (
-        <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={onSectionDragEnd}>
-          <SortableContext items={topSectionIds} strategy={verticalListSortingStrategy}>
-            {topSections.map(function(sec){
-              return (
-                <SortableItem key={sec.id} id={sec.id}>
-                  {function(drag){ return sectionRow(sec, drag, false); }}
-                </SortableItem>
-              );
+      {searching && hasLoadedOnce && visibleTop.length === 0 && unassignedShown.length === 0 && (
+        <div style={{ padding: '44px 20px', textAlign: 'center', background: K.surface, border: '1px dashed ' + K.lineStrong, borderRadius: K.rLg }}>
+          <div style={{ width: 56, height: 56, borderRadius: '50%', background: K.idleBg, color: K.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px' }}><Icon name="search" size={24} strokeWidth={1.8} /></div>
+          <div style={{ ...KT.sectionHead, fontSize: 22, color: K.text }}>Nothing matches “{searchQ.trim()}”</div>
+          <div style={{ fontSize: 14, color: K.textMuted, margin: '6px 0 16px' }}>Try fewer words, or check the spelling.</div>
+          <button onClick={function(){ setSearchQ(''); }} className="se-btn" style={brandBtn(false)}>Clear search</button>
+        </div>
+      )}
+
+      {hasLoadedOnce && visibleTop.length > 0 && (
+        dragOff ? (
+          <div>
+            {visibleTop.map(function(sec){
+              return <React.Fragment key={sec.id}>{sectionRow(sec, null, false)}</React.Fragment>;
             })}
-          </SortableContext>
-        </DndContext>
+          </div>
+        ) : (
+          <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={onSectionDragEnd}>
+            <SortableContext items={topSectionIds} strategy={verticalListSortingStrategy}>
+              {topSections.map(function(sec){
+                return (
+                  <SortableItem key={sec.id} id={sec.id}>
+                    {function(drag){ return sectionRow(sec, drag, false); }}
+                  </SortableItem>
+                );
+              })}
+            </SortableContext>
+          </DndContext>
+        )
       )}
 
       {/* Unassigned bucket */}
-      {hasLoadedOnce && unassignedList.length > 0 && (
-        <div style={{ background: C.redBg, border: '0.5px solid ' + C.red, borderRadius: 10, marginTop: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px' }}>
-            <span style={{ cursor: 'pointer', color: C.red, fontSize: 11, padding: '0 2px' }} onClick={function(){ toggleExpand('__unassigned__'); }}>
-              {expanded.has('__unassigned__') ? '▾' : '▸'}
+      {hasLoadedOnce && unassignedShown.length > 0 && (
+        <div style={{ backgroundColor: K.surface, border: '1px solid ' + K.dangerBorder, borderRadius: K.rLg, marginTop: 24, overflow: 'hidden', boxShadow: '0 1px 3px rgba(17,28,51,.10)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', background: K.dangerBg }}>
+            <span style={{ cursor: 'pointer', color: K.danger, display: 'inline-flex', padding: 2 }} onClick={function(){ toggleExpand('__unassigned__'); }}>
+              <Icon name={(expanded.has('__unassigned__') || searching) ? 'chevronD' : 'chevronR'} size={17} strokeWidth={2.2} />
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 22, borderRadius: 6, background: '#F4D3D3', fontSize: 11, fontWeight: 500, color: C.red }}>⚠</span>
-            <span style={{ fontSize: 13, fontWeight: 500, color: C.red, flex: 1, cursor: 'pointer' }} onClick={function(){ toggleExpand('__unassigned__'); }}>Unassigned</span>
-            <span style={{ fontSize: 11, color: C.red, fontWeight: 500 }}>{unassignedList.length} dish{unassignedList.length === 1 ? '' : 'es'}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: '50%', background: '#FFFFFF', color: K.danger, border: '1px solid ' + K.dangerBorder }}><Icon name="alert" size={16} strokeWidth={2} /></span>
+            <span style={{ fontSize: 16.5, fontWeight: 700, color: K.danger, flex: 1, cursor: 'pointer' }} onClick={function(){ toggleExpand('__unassigned__'); }}>Unassigned</span>
+            <span style={{ fontSize: 12.5, fontWeight: 700, padding: '5px 12px', borderRadius: K.rPill, background: '#FFFFFF', color: K.danger, border: '1px solid ' + K.dangerBorder }}>{unassignedShown.length}{searching ? ' of ' + unassignedList.length : ''} dish{unassignedList.length === 1 ? '' : 'es'}</span>
           </div>
-          {expanded.has('__unassigned__') && (function(){
+          {(expanded.has('__unassigned__') || searching) && (function(){
             var q = unassignedSearch.trim().toLowerCase();
-            var filtered = q ? unassignedList.filter(function(d){ return d.name.toLowerCase().indexOf(q) !== -1; }) : unassignedList;
+            var filtered = q ? unassignedShown.filter(function(d){ return d.name.toLowerCase().indexOf(q) !== -1; }) : unassignedShown;
             return (
-            <div style={{ borderTop: '0.5px solid ' + C.red }}>
-              <div style={{ padding: '8px 12px 8px 40px', fontSize: 11, color: C.red, fontStyle: 'italic' }}>
+            <div style={{ borderTop: '1px solid ' + K.dangerBorder }}>
+              <div style={{ padding: '14px 20px 6px 44px', fontSize: 13, color: K.textMuted, lineHeight: 1.5 }}>
                 These dishes exist in the master library but aren't in any section — they'll show under "Extras" in Menu Builder until assigned.
               </div>
-              <div style={{ padding: '0 12px 8px 40px' }}>
-                <input type="text" value={unassignedSearch} onChange={function(e){ setUnassignedSearch(e.target.value); }}
-                  placeholder={'🔍 Search ' + unassignedList.length + ' unassigned dishes…'}
-                  style={{ width: '100%', maxWidth: 320, fontSize: 12, padding: '6px 10px', border: '1px solid ' + C.red, borderRadius: 7, background: C.surface, color: C.text, boxSizing: 'border-box' }} />
-                {q && <span style={{ fontSize: 11, color: C.red, marginLeft: 8 }}>{filtered.length} / {unassignedList.length}</span>}
+              <div style={{ padding: '8px 20px 12px 44px', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <input type="text" value={unassignedSearch} onChange={function(e){ setUnassignedSearch(e.target.value); }} className="se-search"
+                  placeholder={'Search ' + unassignedList.length + ' unassigned dishes…'}
+                  style={{ ...textInput, width: '100%', maxWidth: 360, padding: '10px 14px', fontSize: 13.5 }} />
+                {q && <span style={{ fontSize: 13, color: K.danger, fontWeight: 600 }}>{filtered.length} / {unassignedShown.length}</span>}
               </div>
               {filtered.length === 0 ? (
-                <div style={{ padding: '8px 12px 10px 40px', fontSize: 12, color: C.muted, fontStyle: 'italic' }}>No dishes match "{unassignedSearch.trim()}"</div>
+                <div style={{ padding: '8px 20px 16px 44px', fontSize: 13.5, color: K.textMuted, fontStyle: 'italic' }}>No dishes match "{unassignedSearch.trim()}"</div>
               ) : (
-                <div style={{ maxHeight: 420, overflowY: 'auto' }}>
-                  {filtered.map(function(d, di){ return dishRow(d, '__unassigned__', di, filtered.length); })}
+                <div className="se-scroll" style={{ maxHeight: 440, overflowY: 'auto', borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt }}>
+                  {filtered.map(function(d, di){ return <React.Fragment key={d.name}>{dishRow(d, '__unassigned__', di, filtered.length)}</React.Fragment>; })}
                 </div>
               )}
             </div>
@@ -1511,29 +1729,82 @@ function DishSectionsEditor(props) {
         </div>
       )}
 
+      {/* Add section — dialog, same pattern as the other dialogs in the app.
+          addSection() still owns validation, saving and closing (it calls
+          setAddingSection(false) on success and setAddError on failure). */}
+      {isAdmin && addingSection && (
+        <div onClick={function(){ if (!saving) { setAddingSection(false); setNewSectionName(''); setAddError(''); } }}
+          style={{ ...modalShell, zIndex: 1000 }}>
+          <div onClick={function(e){ e.stopPropagation(); }} style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Icon name="plus" size={21} strokeWidth={2.1} />
+                </span>
+                <div>
+                  <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>Add section</div>
+                  <div style={{ fontSize: 13.5, color: K.textMuted, marginTop: 2 }}>Create a new section in the dish catalogue.</div>
+                </div>
+              </div>
+              <button onClick={function(){ setAddingSection(false); setNewSectionName(''); setAddError(''); }} disabled={saving} className="se-btn" aria-label="Close"
+                style={{ width: 38, height: 38, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 }}>
+                <Icon name="close" size={17} strokeWidth={2} />
+              </button>
+            </div>
+            <label style={{ ...KT.label, display: 'block', color: K.textMuted, marginBottom: 8 }}>Section name</label>
+            <input value={newSectionName} onChange={function(e){ setNewSectionName(e.target.value); }} autoFocus className="se-search"
+              onKeyDown={function(e){
+                if (e.key === 'Enter') { e.preventDefault(); addSection(); }
+                else if (e.key === 'Escape') { e.stopPropagation(); setAddingSection(false); setNewSectionName(''); setAddError(''); }
+              }}
+              placeholder="e.g. Live Chaat Counter"
+              style={{ ...textInput, width: '100%', height: 48, fontSize: 15 }} />
+            {addError && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, padding: '10px 14px', borderRadius: K.rMd, background: K.dangerBg, border: '1px solid ' + K.dangerBorder, color: K.danger, fontSize: 13.5 }}>
+                <Icon name="alert" size={16} strokeWidth={2} /> {addError}
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 24 }}>
+              <button onClick={function(){ setAddingSection(false); setNewSectionName(''); setAddError(''); }} disabled={saving} className="se-btn"
+                style={{ ...ghostPill, padding: '12px 22px', fontSize: 14 }}>Cancel</button>
+              {/* Wrapped, not passed by reference: onClick hands the handler a
+                  click event, which arrives as parentId and makes addSection
+                  treat a top-level section as a subsection. */}
+              <button onClick={function(){ addSection(); }} disabled={saving || !newSectionName.trim()} className="se-btn"
+                style={{ ...brandBtn(saving || !newSectionName.trim()), padding: '12px 24px', fontSize: 14 }}>
+                <Icon name="plus" size={15} strokeWidth={2.2} /> {saving ? 'Saving…' : 'Add section'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Merge modal */}
       {mergeModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }} onClick={function(){ setMergeModal(null); setMergeTargetId(''); }}>
-          <div onClick={function(e){ e.stopPropagation(); }} style={{ background: C.surface, borderRadius: 12, padding: 20, minWidth: 400, maxWidth: 500 }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: 16, color: C.text }}>Merge "{mergeModal.sourceName}"</h3>
-            <p style={{ fontSize: 12, color: C.muted, marginBottom: 16, lineHeight: 1.5 }}>
+        <div style={{ ...modalShell, zIndex: 1000 }} onClick={function(){ setMergeModal(null); setMergeTargetId(''); }}>
+          <div onClick={function(e){ e.stopPropagation(); }} style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
+              <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.warnBg, color: K.warn, border: '1px solid ' + K.warnBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="shuffle" size={21} strokeWidth={1.9} /></span>
+              <div style={{ ...KT.sectionHead, fontSize: 24, color: K.text, minWidth: 0, overflowWrap: 'anywhere' }}>Merge "{mergeModal.sourceName}"</div>
+            </div>
+            <p style={{ fontSize: 14, color: K.textMuted, margin: '0 0 18px', lineHeight: 1.55 }}>
               {mergeModal.dishCount > 0
                 ? 'All ' + mergeModal.dishCount + ' dish' + (mergeModal.dishCount === 1 ? '' : 'es') + ' will move to the target section, then "' + mergeModal.sourceName + '" will be deleted.'
                 : '"' + mergeModal.sourceName + '" is empty. Pick a target to delete cleanly.'}
             </p>
-            <label style={{ fontSize: 12, color: C.muted, display: 'block', marginBottom: 6 }}>Target section:</label>
-            <select value={mergeTargetId} onChange={function(e){ setMergeTargetId(e.target.value); }}
-              style={{ width: '100%', padding: '8px 10px', border: '1px solid ' + C.border, borderRadius: 6, fontSize: 13, marginBottom: 16 }}>
+            <label style={{ ...KT.label, color: K.textMuted, display: 'block', marginBottom: 8 }}>Target section</label>
+            <select value={mergeTargetId} onChange={function(e){ setMergeTargetId(e.target.value); }} className="se-search"
+              style={{ ...textInput, width: '100%', height: 48, marginBottom: 22, cursor: 'pointer' }}>
               <option value="">— Pick a target —</option>
               {flatSectionOptions(mergeModal.sourceId).map(function(o){
                 const c = (dishesBySection[o.id] || []).length;
                 return <option key={o.id} value={o.id}>{o.label} ({c})</option>;
               })}
             </select>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button onClick={function(){ setMergeModal(null); setMergeTargetId(''); }} style={{ padding: '7px 14px', background: 'transparent', color: C.muted, border: '1px solid ' + C.border, borderRadius: 6, fontSize: 12, cursor: 'pointer' }}>Cancel</button>
-              <button onClick={doMerge} disabled={saving || !mergeTargetId}
-                style={{ padding: '7px 14px', background: C.gold, color: '#fff', border: 0, borderRadius: 6, fontSize: 12, fontWeight: 500, cursor: saving || !mergeTargetId ? 'not-allowed' : 'pointer', opacity: saving || !mergeTargetId ? 0.5 : 1 }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button onClick={function(){ setMergeModal(null); setMergeTargetId(''); }} className="se-btn" style={{ ...ghostPill, padding: '12px 22px', fontSize: 14 }}>Cancel</button>
+              <button onClick={doMerge} disabled={saving || !mergeTargetId} className="se-btn"
+                style={{ ...brandBtn(saving || !mergeTargetId), padding: '12px 24px', fontSize: 14 }}>
                 {mergeModal.dishCount > 0 ? 'Merge & delete' : 'Delete'}
               </button>
             </div>
@@ -1543,57 +1814,59 @@ function DishSectionsEditor(props) {
 
       {/* Dish merge modal (duplicate dish NAMES, not sections) */}
       {dishMergeOpen && (
-        <div onClick={closeDishMerge}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        <div onClick={closeDishMerge} style={{ ...modalShell, zIndex: 1001 }}>
           <div onClick={function(e){ e.stopPropagation(); }}
-            style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflow: 'auto', boxShadow: '0 12px 40px rgba(0,0,0,0.3)' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14, gap: 10 }}>
-              <div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: C.text }}>
-                  🔀 {bulkSel.size === 1 ? 'Rename dish' : 'Merge ' + bulkSel.size + ' dishes'}
+            style={{ ...modalCard, padding: '28px 30px 24px', maxWidth: 560, width: '100%', maxHeight: '90vh', overflow: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 18, gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="layers" size={21} strokeWidth={1.9} /></span>
+                <div>
+                  <div style={{ ...KT.sectionHead, fontSize: 24, color: K.text }}>
+                    {bulkSel.size === 1 ? 'Rename dish' : 'Merge ' + bulkSel.size + ' dishes'}
+                  </div>
+                  <div style={{ fontSize: 13.5, color: K.textMuted, marginTop: 2 }}>The target name replaces the others in every menu package.</div>
                 </div>
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>The target name replaces the others in every menu package.</div>
               </div>
-              <button onClick={closeDishMerge} disabled={dishMergeSaving}
-                style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 20, cursor: dishMergeSaving ? 'not-allowed' : 'pointer', padding: 4 }}>×</button>
+              <button onClick={closeDishMerge} disabled={dishMergeSaving} className="se-btn" aria-label="Close"
+                style={{ width: 38, height: 38, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: dishMergeSaving ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 }}><Icon name="close" size={17} strokeWidth={2} /></button>
             </div>
 
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Selected — click one to make it the target</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14, maxHeight: 140, overflowY: 'auto' }}>
+            <div style={{ ...KT.label, color: K.textMuted, marginBottom: 8 }}>Selected — click one to make it the target</div>
+            <div className="se-scroll" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18, maxHeight: 150, overflowY: 'auto' }}>
               {Array.from(bulkSel).sort().map(function(n){
                 const isT = n === dishMergeTarget;
                 return (
-                  <button key={n} onClick={function(){ setDishMergeTarget(n); }} disabled={dishMergeSaving}
-                    style={{ padding: '4px 10px', borderRadius: 12, fontSize: 12, cursor: dishMergeSaving ? 'not-allowed' : 'pointer',
-                      background: isT ? C.wine : C.bg, color: isT ? '#fff' : C.text,
-                      border: '1px solid ' + (isT ? C.wine : C.border), fontWeight: isT ? 600 : 400 }}>
+                  <button key={n} onClick={function(){ setDishMergeTarget(n); }} disabled={dishMergeSaving} className="se-chip"
+                    style={{ padding: '8px 15px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, lineHeight: 1, cursor: dishMergeSaving ? 'not-allowed' : 'pointer',
+                      background: isT ? K.brand : K.surface, color: isT ? '#fff' : K.textBody,
+                      border: '1px solid ' + (isT ? K.brand : K.lineStrong), fontWeight: isT ? 700 : 500 }}>
                     {isT ? '✓ ' : ''}{n}
                   </button>
                 );
               })}
             </div>
 
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Or type a new target name</div>
-              <input value={dishMergeTarget} onChange={function(e){ setDishMergeTarget(e.target.value); }} disabled={dishMergeSaving}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ ...KT.label, color: K.textMuted, marginBottom: 8 }}>Or type a new target name</div>
+              <input value={dishMergeTarget} onChange={function(e){ setDishMergeTarget(e.target.value); }} disabled={dishMergeSaving} className="se-search"
                 placeholder="Target dish name…"
-                style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid ' + C.border, background: C.bg, fontSize: 13, color: C.text, boxSizing: 'border-box' }} />
+                style={{ ...textInput, width: '100%', height: 48 }} />
             </div>
 
-            <div style={{ padding: '10px 12px', background: C.amberBg, border: '1px solid ' + C.amberBorder, borderRadius: 6, fontSize: 11, color: C.text, marginBottom: 14, lineHeight: 1.5 }}>
-              <div style={{ fontWeight: 700, color: C.amber, marginBottom: 4 }}>⚠ What this does</div>
+            <div style={{ padding: '14px 16px', background: K.warnBg, border: '1px solid ' + K.warnBorder, borderRadius: K.rMd, fontSize: 13.5, color: K.text, marginBottom: 20, lineHeight: 1.6 }}>
+              <div style={{ fontWeight: 700, color: K.warn, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="alert" size={16} strokeWidth={2} /> What this does</div>
               • Replaces the merged name(s) in every menu package that uses them<br/>
               • Deletes the merged dish(es) from the library<br/>
               • Drops the merged dishes' own Hindi / SOP / Inventory mappings — the target's are kept
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 12, borderTop: '1px solid ' + C.border }}>
-              <button onClick={closeDishMerge} disabled={dishMergeSaving}
-                style={{ padding: '6px 14px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: dishMergeSaving ? 'not-allowed' : 'pointer' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, paddingTop: 16, borderTop: '1px solid ' + K.modalLine }}>
+              <button onClick={closeDishMerge} disabled={dishMergeSaving} className="se-btn"
+                style={{ ...ghostPill, padding: '12px 22px', fontSize: 14, cursor: dishMergeSaving ? 'not-allowed' : 'pointer' }}>
                 Cancel
               </button>
-              <button onClick={confirmDishMerge} disabled={dishMergeSaving || !dishMergeTarget.trim()}
-                style={{ padding: '6px 14px', borderRadius: 6, background: C.wine, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: (dishMergeSaving || !dishMergeTarget.trim()) ? 'not-allowed' : 'pointer', opacity: (dishMergeSaving || !dishMergeTarget.trim()) ? 0.5 : 1 }}>
+              <button onClick={confirmDishMerge} disabled={dishMergeSaving || !dishMergeTarget.trim()} className="se-btn"
+                style={{ ...brandBtn(dishMergeSaving || !dishMergeTarget.trim()), padding: '12px 24px', fontSize: 14 }}>
                 {dishMergeSaving ? 'Working…' : (bulkSel.size === 1 ? 'Rename' : 'Merge')}
               </button>
             </div>

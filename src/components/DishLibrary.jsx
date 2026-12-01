@@ -7,6 +7,8 @@
 // Props: lang, currentUser, onJumpToPackage?, refreshKey?
 import React, { useState, useMemo, useEffect } from 'react';
 import { C } from '../data/constants.js';
+import { K, TONES, type as KT } from '../utils/theme.js';
+import { Icon, KModal } from './KitchenUI.jsx';
 import { T } from '../data/translations.js';
 import DishSectionsEditor from './DishSectionsEditor.jsx';
 import {
@@ -184,6 +186,23 @@ function DishLibrary(props) {
   var onJumpToPackage= props.onJumpToPackage || function() {};
   var T2             = function(s) { return T(s, lang); };
   var isAdmin        = currentUser && (currentUser.role === 'admin' || currentUser.role === 'headchef');
+
+  // In-app confirm dialog (KModal) instead of window.confirm(), which does not
+  // reliably pause for input in this app's runtime (see MEMORY.md). askConfirm()
+  // returns a Promise<boolean>, so each call site stays a one-line guard:
+  //   if (!(await askConfirm({ title, message, confirmLabel, confirmIcon, tone }))) return;
+  var [confirmState, setConfirmState] = useState(null);
+  // In-app 'New dish' name dialog (was window.prompt)
+  var [newDishOpen, setNewDishOpen] = useState(false);
+  var [newDishName, setNewDishName] = useState('');
+  function askConfirm(o) {
+    return new Promise(function(resolve) { setConfirmState({ ...o, resolve: resolve }); });
+  }
+  function answerConfirm(v) {
+    var c = confirmState;
+    setConfirmState(null);
+    if (c) c.resolve(v);
+  }
 
   // ── State ────────────────────────────────────────────────────────
   var [view, setView]         = useState('library'); // 'library' | 'sections'
@@ -371,9 +390,8 @@ function DishLibrary(props) {
     });
     var inUseCount = selectedNames.length - toDelete.length;
     if (toDelete.length === 0) { alert(T2('None of the selected dishes are unused (or all are already retired). Only unused dishes can be bulk-retired.')); return; }
-    var msg = T2('Retire ') + toDelete.length + T2(' unused dish(es)?');
-    if (inUseCount > 0) msg += '\n\n' + inUseCount + T2(' selected dish(es) are still used in packages and will be skipped.');
-    if (!window.confirm(msg)) return;
+    var msg = inUseCount > 0 ? inUseCount + T2(' selected dish(es) are still used in packages and will be skipped.') : T2('Retiring hides them from the library. You can restore them later.');
+    if (!(await askConfirm({ title: T2('Retire ') + toDelete.length + T2(' unused dish(es)?'), message: msg, confirmLabel: T2('Retire unused'), confirmIcon: 'trash', tone: 'danger', icon: 'trash' }))) return;
     setBulkSaving(true);
     try {
       var res = await supabase.from('dishes_master').update({ is_active: false }).in('dish_name', toDelete);
@@ -395,7 +413,7 @@ function DishLibrary(props) {
       return { dish_name: name, hi: hi };
     }).filter(Boolean);
     if (candidates.length === 0) { alert(T2('Selected dishes already have Hindi, or transliteration produced no output.')); return; }
-    if (!window.confirm(T2('Auto-generate Hindi (Sanscript ITRANS) for ') + candidates.length + T2(' dish(es)?\n\nExisting Hindi mappings are preserved.'))) return;
+    if (!(await askConfirm({ title: T2('Auto-generate Hindi (Sanscript ITRANS) for ') + candidates.length + T2(' dish(es)?'), message: T2('Existing Hindi mappings are preserved.'), confirmLabel: T2('Auto-Hindi'), confirmIcon: 'globe', tone: 'info', icon: 'globe' }))) return;
     setBulkSaving(true);
     try {
       var res = await supabase.from('dish_hindi_map').upsert(candidates, { onConflict: 'dish_name' });
@@ -878,13 +896,13 @@ function DishLibrary(props) {
     var isRename = selectedCount === 1 && sources.length === 1;
     var verb = isRename ? T2('Rename "') + sources[0] + T2('" to "') + target + T2('"?')
                         : T2('Merge ') + sources.length + T2(' dish(es) into "') + target + T2('"?');
-    var warn = '\n\n' + T2('This will:') +
+    var warn = T2('This will:') +
       '\n• ' + T2('Replace the merged name(s) in every menu package that references them') +
       '\n• ' + T2('Rename the merged name(s) on every already-booked function/proposal that selected them (even locked ones) — this is what the Function Plan actually prints') +
       '\n• ' + T2('Also move each one\'s section tag, outsourced flag, and kitchen tracking progress on every event/proposal — a genuinely conflicting case (both names had their own) is left alone and reported, never guessed') +
       '\n• ' + T2('Delete the merged dish(es) from the library and drop their Hindi / SOP / Inventory mappings') +
       '\n• ' + T2('Keep the target\'s own mappings unchanged');
-    if (!window.confirm(verb + warn)) return;
+    if (!(await askConfirm({ title: verb, message: warn, confirmLabel: isRename ? T2('Rename') : T2('Merge'), confirmIcon: 'layers', tone: 'warn', icon: 'alert' }))) return;
     setMergeSaving(true);
     try {
       var result = await performMergeCore(sources, target);
@@ -962,10 +980,19 @@ function DishLibrary(props) {
   }
 
   // ── Add new dish ─────────────────────────────────────────────────
-  async function handleCreate() {
+  function handleCreate() {
     if (!isAdmin) return;
-    var name = (window.prompt(T2('New dish name:')) || '').trim();
-    if (!name) return;
+    setNewDishName('');
+    setNewDishOpen(true);
+  }
+  function submitNewDish() {
+    var name = (newDishName || '').trim();
+    if (!name || creating) return;
+    setNewDishOpen(false);
+    createDish(name);
+  }
+  async function createDish(name) {
+    if (!isAdmin) return;
     setCreating(true);
     try {
       var res = await supabase.from('dishes_master').insert({ dish_name: name }).select();
@@ -1017,7 +1044,7 @@ function DishLibrary(props) {
   // control; this is a shortcut, not a replacement for it.
   async function handleDeactivate(name) {
     if (!isAdmin) return;
-    if (!window.confirm(T2('Retire "') + name + T2('"?'))) return;
+    if (!(await askConfirm({ title: T2('Retire "') + name + T2('"?'), message: T2('Retiring hides it from the library but keeps it in the packages that already use it. You can restore it later.'), confirmLabel: T2('Deactivate'), confirmIcon: 'trash', tone: 'danger', icon: 'trash' }))) return;
     try {
       var res = await supabase.from('dishes_master').update({ is_active: false }).eq('dish_name', name).select();
       if (res.error) throw res.error;
@@ -1046,37 +1073,96 @@ function DishLibrary(props) {
   }
 
   // ── Render helpers ───────────────────────────────────────────────
-  function chip(v, label, count, colorFg, colorBg) {
+  // Visual layer only: tones come from the shared K design tokens so this
+  // page follows the rest of the app (brand green chrome, ivory/white cards,
+  // status tones) instead of the legacy blue "wine" palette.
+  var DL_TONE = {
+    all:      { fg: '#FFFFFF',  bg: K.brand,    border: K.brand,        idleFg: K.brand,    idleBg: K.brandBg,  idleBorder: K.brandBorder },
+    ok:       { fg: K.ok,       bg: K.okBg,     border: K.okBorder,     idleFg: K.ok,       idleBg: K.okBg,     idleBorder: K.okBorder },
+    teal:     { fg: K.teal,     bg: K.tealBg,   border: K.tealBorder,   idleFg: K.teal,     idleBg: K.tealBg,   idleBorder: K.tealBorder },
+    danger:   { fg: K.danger,   bg: K.dangerBg, border: K.dangerBorder, idleFg: K.danger,   idleBg: K.dangerBg, idleBorder: K.dangerBorder },
+    idle:     { fg: K.textBody, bg: K.idleBg,   border: K.idleBorder,   idleFg: K.textMuted, idleBg: '#FFFFFF', idleBorder: K.line },
+  };
+  function chip(v, label, count, toneKey, tip) {
     var active = filter === v;
+    var t = DL_TONE[toneKey] || DL_TONE.idle;
     return (
-      <button key={v} onClick={function() { setFilter(v); }}
+      <button key={v} onClick={function() { setFilter(v); }} className="dl-chip" title={tip}
         style={{
-          padding: '5px 12px', borderRadius: 14, fontSize: 12, fontWeight: active ? 600 : 500,
-          cursor: 'pointer',
-          background: active ? (colorBg || C.text) : (colorBg || 'transparent'),
-          color: active ? (colorFg === C.text ? '#fff' : (colorFg || '#fff')) : (colorFg || C.muted),
-          border: '1px solid ' + (active ? (colorFg || C.text) : (colorBg ? 'transparent' : C.border)),
+          display: 'inline-flex', alignItems: 'center', gap: 7,
+          height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5,
+          fontWeight: active ? 700 : 600, cursor: 'pointer', lineHeight: 1,
+          background: active ? (toneKey === 'all' ? K.brand : t.bg) : '#FFFFFF',
+          color: active ? (toneKey === 'all' ? '#FFFFFF' : t.fg) : t.idleFg,
+          border: '1px solid ' + (active ? (toneKey === 'all' ? K.brand : t.border) : t.idleBorder),
+          boxShadow: active ? '0 4px 12px rgba(28,61,43,.18)' : '0 1px 2px rgba(17,28,51,.04)',
         }}>
-        {label}{count != null ? ' ' + count : ''}
+        {label}
+        {count != null && <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, opacity: active ? 1 : 0.8 }}>{count}</span>}
       </button>
     );
   }
 
   function typeBadge(type) {
-    var bg = type === 'inv' ? '#E1F5EE' : type === 'sop' ? '#EAF3DE' : type === 'nosop' ? C.bg : C.redBg;
-    var fg = type === 'inv' ? '#0F6E56' : type === 'sop' ? '#3B6D11' : type === 'nosop' ? C.muted : C.red;
+    var tk = type === 'inv' ? 'teal' : type === 'sop' ? 'ok' : type === 'nosop' ? 'idle' : 'danger';
+    var t = TONES[tk];
     var label = type === 'inv' ? 'Inventory' : type === 'sop' ? 'SOP' : type === 'nosop' ? T2('No SOP') : T2('Unmapped');
-    return <span style={{ fontSize: 10, fontWeight: 600, padding: '2px 6px', borderRadius: 4, background: bg, color: fg }}>{label}</span>;
+    return <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '4px 11px', borderRadius: K.rPill, background: t.bg, color: t.fg, border: '1px solid ' + t.border, lineHeight: 1.3 }}>{label}</span>;
   }
 
+  // One summary tile — same anatomy as the KStat tiles on the other screens.
+  function summaryTile(icon, toneKey, label, value, pct, hint) {
+    var t = TONES[toneKey];
+    return (
+      <div className="kh-lift" style={{ display: 'flex', alignItems: 'center', gap: 14, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, padding: '16px 18px', boxShadow: K.shadowCard, minWidth: 0 }}>
+        <span style={{ width: 40, height: 40, borderRadius: K.rMd, background: t.bg, color: t.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Icon name={icon} size={19} strokeWidth={1.9} />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ ...KT.label, color: K.textMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 4 }}>
+            <span style={{ ...KT.statValue, color: toneKey === 'idle' ? K.text : t.fg }}>{value}</span>
+            {pct != null && <span style={{ fontSize: 13, fontWeight: 600, color: K.textFaint, fontVariantNumeric: 'tabular-nums' }}>{pct}</span>}
+          </div>
+          {hint && <div style={{ fontSize: 12, lineHeight: 1.35, color: K.textMuted, marginTop: 5 }}>{hint}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  // Ghost / brand buttons shared by the toolbar and bulk bar.
+  var btnGhost = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 15px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.line, color: K.textBody, fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, lineHeight: 1, boxShadow: '0 1px 2px rgba(17,28,51,.04)' };
+
   // ── RENDER ───────────────────────────────────────────────────────
-  
 
   return (
     <div>
+      {/* Hover / focus helpers for this page only. Row backgrounds that carry
+          state (selected, retired) stay inline; plain rows hover via class. */}
+      <style>{
+        '.dl-row{transition:background .12s ease}' +
+        '.dl-row:hover{background:' + K.brandBg + ' !important}' +
+        '.dl-chip{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
+        '.dl-chip:hover{filter:brightness(.93);transform:translateY(-1px);box-shadow:0 5px 14px rgba(17,28,51,.16) !important}' +
+        '.dl-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
+        '.dl-btn:hover:not(:disabled){filter:brightness(.92);transform:translateY(-1px);box-shadow:0 6px 16px rgba(17,28,51,.18)}' +
+        '.dl-btn-brand:hover:not(:disabled){background:' + K.brandHover + ' !important}' +
+        '.dl-search{transition:border-color .12s ease,box-shadow .12s ease}' +
+        '.dl-search:hover{border-color:' + K.lineStrong + ' !important}' +
+        '.dl-search.dl-search:focus{outline:none !important;border-color:' + K.brand + ' !important;box-shadow:0 0 0 4px rgba(28,61,43,.14),0 1px 2px rgba(17,28,51,.06) !important}' +
+        '.dl-search::placeholder{color:' + K.textFaint + '}' +
+        '.dl-dd-row{transition:border-color .12s ease,background .12s ease}' +
+        '.dl-dd-row:hover{border-color:' + K.brandBorder + ' !important;background:' + K.brandSoft + ' !important}' +
+        '.dl-menu-item{transition:background .12s ease}' +
+        '.dl-menu-item:hover,.dl-menu-item:focus-visible{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important;outline:none}' +
+        '.dl-menu-item.dl-menu-danger:hover,.dl-menu-item.dl-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
+        '.dl-menu-item.dl-menu-ok:hover,.dl-menu-item.dl-menu-ok:focus-visible{background:' + K.okBorder + ' !important;color:' + K.ok + ' !important}' +
+        '.dl-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
+        '.dl-scroll::-webkit-scrollbar{width:8px}.dl-scroll::-webkit-scrollbar-thumb{background:' + K.lineStrong + ';border-radius:8px}'
+      }</style>
 
       {/* TABS */}
-      <div style={{ display: 'flex', gap: 0, borderBottom: '0.5px solid ' + C.border, marginBottom: 16 }}>
+      <div style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: K.rPill, background: K.tabBarBg, border: '1px solid ' + K.tabBarLine, marginBottom: 18 }}>
         {[
           { id: 'library',  label: T2('All dishes') },
           { id: 'sections', label: T2('Sections') },
@@ -1085,11 +1171,11 @@ function DishLibrary(props) {
           return (
             <button key={t.id} onClick={function(){ setView(t.id); }}
               style={{
-                padding: '10px 18px', background: 'transparent', border: 0,
-                borderBottom: '2px solid ' + (active ? C.gold : 'transparent'),
-                color: active ? C.text : C.muted,
-                fontSize: 13, fontWeight: active ? 500 : 400, cursor: 'pointer',
-                marginBottom: -1,
+                padding: '9px 20px', borderRadius: K.rPill, border: 0, fontFamily: K.fontBody,
+                background: active ? K.tabActiveBg : 'transparent',
+                color: active ? K.tabActiveText : K.tabIdleText,
+                fontSize: 13.5, fontWeight: active ? 700 : 500, cursor: 'pointer', lineHeight: 1,
+                boxShadow: active ? '0 4px 12px rgba(28,61,43,.22)' : 'none',
               }}>
               {t.label}
             </button>
@@ -1105,83 +1191,80 @@ function DishLibrary(props) {
 
       {/* Toolbar area — stays in normal flow. The TABLE below is the only piece that scrolls, so the summary tiles, filter chips, search bar and bulk-action bar always stay reachable without any sticky trickery. */}
       <div>
+      <div style={{ fontSize: 14, lineHeight: 1.5, color: K.textBody, margin: '-4px 0 16px' }}>
+        {T2('All your dishes in one place. Click any dish to see or change its details. Use the filters to find dishes that still need a recipe or store link.')}
+      </div>
       {/* SUMMARY STRIP */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
-        <div style={{ background: C.surface, border: '1px solid ' + C.border, borderRadius: 8, padding: '10px 12px' }}>
-          <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>{T2('Total dishes')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: C.text, marginTop: 2 }}>{totals.total}</div>
-        </div>
-        <div style={{ background: C.surface, border: '1px solid ' + C.border, borderRadius: 8, padding: '10px 12px' }}>
-          <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>SOP {T2('mapped')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: '#3B6D11', marginTop: 2 }}>{totals.sop} <span style={{ fontSize: 11, color: C.muted, fontWeight: 400 }}>{totals.total ? Math.round(totals.sop / totals.total * 100) + '%' : ''}</span></div>
-        </div>
-        <div style={{ background: C.surface, border: '1px solid ' + C.border, borderRadius: 8, padding: '10px 12px' }}>
-          <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>{T2('Inventory')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: '#0F6E56', marginTop: 2 }}>{totals.inv} <span style={{ fontSize: 11, color: C.muted, fontWeight: 400 }}>{totals.total ? Math.round(totals.inv / totals.total * 100) + '%' : ''}</span></div>
-        </div>
-        <div style={{ background: C.surface, border: '1px solid ' + C.border, borderRadius: 8, padding: '10px 12px' }}>
-          <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>{T2('Unmapped')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: C.red, marginTop: 2 }}>{totals.unmapped} <span style={{ fontSize: 11, color: C.muted, fontWeight: 400 }}>{totals.total ? Math.round(totals.unmapped / totals.total * 100) + '%' : ''}</span></div>
-        </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 18 }}>
+        {summaryTile('layers', 'idle', T2('Total dishes'), totals.total, null, T2('Every dish in the library'))}
+        {summaryTile('book', 'ok', 'SOP ' + T2('mapped'), totals.sop, totals.total ? Math.round(totals.sop / totals.total * 100) + '%' : '', T2('Has a kitchen recipe (SOP)'))}
+        {summaryTile('box', 'teal', T2('Inventory'), totals.inv, totals.total ? Math.round(totals.inv / totals.total * 100) + '%' : '', T2('Linked to a store item'))}
+        {summaryTile('alert', 'danger', T2('Unmapped'), totals.unmapped, totals.total ? Math.round(totals.unmapped / totals.total * 100) + '%' : '', T2('Needs a recipe or store link'))}
       </div>
 
       {/* FILTER + SEARCH */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        {chip('all',      T2('All'),        totals.total,    '#fff',      C.text)}
-        {chip('sop',      T2('SOP'),        totals.sop,      '#3B6D11', '#EAF3DE')}
-        {chip('inv',      T2('Inventory'),  totals.inv,      '#0F6E56', '#E1F5EE')}
-        {chip('unmapped', T2('Unmapped'),   totals.unmapped, C.red,     C.redBg)}
-        {chip('unused',   T2('Unused'),     totals.unused,   C.muted,   C.bg)}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+        {chip('all',      T2('All'),        totals.total,    'all', T2('Show every dish'))}
+        {chip('sop',      T2('SOP'),        totals.sop,      'ok', T2('Dishes that already have a kitchen recipe'))}
+        {chip('inv',      T2('Inventory'),  totals.inv,      'teal', T2('Dishes linked to a store item'))}
+        {chip('unmapped', T2('Unmapped'),   totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'))}
+        {chip('unused',   T2('Unused'),     totals.unused,   'idle', T2('Dishes that are not in any menu package'))}
         <button onClick={function() { setShowRetired(!showRetired); }}
-          title={T2('Toggle retired dishes')}
-          style={{ marginLeft: 4, fontSize: 11, padding: '4px 10px', borderRadius: 14, background: showRetired ? C.faint : 'transparent', color: showRetired ? C.text : C.muted, border: '1px dashed ' + C.border, cursor: 'pointer', fontWeight: showRetired ? 600 : 500 }}>
-          {showRetired ? '👁 ' + T2('Retired on') : T2('Show retired')}
+          title={T2('Toggle retired dishes')} className="dl-chip"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, lineHeight: 1,
+            background: showRetired ? K.brandBg : K.surface, color: showRetired ? K.brand : K.textBody,
+            border: '1px solid ' + (showRetired ? K.brand : K.lineStrong), cursor: 'pointer', fontWeight: showRetired ? 700 : 600,
+            boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
+          <Icon name="eye" size={15} strokeWidth={1.9} />
+          {showRetired ? T2('Retired on') : T2('Show retired')}
         </button>
-        <div style={{ flex: 1, minWidth: 140, position: 'relative' }}>
-          <input value={q} onChange={function(e) { setQ(e.target.value); }}
+        <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
+          <input value={q} onChange={function(e) { setQ(e.target.value); }} className="dl-search"
             placeholder={T2('Search dish name or Hindi…')}
-            style={{ width: '100%', padding: '6px 10px 6px 28px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box' }} />
-          <span style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 12, color: C.muted }}>🔍</span>
+            style={{ width: '100%', height: 42, padding: '0 16px 0 42px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 2px rgba(17,28,51,.06)' }} />
+          <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={17} strokeWidth={2} /></span>
         </div>
         {isAdmin && (
-          <button onClick={openDedup}
+          <button onClick={openDedup} className="dl-btn"
             title={T2('Auto-cluster likely duplicate dishes so you can merge them one group at a time')}
-            style={{ padding: '6px 12px', borderRadius: 6, background: C.surface, border: '1px solid ' + C.wine, color: C.wine, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-            🔍 {T2('Find duplicates')}
+            style={{ ...btnGhost, height: 42, padding: '0 18px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, border: '1.5px solid ' + K.brand, color: K.brand, background: K.surface, cursor: 'pointer' }}>
+            <Icon name="search" size={15} strokeWidth={1.9} /> {T2('Find duplicates')}
           </button>
         )}
         {isAdmin && (
-          <button onClick={handleCreate} disabled={creating}
-            style={{ padding: '6px 12px', borderRadius: 6, background: C.wine, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: creating ? 'wait' : 'pointer' }}>+ {T2('New dish')}</button>
+          <button onClick={handleCreate} disabled={creating} className="dl-btn dl-btn-brand"
+            style={{ ...btnGhost, height: 42, padding: '0 20px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#FFFFFF', boxShadow: '0 4px 14px rgba(28,61,43,.26)', cursor: creating ? 'wait' : 'pointer' }}>
+            <Icon name="plus" size={15} strokeWidth={2.2} /> {T2('New dish')}
+          </button>
         )}
       </div>
 
       {/* BULK ACTION BAR — rides along with the sticky toolbar wrapper above */}
       {selectedCount > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: C.blueBg, border: '1px solid ' + C.blueBorder, borderRadius: 8, marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ fontSize: 12, color: C.blue, fontWeight: 600 }}>{selectedCount} {T2('dish(es) selected')}</div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: K.brandSoft, border: '1px solid ' + K.brandBorder, borderRadius: K.rMd, marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ fontSize: 13, color: K.brand, fontWeight: 700 }}>{selectedCount} {T2('dish(es) selected')}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {isAdmin && (
-              <button onClick={openMerge} disabled={bulkSaving}
+              <button onClick={openMerge} disabled={bulkSaving} className="dl-btn"
                 title={selectedCount === 1 ? T2('Rename this dish (updates every package that uses it)') : T2('Merge selected dishes into one canonical name (updates every package)')}
-                style={{ padding: '4px 10px', borderRadius: 6, background: C.surface, border: '1px solid ' + C.wine, fontSize: 11, color: C.wine, cursor: bulkSaving ? 'wait' : 'pointer', fontWeight: 600 }}>
-                🔀 {selectedCount === 1 ? T2('Rename') : T2('Merge')}
+                style={{ ...btnGhost, padding: '7px 13px', fontSize: 12.5, border: '1px solid ' + K.brandBorder, color: K.brand, cursor: bulkSaving ? 'wait' : 'pointer' }}>
+                <Icon name="layers" size={14} strokeWidth={1.9} /> {selectedCount === 1 ? T2('Rename') : T2('Merge')}
               </button>
             )}
             {isAdmin && (
-              <button onClick={bulkAutoHindi} disabled={bulkSaving}
-                style={{ padding: '4px 10px', borderRadius: 6, background: C.surface, border: '1px solid ' + C.border, fontSize: 11, color: C.text, cursor: bulkSaving ? 'wait' : 'pointer', fontWeight: 600 }}>
-                🅷 {T2('Auto-Hindi')}
+              <button onClick={bulkAutoHindi} disabled={bulkSaving} className="dl-btn"
+                style={{ ...btnGhost, padding: '7px 13px', fontSize: 12.5, cursor: bulkSaving ? 'wait' : 'pointer' }}>
+                <Icon name="globe" size={14} strokeWidth={1.9} /> {T2('Auto-Hindi')}
               </button>
             )}
             {isAdmin && (
-              <button onClick={bulkDeleteUnused} disabled={bulkSaving}
-                style={{ padding: '4px 10px', borderRadius: 6, background: C.surface, border: '1px solid ' + C.redBorder, fontSize: 11, color: C.red, cursor: bulkSaving ? 'wait' : 'pointer', fontWeight: 600 }}>
-                🗑 {T2('Retire unused')}
+              <button onClick={bulkDeleteUnused} disabled={bulkSaving} className="dl-btn"
+                style={{ ...btnGhost, padding: '7px 13px', fontSize: 12.5, border: '1px solid ' + K.dangerBorder, color: K.danger, cursor: bulkSaving ? 'wait' : 'pointer' }}>
+                <Icon name="trash" size={14} strokeWidth={1.9} /> {T2('Retire unused')}
               </button>
             )}
-            <button onClick={clearSelection} disabled={bulkSaving}
-              style={{ padding: '4px 10px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, fontSize: 11, color: C.muted, cursor: 'pointer' }}>
+            <button onClick={clearSelection} disabled={bulkSaving} className="dl-btn"
+              style={{ ...btnGhost, padding: '7px 13px', fontSize: 12.5, background: 'transparent', color: K.textMuted, cursor: 'pointer', boxShadow: 'none' }}>
               {T2('Clear')}
             </button>
           </div>
@@ -1191,26 +1274,35 @@ function DishLibrary(props) {
       </div>
       {/* /sticky toolbar wrapper */}
 
+      {/* LEGEND — explains the coloured dot before each dish name (visual aid only) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', margin: '0 0 12px', padding: '11px 18px', fontSize: 14, color: K.text, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rPill, boxShadow: '0 1px 3px rgba(17,28,51,.10)', width: 'fit-content', maxWidth: '100%' }}>
+        <span style={{ fontWeight: 700, color: K.text }}>{T2('Dot colour')}:</span>
+        {[[C.green, T2('Veg')], [C.red, T2('Non-veg')], [C.egg, T2('Egg')]].map(function(it) {
+          return <span key={it[1]} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />{it[1]}</span>;
+        })}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block' }} />{T2('Unclassified')}</span>
+      </div>
+
       {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 320px ≈ toolbar + tabs + shellscroll padding on a standard desktop; using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
       {/* DISH_TABLE_GRID_COLS — kept as one constant, not retyped per row, so the header and every row can never drift out of column alignment. */}
-      <div style={{ border: '1px solid ' + C.border, borderRadius: 10, overflow: 'hidden', background: C.surface, fontSize: 12, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 320px)' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 8, padding: '9px 12px', background: C.bg, color: C.muted, fontWeight: 700, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.3, borderBottom: '1px solid ' + C.border, flexShrink: 0 }}>
+      <div style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', backgroundColor: K.surface, boxShadow: K.shadowCard, fontFamily: K.fontBody, fontSize: 14, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 360px)' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '16px 18px', background: K.brandSoft, color: K.text, ...KT.label, fontSize: 12.5, fontWeight: 800, letterSpacing: '0.9px', borderBottom: '2px solid ' + K.brandBorder, flexShrink: 0, alignItems: 'center' }}>
           <div>
             <input type="checkbox" checked={allFilteredSelected} onChange={selectAllFiltered}
-              style={{ cursor: 'pointer', margin: 0 }} />
+              style={{ cursor: 'pointer', margin: 0, accentColor: K.brand, width: 15, height: 15 }} />
           </div>
           <div>{T2('Dish')}</div>
           <div>{T2('Hindi')}</div>
-          <div>{T2('Status')}</div>
-          <div>{T2('Sections')}</div>
-          <div>{T2('Used in')}</div>
+          <div title={T2('Does this dish have a kitchen recipe (SOP) or a store link?')}>{T2('Status')}</div>
+          <div title={T2('The menu sections this dish is listed under')}>{T2('Sections')}</div>
+          <div title={T2('Menu packages that include this dish')}>{T2('Used in')}</div>
           <div></div>
         </div>
 
-        <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
+        <div className="dl-scroll" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
 
         {filtered.length === 0 && (
-          <div style={{ padding: '30px 12px', textAlign: 'center', color: C.muted, fontSize: 12 }}>
+          <div style={{ padding: '44px 18px', textAlign: 'center', color: K.textMuted, fontSize: 13 }}>
             {q ? T2('No matches.') : T2('No dishes match the current filter.')}
           </div>
         )}
@@ -1229,7 +1321,7 @@ function DishLibrary(props) {
               : d.type === 'nosop'
                 ? T2('(no SOP set)')
                 : T2('unmapped');
-          var mapColor = d.type === 'inv' ? '#0F6E56' : d.type === 'unmapped' ? C.red : C.muted;
+          var mapColor = d.type === 'inv' ? K.teal : d.type === 'unmapped' ? K.danger : K.textMuted;
           // dishes_master.diet's check constraint also allows 'jain' (set
           // only from the separate Sales Catalogue screen, never from this
           // veg/non-veg/egg cycle) — give it a real color/label instead of
@@ -1237,13 +1329,14 @@ function DishLibrary(props) {
           var dietColor = d.diet === 'veg' ? C.green : d.diet === 'nonveg' ? C.red : d.diet === 'egg' ? C.egg : (d.diet ? C.muted : null);
           var dietLabel = d.diet === 'veg' ? T2('Veg') : d.diet === 'nonveg' ? T2('Non-veg') : d.diet === 'egg' ? T2('Egg') : (d.diet || T2('Unclassified'));
           var dietNext = d.diet === 'veg' ? T2('non-veg') : d.diet === 'nonveg' ? T2('egg') : d.diet ? T2('clear') : T2('veg');
+          var rowState = isSel ? { background: K.brandSoft } : (d.is_active ? null : { background: K.surfaceAlt });
           return (
-            <div key={d.dish_name}
+            <div key={d.dish_name} className="dl-row"
               style={{
-                display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 8, padding: '9px 12px',
-                borderTop: '1px solid ' + C.borderLight,
+                display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '15px 18px',
+                borderTop: '1px solid ' + K.lineSoft,
                 alignItems: 'center',
-                background: isSel ? C.blueBg : (d.is_active ? 'transparent' : C.bg),
+                ...(rowState || {}),
                 opacity: d.is_active ? 1 : 0.6,
                 cursor: 'pointer',
               }}
@@ -1253,62 +1346,63 @@ function DishLibrary(props) {
               }}
             >
               <div onClick={function(e) { e.stopPropagation(); toggleSelect(d.dish_name); }}>
-                <input type="checkbox" checked={isSel} readOnly style={{ cursor: 'pointer', margin: 0 }} />
+                <input type="checkbox" checked={isSel} readOnly style={{ cursor: 'pointer', margin: 0, accentColor: K.brand, width: 15, height: 15 }} />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 <span onClick={function(e) { e.stopPropagation(); cycleDishVeg(d.dish_name, d.diet); }}
                   title={!isAdmin ? dietLabel : (dietLabel + ' — click to mark ' + dietNext)}
                   style={{ cursor: isAdmin ? 'pointer' : 'default', flexShrink: 0, display: 'inline-flex' }}>
                   <span style={{
-                    display: 'inline-block', width: 10, height: 10, borderRadius: '50%',
+                    display: 'inline-block', width: 11, height: 11, borderRadius: '50%',
                     background: dietColor || 'transparent',
-                    border: d.diet == null ? '1.5px solid ' + C.border : 'none',
+                    border: d.diet == null ? '1.5px solid ' + K.lineStrong : 'none',
+                    boxShadow: dietColor ? '0 0 0 3px #FFFFFF, 0 0 0 4px ' + dietColor + '55' : 'none',
                   }} />
                 </span>
-                <span style={{ color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span title={d.dish_name} style={{ color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
                   {d.dish_name}
-                  {!d.is_active && <span style={{ marginLeft: 6, fontSize: 10, color: C.muted, fontStyle: 'italic' }}>({T2('retired')})</span>}
+                  {!d.is_active && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 400, color: K.textMuted, fontStyle: 'italic' }}>({T2('retired')})</span>}
                 </span>
               </div>
-              <div style={{ color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.hindi || '—'}</div>
+              <div title={d.hindi || ''} style={{ color: K.textMuted, lineHeight: 1.4, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{d.hindi || '—'}</div>
               <div>
                 <div>{typeBadge(d.type)}</div>
                 {(d.type === 'sop' || d.type === 'inv') && (
-                  <div style={{ color: mapColor, fontSize: 10.5, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
+                  <div style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-                {d.sections.length === 0 && <span style={{ fontSize: 10, color: C.faint, fontStyle: 'italic' }}>{T2('unassigned')}</span>}
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {d.sections.length === 0 && <span style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unassigned')}</span>}
                 {d.sections.slice(0, 2).map(function(s) {
-                  return <span key={s} style={{ fontSize: 10, padding: '1px 6px', borderRadius: 8, background: C.wineBg, color: C.wine, border: '1px solid ' + C.wineBorder, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 110, whiteSpace: 'nowrap' }}>{s}</span>;
+                  return <span key={s} style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120, whiteSpace: 'nowrap' }}>{s}</span>;
                 })}
-                {d.sections.length > 2 && <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 8, background: C.wineBg, color: C.wine }}>+{d.sections.length - 2}</span>}
+                {d.sections.length > 2 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText }}>+{d.sections.length - 2}</span>}
               </div>
-              <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap' }}>
-                {d.packages.length === 0 && <span style={{ fontSize: 10, color: C.faint, fontStyle: 'italic' }}>{T2('unused')}</span>}
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {d.packages.length === 0 && <span style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unused')}</span>}
                 {d.packages.slice(0, 2).map(function(p) {
                   return <span key={p} className="dish-pill" onClick={function(e) { e.stopPropagation(); onJumpToPackage(p); }}
-                    style={{ fontSize: 10, padding: '1px 6px', borderRadius: 8, background: C.bg, color: C.text, cursor: 'pointer', border: '1px solid ' + C.borderLight }}>{p}</span>;
+                    style={{ fontSize: 11, fontWeight: 500, padding: '3px 9px', borderRadius: K.rPill, background: K.surfaceAlt, color: K.textBody, cursor: 'pointer', border: '1px solid ' + K.line, whiteSpace: 'nowrap' }}>{p}</span>;
                 })}
-                {d.packages.length > 2 && <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 8, background: C.bg, color: C.muted }}>+{d.packages.length - 2}</span>}
+                {d.packages.length > 2 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.idleBg, color: K.textMuted }}>+{d.packages.length - 2}</span>}
               </div>
               {isAdmin ? (function(){
-                var menuItemStyle = { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '0.5px solid ' + C.borderLight, cursor: 'pointer', padding: '8px 12px', fontSize: 12, color: C.text };
+                var menuItemStyle = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid ' + K.lineSoft, cursor: 'pointer', padding: '11px 14px', fontFamily: K.fontBody, fontSize: 13, fontWeight: 500, color: K.textBody };
                 var open = rowMenuFor === d.dish_name;
                 return (
                   <div style={{ position: 'relative' }}>
                     <button onClick={function(e) { e.stopPropagation(); setRowMenuFor(open ? '' : d.dish_name); }}
-                      title={T2('More actions')}
-                      style={{ background: 'transparent', border: 0, cursor: 'pointer', padding: '3px 6px', fontSize: 15, color: C.muted, borderRadius: 5, lineHeight: 1 }}>⋯</button>
+                      title={T2('More actions')} className="dl-btn"
+                      style={{ background: open ? K.idleBg : 'transparent', border: 0, cursor: 'pointer', padding: '5px 7px', color: K.textMuted, borderRadius: K.rSm, lineHeight: 1, display: 'inline-flex' }}><Icon name="more" size={18} strokeWidth={2} /></button>
                     {open && (
                       <>
                         <div onClick={function(e) { e.stopPropagation(); setRowMenuFor(''); }} style={{ position: 'fixed', inset: 0, zIndex: 998 }} />
                         <div onClick={function(e) { e.stopPropagation(); }}
-                          style={{ position: 'absolute', right: 0, top: '100%', marginTop: 4, zIndex: 999, background: C.surface, border: '1px solid ' + C.border, borderRadius: 9, boxShadow: '0 6px 20px rgba(0,0,0,0.18)', minWidth: 170, overflow: 'hidden' }}>
-                          <button onClick={function() { setRowMenuFor(''); setDetailFor(d.dish_name); }} style={{ ...menuItemStyle, borderTop: 0 }}>✎ {T2('Edit mapping')}</button>
+                          style={{ position: 'absolute', right: 0, top: '100%', marginTop: 6, zIndex: 999, background: K.surface, border: '1px solid ' + K.line, borderRadius: K.rMd, boxShadow: K.shadowLift, minWidth: 190, overflow: 'hidden' }}>
+                          <button className="dl-menu-item" onClick={function() { setRowMenuFor(''); setDetailFor(d.dish_name); }} style={{ ...menuItemStyle, borderTop: 0 }}><Icon name="note" size={15} strokeWidth={1.9} /> {T2('Edit mapping')}</button>
                           {d.is_active
-                            ? <button onClick={function() { setRowMenuFor(''); handleDeactivate(d.dish_name); }} style={{ ...menuItemStyle, color: C.red }}>🗑 {T2('Deactivate')}</button>
-                            : <button onClick={function() { setRowMenuFor(''); handleRestore(d.dish_name); }} style={{ ...menuItemStyle, color: C.green }}>↺ {T2('Restore')}</button>}
+                            ? <button className="dl-menu-item dl-menu-danger" onClick={function() { setRowMenuFor(''); handleDeactivate(d.dish_name); }} style={{ ...menuItemStyle, color: K.danger }}><Icon name="trash" size={15} strokeWidth={1.9} /> {T2('Deactivate')}</button>
+                            : <button className="dl-menu-item dl-menu-ok" onClick={function() { setRowMenuFor(''); handleRestore(d.dish_name); }} style={{ ...menuItemStyle, color: K.ok }}><Icon name="undo" size={15} strokeWidth={1.9} /> {T2('Restore')}</button>}
                         </div>
                       </>
                     )}
@@ -1322,7 +1416,7 @@ function DishLibrary(props) {
         {/* /scrollable rows */}
 
         {filtered.length > 500 && (
-          <div style={{ padding: '8px 12px', borderTop: '1px solid ' + C.borderLight, textAlign: 'center', color: C.faint, fontSize: 11, flexShrink: 0 }}>
+          <div style={{ padding: '11px 18px', borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, textAlign: 'center', color: K.textFaint, fontSize: 12, flexShrink: 0 }}>
             {T2('Showing 500 of ')}{filtered.length}{T2('. Refine the filter or search to see more.')}
           </div>
         )}
@@ -1351,42 +1445,48 @@ function DishLibrary(props) {
           var target = dedupTargets[key] || '';
           var saving = dedupSavingIdx === idx;
           var disabled = dedupSavingIdx != null && !saving;
+          var sortedDishes = c.dishes.slice().sort(function(a,b){ return (b.packages||[]).length - (a.packages||[]).length; });
           return (
-            <div key={idx} style={{ border: '1px solid ' + C.border, borderRadius: 8, padding: 12, marginBottom: 10, background: C.bg }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 8 }}>
-                {c.reason}
+            <div key={idx} style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, padding: 18, marginBottom: 16, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.08)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: K.text, textTransform: 'none' }}>
+                  {c.reason}
+                </div>
+                <span style={{ fontSize: 12, fontWeight: 600, color: K.textMuted, whiteSpace: 'nowrap' }}>{sortedDishes.length} {T2('dishes')}</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
-                {c.dishes.slice().sort(function(a,b){ return (b.packages||[]).length - (a.packages||[]).length; }).map(function(d){
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+                {sortedDishes.map(function(d){
                   var isT = d.dish_name === target;
                   var uses = (d.packages || []).length;
-                  var typeBadgeBg = d.type === 'inv' ? '#E1F5EE' : d.type === 'sop' ? '#EAF3DE' : d.type === 'nosop' ? C.bg : C.redBg;
-                  var typeBadgeFg = d.type === 'inv' ? '#0F6E56' : d.type === 'sop' ? '#3B6D11' : d.type === 'nosop' ? C.muted : C.red;
+                  var tk = d.type === 'inv' ? 'teal' : d.type === 'sop' ? 'ok' : d.type === 'nosop' ? 'idle' : 'danger';
+                  var tt = TONES[tk];
                   var typeLbl = d.type === 'inv' ? 'INV' : d.type === 'sop' ? 'SOP' : d.type === 'nosop' ? 'NONE' : 'UNMAPPED';
                   return (
-                    <label key={d.dish_name}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 5, background: isT ? '#EAF3DE' : C.surface, border: '1px solid ' + (isT ? '#3B6D11' : C.border), cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                    <label key={d.dish_name} className={isT ? '' : 'dl-dd-row'}
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: K.rMd, background: isT ? K.brandBg : K.surface, border: '1px solid ' + (isT ? K.brandBorder : K.line), cursor: disabled ? 'not-allowed' : 'pointer' }}>
                       <input type="radio" name={'dedup-target-' + idx} checked={isT}
                         disabled={disabled || saving}
                         onChange={function(){ pickDedupTarget(key, d.dish_name); }}
-                        style={{ margin: 0, cursor: disabled ? 'not-allowed' : 'pointer' }} />
-                      <span style={{ fontSize: 13, fontWeight: isT ? 700 : 500, color: C.text, flex: 1 }}>{d.dish_name}</span>
-                      <span style={{ fontSize: 10, fontWeight: 600, padding: '2px 6px', borderRadius: 3, background: typeBadgeBg, color: typeBadgeFg }}>{typeLbl}</span>
-                      {d.hindi && <span style={{ fontSize: 11, color: C.muted }}>{d.hindi}</span>}
-                      <span style={{ fontSize: 11, color: uses === 0 ? C.muted : C.text, minWidth: 50, textAlign: 'right' }}>
+                        style={{ margin: 0, width: 18, height: 18, accentColor: K.brand, cursor: disabled ? 'not-allowed' : 'pointer', flexShrink: 0 }} />
+                      <span style={{ fontSize: 14.5, fontWeight: isT ? 700 : 600, color: K.text, flex: 1, minWidth: 0 }}>{d.dish_name}</span>
+                      {isT && <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', padding: '3px 9px', borderRadius: K.rPill, background: K.brand, color: '#fff' }}>{T2('Keep')}</span>}
+                      <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: K.rPill, background: tt.bg, color: tt.fg, border: '1px solid ' + tt.border }}>{typeLbl}</span>
+                      {d.hindi && <span style={{ fontSize: 13, color: K.textMuted }}>{d.hindi}</span>}
+                      <span style={{ fontSize: 12.5, fontWeight: 600, color: uses === 0 ? K.textFaint : K.textBody, minWidth: 64, textAlign: 'right' }}>
                         {uses === 0 ? T2('unused') : uses + ' ' + T2('pkg' + (uses === 1 ? '' : 's'))}
                       </span>
                     </label>
                   );
                 })}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-                <button onClick={function(){ skipDedupCluster(key); }} disabled={saving || disabled}
-                  style={{ padding: '5px 12px', borderRadius: 5, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 11, fontWeight: 600, cursor: (saving || disabled) ? 'not-allowed' : 'pointer' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}>
+                <button onClick={function(){ skipDedupCluster(key); }} disabled={saving || disabled} className="dl-btn"
+                  style={{ ...btnGhost, padding: '11px 20px', fontSize: 13.5, cursor: (saving || disabled) ? 'not-allowed' : 'pointer', opacity: (saving || disabled) ? 0.5 : 1 }}>
                   {T2('Skip')}
                 </button>
-                <button onClick={function(){ mergeDedupCluster(idx); }} disabled={saving || disabled || !target}
-                  style={{ padding: '5px 12px', borderRadius: 5, background: C.wine, border: 'none', color: '#fff', fontSize: 11, fontWeight: 600, cursor: (saving || disabled || !target) ? 'not-allowed' : 'pointer', opacity: (saving || disabled || !target) ? 0.5 : 1 }}>
+                <button onClick={function(){ mergeDedupCluster(idx); }} disabled={saving || disabled || !target} className="dl-btn dl-btn-brand"
+                  style={{ ...btnGhost, padding: '11px 20px', fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: (saving || disabled || !target) ? 'not-allowed' : 'pointer', opacity: (saving || disabled || !target) ? 0.5 : 1 }}>
+                  <Icon name="layers" size={15} strokeWidth={1.9} />
                   {saving ? T2('Merging…') : T2('Merge into "') + target + '"'}
                 </button>
               </div>
@@ -1394,42 +1494,80 @@ function DishLibrary(props) {
           );
         }
 
+        function statPill(label, n, toneKey) {
+          var t = TONES[toneKey];
+          return (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: K.rPill, background: t.bg, border: '1px solid ' + t.border, fontSize: 13, fontWeight: 600, color: t.fg }}>
+              <span style={{ fontSize: 15, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{n}</span>{label}
+            </span>
+          );
+        }
+        function groupHead(label, n, toneKey) {
+          var t = TONES[toneKey];
+          return (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 15px', borderRadius: K.rPill, background: t.bg, border: '1px solid ' + t.border, color: t.fg, fontSize: 13, fontWeight: 800, marginBottom: 14 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.fg }} />
+              {label} ({n})
+            </div>
+          );
+        }
+        var doneCount = resolvedCount + skippedCount;
+        var pct = totalGroups ? Math.round(doneCount / totalGroups * 100) : 0;
+
         return (
           <div onClick={closeDedup}
-            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+            style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div onClick={function(e){ e.stopPropagation(); }}
-              style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 720, width: '100%', maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 12px 40px rgba(0,0,0,0.3)' }}>
+              style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, fontFamily: K.fontBody, maxWidth: 940, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: K.shadowLift }}>
               {/* Header */}
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14, gap: 10 }}>
-                <div>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: C.text }}>
-                    🔍 {T2('Find duplicates')}
+              <div style={{ padding: '26px 30px 18px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+                    <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Icon name="search" size={21} strokeWidth={1.9} />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ ...KT.sectionHead, fontSize: 28, color: K.text }}>{T2('Find duplicates')}</div>
+                      <div style={{ fontSize: 13.5, color: K.textMuted, marginTop: 3 }}>{T2('Pick the name to keep. The other dishes in the group get merged into it.')}</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>
-                    {totalGroups} {T2('groups found')} · {resolvedCount} {T2('resolved')} · {skippedCount} {T2('skipped')} · {remainingIdx.length} {T2('remaining')}
-                  </div>
+                  <button onClick={closeDedup} disabled={dedupSavingIdx != null} className="dl-btn" aria-label={T2('Close')}
+                    style={{ width: 38, height: 38, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 }}>
+                    <Icon name="close" size={17} strokeWidth={2} />
+                  </button>
                 </div>
-                <button onClick={closeDedup} disabled={dedupSavingIdx != null}
-                  style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 20, cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer', padding: 4 }}>×</button>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+                  {statPill(T2('groups found'), totalGroups, 'idle')}
+                  {statPill(T2('resolved'), resolvedCount, 'ok')}
+                  {statPill(T2('skipped'), skippedCount, 'warn')}
+                  {statPill(T2('remaining'), remainingIdx.length, 'brand')}
+                </div>
+                {totalGroups > 0 && (
+                  <div style={{ height: 6, borderRadius: 6, background: K.idleBg, marginTop: 14, overflow: 'hidden' }}>
+                    <div style={{ width: pct + '%', height: '100%', background: K.brand, borderRadius: 6, transition: 'width .3s ease' }} />
+                  </div>
+                )}
               </div>
 
               {/* Body */}
-              <div style={{ flex: 1, overflowY: 'auto', marginBottom: 14 }}>
+              <div className="dl-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 30px 8px' }}>
                 {nothingFound && (
-                  <div style={{ textAlign: 'center', padding: '40px 20px', color: C.muted, fontSize: 13 }}>
+                  <div style={{ textAlign: 'center', padding: '50px 20px', color: K.textMuted, fontSize: 14 }}>
                     {T2('No duplicate candidates found in the current dish list.')}
                   </div>
                 )}
                 {allDone && (
-                  <div style={{ textAlign: 'center', padding: '30px 20px' }}>
-                    <div style={{ fontSize: 40, marginBottom: 8 }}>✓</div>
-                    <div style={{ fontSize: 15, fontWeight: 700, color: C.text, marginBottom: 4 }}>{T2('All done')}</div>
-                    <div style={{ fontSize: 12, color: C.muted }}>
+                  <div style={{ textAlign: 'center', padding: '44px 20px' }}>
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: K.okBg, color: K.ok, border: '1px solid ' + K.okBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}>
+                      <Icon name="check" size={30} strokeWidth={2.2} />
+                    </div>
+                    <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text, marginBottom: 6 }}>{T2('All done')}</div>
+                    <div style={{ fontSize: 14, color: K.textMuted }}>
                       {resolvedCount} {T2('merged')} · {skippedCount} {T2('skipped')}
                     </div>
                     {skippedCount > 0 && (
-                      <button onClick={resetDedupSkipped}
-                        style={{ marginTop: 12, padding: '5px 12px', borderRadius: 5, background: 'transparent', border: '1px solid ' + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                      <button onClick={resetDedupSkipped} className="dl-btn"
+                        style={{ ...btnGhost, marginTop: 16, padding: '11px 20px', fontSize: 13.5, cursor: 'pointer' }}>
                         {T2('Review skipped')}
                       </button>
                     )}
@@ -1437,34 +1575,30 @@ function DishLibrary(props) {
                 )}
                 {!allDone && highIdx.length > 0 && (
                   <div style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#3B6D11', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>
-                      ▶ {T2('High confidence')} ({highIdx.length})
-                    </div>
+                    {groupHead(T2('High confidence'), highIdx.length, 'ok')}
                     {highIdx.map(renderCard)}
                   </div>
                 )}
                 {!allDone && medIdx.length > 0 && (
                   <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: C.amber, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 }}>
-                      ▶ {T2('Medium confidence')} ({medIdx.length})
-                    </div>
+                    {groupHead(T2('Medium confidence'), medIdx.length, 'warn')}
                     {medIdx.map(renderCard)}
                   </div>
                 )}
               </div>
 
               {/* Footer */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 12, borderTop: '1px solid ' + C.border }}>
-                <div style={{ fontSize: 11, color: C.muted }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '16px 30px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
+                <div>
                   {skippedCount > 0 && !allDone && (
-                    <button onClick={resetDedupSkipped}
-                      style={{ padding: '4px 10px', borderRadius: 5, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                    <button onClick={resetDedupSkipped} className="dl-btn"
+                      style={{ ...btnGhost, padding: '11px 18px', fontSize: 13.5, cursor: 'pointer' }}>
                       {T2('Reset skipped')} ({skippedCount})
                     </button>
                   )}
                 </div>
-                <button onClick={closeDedup} disabled={dedupSavingIdx != null}
-                  style={{ padding: '6px 14px', borderRadius: 6, background: C.wine, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer' }}>
+                <button onClick={closeDedup} disabled={dedupSavingIdx != null} className="dl-btn dl-btn-brand"
+                  style={{ ...btnGhost, padding: '12px 26px', fontSize: 14, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer' }}>
                   {T2('Close')}
                 </button>
               </div>
@@ -1473,34 +1607,77 @@ function DishLibrary(props) {
         );
       })()}
 
+      {newDishOpen && (
+        <div onClick={function() { setNewDishOpen(false); }}
+          style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={function(e) { e.stopPropagation(); }}
+            style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, padding: '28px 30px 24px', fontFamily: K.fontBody, maxWidth: 520, width: '100%', boxShadow: K.shadowLift }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 20 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Icon name="plus" size={21} strokeWidth={2.1} />
+                </span>
+                <div>
+                  <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>{T2('New dish')}</div>
+                  <div style={{ fontSize: 13.5, color: K.textMuted, marginTop: 2 }}>{T2('Add a dish to the library.')}</div>
+                </div>
+              </div>
+              <button onClick={function() { setNewDishOpen(false); }} className="dl-btn" aria-label={T2('Close')}
+                style={{ width: 38, height: 38, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 }}>
+                <Icon name="close" size={17} strokeWidth={2} />
+              </button>
+            </div>
+            <label style={{ ...KT.label, display: 'block', color: K.textMuted, marginBottom: 8 }}>{T2('New dish name:')}</label>
+            <input autoFocus value={newDishName} onChange={function(e) { setNewDishName(e.target.value); }}
+              onKeyDown={function(e) {
+                if (e.key === 'Enter') { e.preventDefault(); submitNewDish(); }
+                else if (e.key === 'Escape') { e.stopPropagation(); setNewDishOpen(false); }
+              }}
+              className="dl-search" placeholder={T2('e.g. Paneer Butter Masala')}
+              style={{ width: '100%', height: 48, padding: '0 16px', borderRadius: K.rMd, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 15, color: K.text, boxSizing: 'border-box' }} />
+            <div style={{ fontSize: 12.5, lineHeight: 1.5, color: K.textMuted, marginTop: 10 }}>
+              {T2('If a retired dish with this exact name already exists, it will be restored instead.')}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 24 }}>
+              <button onClick={function() { setNewDishOpen(false); }} className="dl-btn"
+                style={{ ...btnGhost, padding: '12px 22px', fontSize: 14, cursor: 'pointer' }}>{T2('Cancel')}</button>
+              <button onClick={submitNewDish} disabled={!newDishName.trim() || creating} className="dl-btn dl-btn-brand"
+                style={{ ...btnGhost, padding: '12px 24px', fontSize: 14, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: (!newDishName.trim() || creating) ? 'not-allowed' : 'pointer', opacity: (!newDishName.trim() || creating) ? 0.5 : 1 }}>
+                <Icon name="plus" size={15} strokeWidth={2.2} /> {T2('Add dish')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {mergeOpen && (
         <div onClick={closeMerge}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div onClick={function(e) { e.stopPropagation(); }}
-            style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 480, width: '100%', maxHeight: '85vh', overflow: 'auto', boxShadow: '0 12px 40px rgba(0,0,0,0.3)' }}>
+            style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, padding: 26, fontFamily: K.fontBody, maxWidth: 480, width: '100%', maxHeight: '85vh', overflow: 'auto', boxShadow: K.shadowLift }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14, gap: 10 }}>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: C.text }}>
-                  🔀 {selectedCount === 1 ? T2('Rename dish') : T2('Merge ') + selectedCount + T2(' dishes')}
+                <div style={{ ...KT.sectionHead, color: K.text }}>
+                  {selectedCount === 1 ? T2('Rename dish') : T2('Merge ') + selectedCount + T2(' dishes')}
                 </div>
-                <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
+                <div style={{ fontSize: 11, color: K.textMuted, marginTop: 2 }}>
                   {T2('The target name replaces the others in every menu package.')}
                 </div>
               </div>
               <button onClick={closeMerge} disabled={mergeSaving}
-                style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 20, cursor: mergeSaving ? 'not-allowed' : 'pointer', padding: 4 }}>×</button>
+                style={{ background: 'transparent', border: 'none', color: K.textMuted, fontSize: 20, cursor: mergeSaving ? 'not-allowed' : 'pointer', padding: 4 }}>×</button>
             </div>
 
             {/* Selected dishes list — click to make target */}
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>{T2('Selected — click one to make it the target')}</div>
+            <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>{T2('Selected — click one to make it the target')}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14, maxHeight: 140, overflowY: 'auto' }}>
               {selectedNames.slice().sort().map(function(n) {
                 var isT = n === mergeTarget;
                 return (
                   <button key={n} onClick={function() { setMergeTarget(n); }} disabled={mergeSaving}
-                    style={{ padding: '4px 10px', borderRadius: 12, fontSize: 12, cursor: mergeSaving ? 'not-allowed' : 'pointer',
-                      background: isT ? C.wine : C.bg, color: isT ? '#fff' : C.text,
-                      border: '1px solid ' + (isT ? C.wine : C.border), fontWeight: isT ? 600 : 400 }}>
+                    style={{ padding: '6px 13px', borderRadius: K.rPill, fontSize: 12.5, cursor: mergeSaving ? 'not-allowed' : 'pointer',
+                      background: isT ? K.brand : K.surface, color: isT ? '#fff' : K.textBody,
+                      border: '1px solid ' + (isT ? K.brand : K.line), fontWeight: isT ? 700 : 500 }}>
                     {isT ? '✓ ' : ''}{n}
                   </button>
                 );
@@ -1509,28 +1686,28 @@ function DishLibrary(props) {
 
             {/* Custom target name */}
             <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{T2('Or type a new target name')}</div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{T2('Or type a new target name')}</div>
               <input value={mergeTarget} onChange={function(e) { setMergeTarget(e.target.value); }} disabled={mergeSaving}
                 placeholder={T2('Target dish name…')}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid ' + C.border, background: C.bg, fontSize: 13, color: C.text, boxSizing: 'border-box' }} />
+                style={{ width: '100%', padding: '8px 12px', borderRadius: K.rMd, border: '1px solid ' + K.line, background: K.surface, fontSize: 13, color: K.text, boxSizing: 'border-box' }} />
             </div>
 
             {/* Warning */}
-            <div style={{ padding: '10px 12px', background: C.amberBg, border: '1px solid ' + C.amberBorder, borderRadius: 6, fontSize: 11, color: C.text, marginBottom: 14, lineHeight: 1.5 }}>
-              <div style={{ fontWeight: 700, color: C.amber, marginBottom: 4 }}>⚠ {T2('What this does')}</div>
+            <div style={{ padding: '10px 12px', background: K.warnBg, border: '1px solid ' + K.warnBorder, borderRadius: K.rMd, fontSize: 11, color: K.text, marginBottom: 14, lineHeight: 1.5 }}>
+              <div style={{ fontWeight: 700, color: K.warn, marginBottom: 4 }}>{T2('What this does')}</div>
               • {T2('Replaces the merged name(s) in every menu package that uses them')}<br/>
               • {T2('Deletes the merged dish(es) from the library')}<br/>
               • {T2('Drops the merged dishes\' own Hindi / SOP / Inventory mappings — the target\'s are kept')}
             </div>
 
             {/* Actions */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 12, borderTop: '1px solid ' + C.border }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 12, borderTop: '1px solid ' + K.line }}>
               <button onClick={closeMerge} disabled={mergeSaving}
-                style={{ padding: '6px 14px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: mergeSaving ? 'not-allowed' : 'pointer' }}>
+                style={{ padding: '6px 14px', borderRadius: K.rMd, background: 'transparent', border: '1px solid ' + K.line, color: K.textMuted, fontSize: 12, fontWeight: 600, cursor: mergeSaving ? 'not-allowed' : 'pointer' }}>
                 {T2('Cancel')}
               </button>
               <button onClick={confirmMerge} disabled={mergeSaving || !mergeTarget.trim()}
-                style={{ padding: '6px 14px', borderRadius: 6, background: C.wine, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: (mergeSaving || !mergeTarget.trim()) ? 'not-allowed' : 'pointer', opacity: (mergeSaving || !mergeTarget.trim()) ? 0.5 : 1 }}>
+                style={{ padding: '6px 14px', borderRadius: K.rMd, background: K.brand, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: (mergeSaving || !mergeTarget.trim()) ? 'not-allowed' : 'pointer', opacity: (mergeSaving || !mergeTarget.trim()) ? 0.5 : 1 }}>
                 {mergeSaving ? T2('Working…') : (selectedCount === 1 ? T2('Rename') : T2('Merge'))}
               </button>
             </div>
@@ -1538,6 +1715,20 @@ function DishLibrary(props) {
         </div>
       )}
 
+      {/* In-app confirm. KModal portals to document.body, but React still bubbles
+          its clicks up the component tree, so stop them here or a click on its
+          scrim would also hit this component's own click-outside-to-close. */}
+      <div onClick={function(e) { e.stopPropagation(); }}>
+        <KModal open={!!confirmState} toneName={confirmState && confirmState.tone ? confirmState.tone : 'danger'}
+          icon={confirmState && confirmState.icon ? confirmState.icon : 'alert'}
+          title={confirmState ? confirmState.title : ''}
+          body={confirmState ? confirmState.message : ''}
+          confirmLabel={confirmState ? confirmState.confirmLabel : ''}
+          confirmIcon={confirmState ? confirmState.confirmIcon : undefined}
+          cancelLabel={T2('Cancel')}
+          onConfirm={function() { answerConfirm(true); }}
+          onClose={function() { answerConfirm(false); }} />
+      </div>
       {/* DETAIL MODAL — extracted to shared DishMappingModal (V66) */}
       <DishMappingModal
         dishName={detailFor}

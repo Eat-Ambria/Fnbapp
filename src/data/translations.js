@@ -959,6 +959,21 @@ const HI = {
   "currently in":"अभी अंदर",
   "punched today":"आज पंच किए",
   "No punches yet today":"आज अभी तक कोई पंच नहीं",
+  "Every dish in the library":"लाइब्रेरी की सभी डिश",
+  "Has a kitchen recipe (SOP)":"किचन रेसिपी (SOP) है",
+  "Linked to a store item":"स्टोर आइटम से जुड़ी",
+  "Needs a recipe or store link":"रेसिपी या स्टोर लिंक चाहिए",
+  "Show every dish":"सभी डिश दिखाएँ",
+  "Dishes that already have a kitchen recipe":"जिन डिश की किचन रेसिपी बन चुकी है",
+  "Dishes linked to a store item":"जो डिश स्टोर आइटम से जुड़ी हैं",
+  "Dishes with no recipe or store link yet — these need attention":"जिन डिश में अभी रेसिपी या स्टोर लिंक नहीं है — इन पर ध्यान दें",
+  "Dishes that are not in any menu package":"जो डिश किसी मेन्यू पैकेज में नहीं हैं",
+  "All your dishes in one place. Click any dish to see or change its details. Use the filters to find dishes that still need a recipe or store link.":"आपकी सभी डिश एक जगह। किसी भी डिश पर क्लिक करके उसकी जानकारी देखें या बदलें। फ़िल्टर से वे डिश ढूँढें जिनमें अभी रेसिपी या स्टोर लिंक बाकी है।",
+  "Dot colour":"डॉट का रंग",
+  "Click a dot to change it":"बदलने के लिए डॉट पर क्लिक करें",
+  "Does this dish have a kitchen recipe (SOP) or a store link?":"क्या इस डिश की किचन रेसिपी (SOP) या स्टोर लिंक है?",
+  "The menu sections this dish is listed under":"जिन मेन्यू सेक्शन में यह डिश है",
+  "Menu packages that include this dish":"जिन मेन्यू पैकेज में यह डिश है",
 };
 // T() — translate string if Hindi mode
 function T(key, lang) {

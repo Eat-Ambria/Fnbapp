@@ -13,7 +13,8 @@
 //   allowDeactivate — bool, default true. Set false on Menu Packages tab (retire lives in Dish Library only).
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { C } from '../data/constants.js';
+import { K, TONES, type as KT } from '../utils/theme.js';
+import { Icon, KModal } from './KitchenUI.jsx';
 import { T } from '../data/translations.js';
 import {
   RECIPE_DB,
@@ -178,10 +179,27 @@ function DishMappingModal(props) {
     // eslint-disable-next-line
   }, [dishName, pkgName]);
 
+  // In-app confirm dialog (KModal) instead of window.confirm(), which does not
+  // reliably pause for input in this app's runtime (see MEMORY.md). askConfirm()
+  // returns a Promise<boolean>, so each call site stays a one-line guard:
+  //   if (!(await askConfirm({ title, message, confirmLabel, confirmIcon, tone }))) return;
+  var [confirmState, setConfirmState] = useState(null);
+  var confirmOpenRef = useRef(false);
+  // kept in sync after render (not during it) so the Escape listener below can read it
+  useEffect(function() { confirmOpenRef.current = !!confirmState; }, [confirmState]);
+  function askConfirm(o) {
+    return new Promise(function(resolve) { setConfirmState({ ...o, resolve: resolve }); });
+  }
+  function answerConfirm(v) {
+    var c = confirmState;
+    setConfirmState(null);
+    if (c) c.resolve(v);
+  }
+
   // Escape key to close
   useEffect(function() {
     if (!dishName) return;
-    function onKey(e) { if (e.key === 'Escape') safeClose(); }
+    function onKey(e) { if (e.key === 'Escape' && !confirmOpenRef.current) safeClose(); }
     window.addEventListener('keydown', onKey);
     return function() { window.removeEventListener('keydown', onKey); };
     // eslint-disable-next-line
@@ -452,7 +470,7 @@ function DishMappingModal(props) {
 
   async function clearSop() {
     if (!dishName) return;
-    if (!window.confirm(T2('Mark "') + dishName + T2('" as intentionally having no SOP?'))) return;
+    if (!(await askConfirm({ title: T2('Mark "') + dishName + T2('" as intentionally having no SOP?'), confirmLabel: T2('Mark as no SOP'), confirmIcon: 'check', tone: 'warn', icon: 'alert' }))) return;
     setSaving('sop');
     try {
       var res = await supabase.from('dish_name_map').upsert({ lms_name: dishName, recipe_dish_name: '__none__' }, { onConflict: 'lms_name' });
@@ -506,7 +524,7 @@ function DishMappingModal(props) {
 
   async function clearStore() {
     if (!dishName) return;
-    if (!window.confirm(T2('Remove inventory mapping for "') + dishName + '"?')) return;
+    if (!(await askConfirm({ title: T2('Remove inventory mapping for "') + dishName + '"?', confirmLabel: T2('Remove inventory mapping'), confirmIcon: 'trash', tone: 'danger', icon: 'trash' }))) return;
     setSaving('store');
     try {
       var res = await supabase.from('dish_store_map').delete().eq('dish_name', dishName);
@@ -566,7 +584,7 @@ function DishMappingModal(props) {
 
   async function handleRemoveFromPackage(pkgName) {
     if (!isAdmin || !dishName || !pkgName) return;
-    if (!window.confirm(T2('Remove "') + dishName + T2('" from package "') + pkgName + '"?')) return;
+    if (!(await askConfirm({ title: T2('Remove "') + dishName + T2('" from package "') + pkgName + '"?', confirmLabel: T2('Remove'), confirmIcon: 'trash', tone: 'danger', icon: 'trash' }))) return;
     setPkgSaving(pkgName);
     try {
       await mutatePackage(pkgName, function(cur) {
@@ -593,9 +611,10 @@ function DishMappingModal(props) {
   async function handleDeactivate() {
     if (!dishName) return;
     var pkgs = packagesContainingDish(dishName);
-    var warn = T2('Retire "') + dishName + T2('"?');
-    if (pkgs.length > 0) warn += '\n\n⚠ ' + T2('Still used in ') + pkgs.length + T2(' package(s): ') + pkgs.slice(0, 3).join(', ') + (pkgs.length > 3 ? '…' : '') + T2('. Retiring hides it from the library but keeps it in those packages.');
-    if (!window.confirm(warn)) return;
+    var warn = pkgs.length > 0
+      ? T2('Still used in ') + pkgs.length + T2(' package(s): ') + pkgs.slice(0, 3).join(', ') + (pkgs.length > 3 ? '…' : '') + T2('. Retiring hides it from the library but keeps it in those packages.')
+      : T2('Retiring hides it from the library. You can restore it later.');
+    if (!(await askConfirm({ title: T2('Retire "') + dishName + T2('"?'), message: warn, confirmLabel: T2('Retire dish'), confirmIcon: 'trash', tone: 'danger', icon: 'trash' }))) return;
     setSaving('deact');
     try {
       var res = await supabase.from('dishes_master').update({ is_active: false }).eq('dish_name', dishName);
@@ -616,101 +635,156 @@ function DishMappingModal(props) {
   var qL = pkgSearch.trim().toLowerCase();
   var availFiltered = qL ? available.filter(function(p) { return p.toLowerCase().indexOf(qL) !== -1; }) : available;
 
+  // ── Look & feel (visual layer only) ───────────────────────────────
+  // Same K design tokens as the rest of the app: ivory dialog, brand-green
+  // actions, status tones. Handlers/conditions below are unchanged.
+  var lbl = { ...KT.label, display: 'block', color: K.textMuted, marginBottom: 8 };
+  var help = { fontSize: 12.5, lineHeight: 1.5, color: K.textMuted, marginTop: 8 };
+  var inp = { flex: 1, minWidth: 0, padding: '11px 14px', borderRadius: K.rMd, border: '1px solid ' + K.line, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box' };
+  function saveBtn(isDisabled, waiting, bg) {
+    return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '11px 20px', borderRadius: K.rMd, background: bg || K.brand, border: '1px solid transparent', color: '#FFFFFF', fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: waiting ? 'wait' : (isDisabled ? 'not-allowed' : 'pointer'), opacity: isDisabled ? 0.45 : 1, boxShadow: isDisabled ? 'none' : '0 4px 12px rgba(28,61,43,.2)', whiteSpace: 'nowrap' };
+  }
+  var ghostBtn = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 16px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.line, color: K.textBody, fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, lineHeight: 1, cursor: 'pointer', whiteSpace: 'nowrap' };
+  var divider = <div style={{ height: 1, background: K.lineSoft, margin: '20px 0' }} />;
+
+  // A titled card — plain function (not a component) so inputs inside keep focus across renders.
+  function card(icon, toneKey, title, subtitle, children) {
+    var t = TONES[toneKey];
+    return (
+      <div style={{ marginBottom: 18, padding: 20, borderRadius: K.rLg, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.06)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 13, marginBottom: 18 }}>
+          <span style={{ width: 40, height: 40, borderRadius: K.rMd, background: t.bg, color: t.fg, border: '1px solid ' + t.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Icon name={icon} size={19} strokeWidth={1.9} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ ...KT.cardTitle, fontSize: 16, color: K.text }}>{title}</div>
+            <div style={{ fontSize: 13, color: K.textMuted, marginTop: 2, lineHeight: 1.4 }}>{subtitle}</div>
+          </div>
+        </div>
+        {children}
+      </div>
+    );
+  }
+
+  // Segmented option button used by the package-override and mapping-type toggles.
+  function seg(active, activeBg, onClick, isDisabled, label) {
+    return (
+      <button onClick={onClick} disabled={isDisabled} className="dm-btn"
+        style={{ padding: '10px 12px', textAlign: 'center', borderRadius: K.rSm, background: active ? activeBg : 'transparent', color: active ? '#FFFFFF' : K.textMuted, border: 'none', fontFamily: K.fontBody, fontSize: 13, fontWeight: 700, cursor: isDisabled ? 'default' : 'pointer', lineHeight: 1, boxShadow: active ? '0 2px 8px rgba(17,28,51,.18)' : 'none' }}>
+        {label}
+      </button>
+    );
+  }
+  var segWrap = { display: 'flex', gap: 4, background: K.idleBg, borderRadius: K.rMd, padding: 4, width: 'fit-content', border: '1px solid ' + K.idleBorder, flexWrap: 'wrap' };
+  var segWrap3 = { ...segWrap, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', width: '100%', boxSizing: 'border-box' };
+  var hindiSame =(hindiBuf || '') === (DISH_HINDI_MAP[dishName] || '');
+  var altSame = altGroupBuf.trim() === ((DISH_MASTER[dishName] && DISH_MASTER[dishName].alt_group) || '');
+
   return (
     <div onClick={safeClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <style>{
+        '.dm-in:focus{outline:none;border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + '}' +
+        '.dm-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
+        '.dm-btn:hover:not(:disabled){filter:brightness(.92);transform:translateY(-1px);box-shadow:0 6px 16px rgba(17,28,51,.18)}' +
+        '.dm-row{transition:background .12s ease}' +
+        '.dm-row:hover{background:' + K.brandBg + ' !important}' +
+        '.dm-body{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}'
+      }</style>
       <div onClick={function(e) { e.stopPropagation(); }}
-        style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 560, width: '100%', maxHeight: '85vh', overflow: 'auto', boxShadow: '0 12px 40px rgba(0,0,0,0.3)' }}>
+        style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, maxWidth: 980, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: K.shadowLift, fontFamily: K.fontBody }}>
 
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14, gap: 10 }}>
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: C.text }}>{dishName}</div>
-            <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-              {detailPkgs.length > 0 ? T2('Used in ') + detailPkgs.length + T2(' package(s)') : T2('Not used in any package')}
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, padding: '26px 28px 18px', flexShrink: 0 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text, wordBreak: 'break-word', fontVariantNumeric: 'lining-nums' }}>{dishName}</div>
+            <div style={{ marginTop: 8 }}>
+              <span style={{ display: 'inline-block', fontSize: 12.5, fontWeight: 600, padding: '4px 12px', borderRadius: K.rPill, background: detailPkgs.length > 0 ? K.brandBg : K.idleBg, color: detailPkgs.length > 0 ? K.brandText : K.textMuted, border: '1px solid ' + (detailPkgs.length > 0 ? K.brandBorder : K.idleBorder) }}>
+                {detailPkgs.length > 0 ? T2('Used in ') + detailPkgs.length + T2(' package(s)') : T2('Not used in any package')}
+              </span>
             </div>
           </div>
-          <button onClick={safeClose}
-            style={{ background: 'transparent', border: 'none', color: C.muted, fontSize: 20, cursor: 'pointer', padding: 4 }}>×</button>
+          <button onClick={safeClose} className="dm-btn" aria-label={T2('Close')}
+            style={{ width: 36, height: 36, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0 }}>
+            <Icon name="close" size={16} strokeWidth={2} />
+          </button>
         </div>
 
+        {/* Scrolling body */}
+        <div className="dm-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '4px 28px 8px' }}>
+
         {/* Hindi */}
-        <div style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{T2('Hindi')}</div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input value={hindiBuf} onChange={function(e) { setHindiBuf(e.target.value); }}
+        <div style={{ marginBottom: 18 }}>
+          <label style={lbl}>{T2('Hindi')}</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input value={hindiBuf} onChange={function(e) { setHindiBuf(e.target.value); }} className="dm-in"
               placeholder={T2('Hindi name…')} disabled={!isAdmin}
-              style={{ flex: 1, padding: '6px 10px', borderRadius: 6, border: '1px solid ' + C.border, background: C.bg, fontSize: 13, color: C.text }} />
+              style={inp} />
             {isAdmin && (
               <button onClick={function() { setHindiBuf(transliterateName(dishName)); }}
-                title={T2('Auto-transliterate (Sanscript ITRANS)')}
+                title={T2('Auto-transliterate (Sanscript ITRANS)')} className="dm-btn"
                 disabled={!!saving}
-                style={{ padding: '6px 10px', borderRadius: 6, background: C.bg, border: '1px solid ' + C.border, fontSize: 11, color: C.text, cursor: 'pointer', fontWeight: 600 }}>🅷</button>
+                style={{ ...ghostBtn, padding: '10px 13px' }}><Icon name="globe" size={17} strokeWidth={1.9} /></button>
             )}
             {isAdmin && (
-              <button onClick={saveHindi} disabled={!!saving || (hindiBuf || '') === (DISH_HINDI_MAP[dishName] || '')}
-                style={{ padding: '6px 14px', borderRadius: 6, background: C.green, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: saving === 'hindi' ? 'wait' : 'pointer', opacity: (saving || (hindiBuf || '') === (DISH_HINDI_MAP[dishName] || '')) ? 0.5 : 1 }}>
+              <button onClick={saveHindi} disabled={!!saving || hindiSame} className="dm-btn"
+                style={saveBtn(!!saving || hindiSame, saving === 'hindi')}>
                 {saving === 'hindi' ? T2('Saving…') : T2('Save')}
               </button>
             )}
           </div>
         </div>
 
-        {/* ══ Component 1 — Menu & package mapping: where this dish lives
+        {/* ══ Card 1 — Menu & package mapping: where this dish lives
             when building a menu, and who's using it. ══ */}
-        <div style={{ marginBottom: 14, padding: 14, borderRadius: 10, border: '1px solid ' + C.border, borderLeft: '3px solid ' + C.wine }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 12 }}>
-            <span style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0, background: C.wine, color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>1</span>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text }}>{T2('Menu & package mapping')}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>{T2("Where this dish lives when building a menu, and who's using it.")}</div>
-            </div>
-          </div>
-
+        {card('layers', 'brand', T2('Menu & package mapping'), T2("Where this dish lives when building a menu, and who's using it."), (
+          <>
           {/* Menu section — real catalogue placement (dishes_master.section_id),
               the same two-level Sections-tab tree the Items-tab builder
               already browses, now editable right here instead of only from
               the Sections tab. */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{T2('Menu section')}</div>
-            {sectionsLoading && <div style={{ fontSize: 11, color: C.muted }}>{T2('Loading sections…')}</div>}
+          <div>
+            <label style={lbl}>{T2('Menu section')}</label>
+            {sectionsLoading && <div style={{ fontSize: 13, color: K.textMuted }}>{T2('Loading sections…')}</div>}
             {!sectionsLoading && menuSectionGroups.length === 0 && (
-              <div style={{ fontSize: 11, color: C.faint, fontStyle: 'italic' }}>{T2('No catalogue sections yet — add one from the Sections tab.')}</div>
+              <div style={{ fontSize: 13, color: K.textFaint, fontStyle: 'italic' }}>{T2('No catalogue sections yet — add one from the Sections tab.')}</div>
             )}
             {!sectionsLoading && menuSectionGroups.length > 0 && (
               <SectionPillPicker groups={menuSectionGroups} value={detailSectionIds} searchable multiSelect
-                accent={C.wine}
+                accent={K.brand}
                 onChange={function(id) { saveMenuSection(id); }} T2={T2} />
             )}
-            <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>
+            <div style={help}>
               {T2('Tap to tag this dish into a section, tap again to remove it — a dish can belong to more than one.')}
             </div>
           </div>
 
-          <div style={{ height: 1, background: C.borderLight, margin: '12px 0' }} />
+          {divider}
 
           {/* Packages usage — assign / remove */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>{T2('Used in packages')} <span style={{ color: C.faint, fontWeight: 400 }}>({detailPkgs.length})</span></span>
+          <div>
+            <div style={{ ...lbl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span>{T2('Used in packages')} <span style={{ color: K.textFaint, fontWeight: 500 }}>({detailPkgs.length})</span></span>
               {isAdmin && available.length > 0 && (
-                <button onClick={function() { setPkgAddOpen(!pkgAddOpen); setPkgSearch(''); }} disabled={!!pkgSaving}
-                  style={{ fontSize: 11, padding: '3px 10px', borderRadius: 12, background: pkgAddOpen ? C.wine : 'transparent', color: pkgAddOpen ? '#fff' : C.wine, border: '1px solid ' + C.wine, cursor: pkgSaving ? 'wait' : 'pointer', fontWeight: 600 }}>
-                  {pkgAddOpen ? '× ' + T2('Close') : '+ ' + T2('Add to package')}
+                <button onClick={function() { setPkgAddOpen(!pkgAddOpen); setPkgSearch(''); }} disabled={!!pkgSaving} className="dm-btn"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: K.fontBody, fontSize: 12.5, padding: '7px 14px', borderRadius: K.rPill, background: pkgAddOpen ? K.brand : K.brandSoft, color: pkgAddOpen ? '#fff' : K.brand, border: '1px solid ' + (pkgAddOpen ? K.brand : K.brandBorder), cursor: pkgSaving ? 'wait' : 'pointer', fontWeight: 700, textTransform: 'none', letterSpacing: 0, lineHeight: 1 }}>
+                  <Icon name={pkgAddOpen ? 'close' : 'plus'} size={13} strokeWidth={2.3} />
+                  {pkgAddOpen ? T2('Close') : T2('Add to package')}
                 </button>
               )}
             </div>
 
             {detailPkgs.length > 0 && (
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: pkgAddOpen ? 8 : 0 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: pkgAddOpen ? 12 : 0 }}>
                 {detailPkgs.map(function(p) {
                   var isSaving = pkgSaving === p;
                   return (
-                    <div key={p} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11, padding: '2px 4px 2px 8px', borderRadius: 10, background: C.bg, color: C.text, border: '1px solid ' + C.borderLight, opacity: isSaving ? 0.5 : 1 }}>
+                    <div key={p} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 500, padding: '6px 6px 6px 13px', borderRadius: K.rPill, background: K.surfaceAlt, color: K.textBody, border: '1px solid ' + K.line, opacity: isSaving ? 0.5 : 1 }}>
                       <span onClick={function() { onClose(); onJumpToPackage(p); }} style={{ cursor: 'pointer' }}>{p} →</span>
                       {isAdmin && (
                         <button onClick={function() { handleRemoveFromPackage(p); }} disabled={!!pkgSaving}
-                          title={T2('Remove from ') + p}
-                          style={{ background: 'transparent', border: 'none', color: C.red, fontSize: 13, cursor: pkgSaving ? 'not-allowed' : 'pointer', padding: '0 4px', lineHeight: 1, fontWeight: 700 }}>×</button>
+                          title={T2('Remove from ') + p} className="dm-btn"
+                          style={{ background: K.dangerBg, border: 'none', color: K.danger, cursor: pkgSaving ? 'not-allowed' : 'pointer', width: 22, height: 22, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}><Icon name="close" size={12} strokeWidth={2.4} /></button>
                       )}
                     </div>
                   );
@@ -718,27 +792,27 @@ function DishMappingModal(props) {
               </div>
             )}
             {detailPkgs.length === 0 && !pkgAddOpen && (
-              <div style={{ fontSize: 11, color: C.faint, fontStyle: 'italic' }}>{T2('Not used in any package.')}</div>
+              <div style={{ fontSize: 13, color: K.textFaint, fontStyle: 'italic' }}>{T2('Not used in any package.')}</div>
             )}
 
             {pkgAddOpen && (
-              <div style={{ marginTop: 4, padding: 8, background: C.bg, border: '1px solid ' + C.borderLight, borderRadius: 6 }}>
-                <input value={pkgSearch} onChange={function(e) { setPkgSearch(e.target.value); }}
+              <div style={{ marginTop: 4, padding: 12, background: K.surfaceAlt, border: '1px solid ' + K.line, borderRadius: K.rMd }}>
+                <input value={pkgSearch} onChange={function(e) { setPkgSearch(e.target.value); }} className="dm-in"
                   placeholder={T2('Search packages…')} autoFocus disabled={!!pkgSaving}
-                  style={{ width: '100%', padding: '5px 10px', borderRadius: 4, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box', marginBottom: 6 }} />
-                <div style={{ maxHeight: 160, overflowY: 'auto', border: '1px solid ' + C.borderLight, borderRadius: 4, background: C.surface }}>
+                  style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
+                <div style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface }}>
                   {availFiltered.length === 0 && (
-                    <div style={{ padding: '8px 10px', fontSize: 11, color: C.muted, textAlign: 'center' }}>
+                    <div style={{ padding: '14px 12px', fontSize: 13, color: K.textMuted, textAlign: 'center' }}>
                       {available.length === 0 ? T2('Already in every package.') : T2('No matches.')}
                     </div>
                   )}
                   {availFiltered.map(function(p) {
                     var isSaving = pkgSaving === p;
                     return (
-                      <div key={p} onClick={function() { if (!pkgSaving) handleAddToPackage(p); }}
-                        style={{ padding: '5px 10px', fontSize: 12, cursor: pkgSaving ? 'wait' : 'pointer', borderBottom: '1px solid ' + C.borderLight, color: C.text, display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: isSaving ? 0.5 : 1 }}>
+                      <div key={p} className="dm-row" onClick={function() { if (!pkgSaving) handleAddToPackage(p); }}
+                        style={{ padding: '11px 14px', fontSize: 13.5, cursor: pkgSaving ? 'wait' : 'pointer', borderBottom: '1px solid ' + K.lineSoft, color: K.text, display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: isSaving ? 0.5 : 1 }}>
                         <span>{p}</span>
-                        {isSaving ? <span style={{ fontSize: 10, color: C.muted }}>{T2('Adding…')}</span> : <span style={{ fontSize: 12, color: C.wine, fontWeight: 700 }}>+</span>}
+                        {isSaving ? <span style={{ fontSize: 12, color: K.textMuted }}>{T2('Adding…')}</span> : <span style={{ color: K.brand, display: 'inline-flex' }}><Icon name="plus" size={16} strokeWidth={2.4} /></span>}
                       </div>
                     );
                   })}
@@ -747,21 +821,21 @@ function DishMappingModal(props) {
             )}
           </div>
 
-          <div style={{ height: 1, background: C.borderLight, margin: '12px 0' }} />
+          {divider}
 
           {/* Auto-select — a dish that's an either/or choice inside an
               otherwise-normal section (e.g. Dish X / Dish Y in Main Course)
               shouldn't be bulk-added as a package default, and an alt_group
               tag lets a client-facing preview still show the choice joined
               even after the event resolves to just one of them. */}
-          <div style={{ padding: 10, background: C.bg, border: '1px solid ' + C.borderLight, borderRadius: 8 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: isAdmin ? 'pointer' : 'default' }}>
+          <div style={{ padding: 16, background: K.surfaceAlt, border: '1px solid ' + K.line, borderRadius: K.rMd }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 11, cursor: isAdmin ? 'pointer' : 'default' }}>
               <input type="checkbox" checked={noAutoBuf} disabled={!isAdmin || !!saving}
                 onChange={function() { saveNoAutoSelect(!noAutoBuf); }}
-                style={{ width: 15, height: 15, cursor: isAdmin ? 'pointer' : 'default' }} />
-              <span style={{ fontSize: 12, fontWeight: 600, color: C.text }}>{T2("Don't auto-select by default")}</span>
+                style={{ width: 18, height: 18, cursor: isAdmin ? 'pointer' : 'default', accentColor: K.brand, margin: 0 }} />
+              <span style={{ fontSize: 14, fontWeight: 700, color: K.text }}>{T2("Don't auto-select by default")}</span>
             </label>
-            <div style={{ fontSize: 10, color: C.faint, marginTop: 3, marginLeft: 23 }}>
+            <div style={{ ...help, marginLeft: 29, marginTop: 6 }}>
               {T2('Shows as an option when building the menu, but is never bulk-added when the package is first assigned or "Load defaults" is used — for a choice between a couple of dishes inside this section.')}
             </div>
 
@@ -771,49 +845,41 @@ function DishMappingModal(props) {
                 shown when this modal was opened from inside a package's own
                 section editor, where there's an actual package to scope it to. */}
             {pkgName && (
-              <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid ' + C.borderLight }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid ' + K.line }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: K.textBody, marginBottom: 8 }}>
                   {T2('Within this package')} ({pkgName})
                 </div>
-                <div style={{ display: 'flex', gap: 4, background: C.surface, borderRadius: 6, padding: 3, width: 'fit-content', border: '1px solid ' + C.borderLight }}>
-                  <button onClick={function() { if (isAdmin) savePkgOverride('default'); }} disabled={!isAdmin || !!saving}
-                    style={{ padding: '5px 12px', borderRadius: 4, background: pkgOverrideBuf === 'default' ? '#3B6D11' : 'transparent', color: pkgOverrideBuf === 'default' ? '#fff' : C.muted, border: 'none', fontSize: 11.5, fontWeight: 600, cursor: isAdmin ? 'pointer' : 'default' }}>
-                    {T2('Use catalogue default')}
-                  </button>
-                  <button onClick={function() { if (isAdmin) savePkgOverride('always'); }} disabled={!isAdmin || !!saving}
-                    style={{ padding: '5px 12px', borderRadius: 4, background: pkgOverrideBuf === 'always' ? '#3B6D11' : 'transparent', color: pkgOverrideBuf === 'always' ? '#fff' : C.muted, border: 'none', fontSize: 11.5, fontWeight: 600, cursor: isAdmin ? 'pointer' : 'default' }}>
-                    {T2('Always auto-select here')}
-                  </button>
-                  <button onClick={function() { if (isAdmin) savePkgOverride('never'); }} disabled={!isAdmin || !!saving}
-                    style={{ padding: '5px 12px', borderRadius: 4, background: pkgOverrideBuf === 'never' ? '#3B6D11' : 'transparent', color: pkgOverrideBuf === 'never' ? '#fff' : C.muted, border: 'none', fontSize: 11.5, fontWeight: 600, cursor: isAdmin ? 'pointer' : 'default' }}>
-                    {T2('Never auto-select here')}
-                  </button>
+                <div style={segWrap3}>
+                  {seg(pkgOverrideBuf === 'default', K.brand, function() { if (isAdmin) savePkgOverride('default'); }, !isAdmin || !!saving, T2('Use catalogue default'))}
+                  {seg(pkgOverrideBuf === 'always', K.brand, function() { if (isAdmin) savePkgOverride('always'); }, !isAdmin || !!saving, T2('Always auto-select here'))}
+                  {seg(pkgOverrideBuf === 'never', K.brand, function() { if (isAdmin) savePkgOverride('never'); }, !isAdmin || !!saving, T2('Never auto-select here'))}
                 </div>
-                <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>
+                <div style={help}>
                   {T2('Overrides the catalogue setting above, only for this one package — other packages using this dish are unaffected.')}
                 </div>
               </div>
             )}
 
-            <div style={{ marginTop: 10 }}>
-              <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>{T2('Alternative group')}</div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input value={altGroupBuf} onChange={function(e) { setAltGroupBuf(e.target.value); }}
+            <div style={{ marginTop: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: K.textBody, marginBottom: 8 }}>{T2('Alternative group')}</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input value={altGroupBuf} onChange={function(e) { setAltGroupBuf(e.target.value); }} className="dm-in"
                   placeholder={T2('e.g. mc-paneer-choice — same tag as its alternative(s)')} disabled={!isAdmin}
-                  style={{ flex: 1, padding: '6px 10px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box' }} />
+                  style={inp} />
                 {isAdmin && (
-                  <button onClick={saveAltGroup} disabled={!!saving || altGroupBuf.trim() === ((DISH_MASTER[dishName] && DISH_MASTER[dishName].alt_group) || '')}
-                    style={{ padding: '6px 14px', borderRadius: 6, background: C.green, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: saving === 'altgroup' ? 'wait' : 'pointer', opacity: (saving || altGroupBuf.trim() === ((DISH_MASTER[dishName] && DISH_MASTER[dishName].alt_group) || '')) ? 0.5 : 1 }}>
+                  <button onClick={saveAltGroup} disabled={!!saving || altSame} className="dm-btn"
+                    style={saveBtn(!!saving || altSame, saving === 'altgroup')}>
                     {saving === 'altgroup' ? T2('Saving…') : T2('Save')}
                   </button>
                 )}
               </div>
-              <div style={{ fontSize: 10, color: C.faint, marginTop: 3 }}>
+              <div style={help}>
                 {T2('Give Dish X and Dish Y the same tag and a client-facing menu preview shows them joined as "Dish X / Dish Y" — leave blank for a normal dish.')}
               </div>
               {altGroupSiblings.length > 0 && (
-                <div style={{ fontSize: 10.5, color: C.wine, marginTop: 5, fontWeight: 600 }}>
-                  ⚭ {T2('Shared with: ')}{altGroupSiblings.join(', ')}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: K.brandText, marginTop: 10, fontWeight: 700, padding: '5px 12px', borderRadius: K.rPill, background: K.brandBg, border: '1px solid ' + K.brandBorder }}>
+                  <Icon name="link" size={13} strokeWidth={2} />
+                  {T2('Shared with: ')}{altGroupSiblings.join(', ')}
                 </div>
               )}
 
@@ -823,28 +889,28 @@ function DishMappingModal(props) {
                   other package that uses it. Only shown when opened from
                   inside a package's own section editor. */}
               {pkgName && (
-                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid ' + C.borderLight }}>
-                  <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, marginBottom: 4 }}>
+                <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid ' + K.line }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: K.textBody, marginBottom: 8 }}>
                     {T2('Within this package')} ({pkgName})
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input value={pkgAltGroupBuf} onChange={function(e) { setPkgAltGroupBuf(e.target.value); }}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input value={pkgAltGroupBuf} onChange={function(e) { setPkgAltGroupBuf(e.target.value); }} className="dm-in"
                       placeholder={T2('e.g. mc-paneer-choice — leave blank for no group in this package')} disabled={!isAdmin}
-                      style={{ flex: 1, padding: '6px 10px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box' }} />
+                      style={inp} />
                     {isAdmin && (
-                      <button onClick={savePkgAltGroupOverride} disabled={!!saving}
-                        style={{ padding: '6px 14px', borderRadius: 6, background: C.green, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: saving === 'pkgaltgroup' ? 'wait' : 'pointer', opacity: saving ? 0.5 : 1 }}>
+                      <button onClick={savePkgAltGroupOverride} disabled={!!saving} className="dm-btn"
+                        style={saveBtn(!!saving, saving === 'pkgaltgroup')}>
                         {saving === 'pkgaltgroup' ? T2('Saving…') : T2('Save')}
                       </button>
                     )}
                     {isAdmin && pkgAltGroupHasOverride && (
-                      <button onClick={resetPkgAltGroupOverride} disabled={!!saving}
-                        style={{ padding: '6px 14px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.5 : 1 }}>
+                      <button onClick={resetPkgAltGroupOverride} disabled={!!saving} className="dm-btn"
+                        style={{ ...ghostBtn, cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.5 : 1 }}>
                         {T2('Use catalogue default')}
                       </button>
                     )}
                   </div>
-                  <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>
+                  <div style={help}>
                     {pkgAltGroupHasOverride
                       ? T2('This package overrides the catalogue tag above — other packages using this dish are unaffected.')
                       : T2('Currently following the catalogue tag above. Save a different tag (or save blank for no group) to override it just for this package.')}
@@ -853,26 +919,20 @@ function DishMappingModal(props) {
               )}
             </div>
           </div>
-        </div>
+          </>
+        ))}
 
-        {/* ══ Component 2 — SOP & recipe mapping: which kitchen write-up or
+        {/* ══ Card 2 — SOP & recipe mapping: which kitchen write-up or
             inventory item this dish draws from. ══ */}
-        <div style={{ marginBottom: 14, padding: 14, borderRadius: 10, border: '1px solid ' + C.border, borderLeft: '3px solid #3B6D11' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 12 }}>
-            <span style={{ width: 20, height: 20, borderRadius: 6, flexShrink: 0, background: '#3B6D11', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>2</span>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: C.text }}>{T2('SOP & recipe mapping')}</div>
-              <div style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>{T2('Which kitchen write-up or inventory item this dish draws from.')}</div>
-            </div>
-          </div>
-
+        {card('book', 'ok', T2('SOP & recipe mapping'), T2('Which kitchen write-up or inventory item this dish draws from.'), (
+          <>
           {/* SOP / recipe category — which grouping this dish shows under in Build Menu */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
+          <div>
+            <label style={lbl}>
               {T2('SOP / recipe section')}
-              {!detailCatExplicit && <span style={{ textTransform: 'none', fontWeight: 400 }}> — {T2('unset, showing best guess')}</span>}
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {!detailCatExplicit && <span style={{ textTransform: 'none', fontWeight: 500, letterSpacing: 0 }}> — {T2('unset, showing best guess')}</span>}
+            </label>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {(RECIPE_DB.cats || []).map(function(c) {
                 // getCatIdForDish always guesses SOMETHING even with no explicit
                 // tag — "active" (solid) means this dish is explicitly tagged
@@ -882,11 +942,12 @@ function DishMappingModal(props) {
                 var active = detailCatExplicit === c.id;
                 var guessed = !detailCatExplicit && detailCatId === c.id;
                 return (
-                  <button key={c.id} onClick={function() { if (isAdmin) saveCat(active ? null : c.id); }} disabled={!isAdmin || !!saving}
-                    style={{ padding: '5px 12px', borderRadius: 16, fontSize: 11, fontWeight: active ? 700 : 500,
+                  <button key={c.id} onClick={function() { if (isAdmin) saveCat(active ? null : c.id); }} disabled={!isAdmin || !!saving} className="dm-btn"
+                    style={{ padding: '8px 15px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13, fontWeight: active ? 700 : 500, lineHeight: 1,
                       cursor: isAdmin ? 'pointer' : 'default',
-                      background: active ? '#3B6D11' : 'transparent', color: active ? '#fff' : (guessed ? C.muted : C.text),
-                      border: (guessed ? '1px dashed ' : '1px solid ') + (active ? '#3B6D11' : C.border), opacity: saving === 'cat' ? 0.6 : 1 }}>
+                      background: active ? K.brand : K.surface, color: active ? '#fff' : (guessed ? K.textMuted : K.textBody),
+                      border: (guessed ? '1px dashed ' : '1px solid ') + (active ? K.brand : K.lineStrong), opacity: saving === 'cat' ? 0.6 : 1,
+                      boxShadow: active ? '0 3px 10px rgba(28,61,43,.2)' : 'none' }}>
                     {c.icon} {c.name}
                   </button>
                 );
@@ -894,46 +955,46 @@ function DishMappingModal(props) {
             </div>
           </div>
 
+          {divider}
+
           {/* Type toggle */}
-          <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: C.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{T2('Mapping type')}</div>
-            <div style={{ display: 'flex', gap: 4, background: C.bg, borderRadius: 6, padding: 3, width: 'fit-content' }}>
-              <button onClick={function() { setType('sop'); }}
-                style={{ padding: '5px 14px', borderRadius: 4, background: type === 'sop' ? '#3B6D11' : 'transparent', color: type === 'sop' ? '#fff' : C.muted, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>SOP {T2('recipe')}</button>
-              <button onClick={function() { setType('store'); loadStoreItems(); }}
-                style={{ padding: '5px 14px', borderRadius: 4, background: type === 'store' ? '#0F6E56' : 'transparent', color: type === 'store' ? '#fff' : C.muted, border: 'none', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>{T2('Inventory')}</button>
+          <div>
+            <label style={lbl}>{T2('Mapping type')}</label>
+            <div style={segWrap}>
+              {seg(type === 'sop', K.ok, function() { setType('sop'); }, false, 'SOP ' + T2('recipe'))}
+              {seg(type === 'store', K.teal, function() { setType('store'); loadStoreItems(); }, false, T2('Inventory'))}
             </div>
-            <div style={{ fontSize: 10, color: C.faint, marginTop: 4 }}>{T2('Mutually exclusive — picking one clears the other.')}</div>
+            <div style={help}>{T2('Mutually exclusive — picking one clears the other.')}</div>
           </div>
 
           {/* SOP picker */}
           {type === 'sop' && (
-          <div style={{ marginBottom: 14, padding: 10, background: '#F5FAF0', border: '1px solid ' + C.borderLight, borderRadius: 8 }}>
-            <div style={{ fontSize: 11, color: '#3B6D11', marginBottom: 6, fontWeight: 600 }}>
+          <div style={{ marginTop: 16, padding: 16, background: K.okBg, border: '1px solid ' + K.okBorder, borderRadius: K.rMd }}>
+            <div style={{ fontSize: 13.5, color: K.ok, marginBottom: 10, fontWeight: 700 }}>
               {detailSop ? T2('Currently linked to: ') + detailSop.n : T2('No SOP recipe linked yet.')}
             </div>
-            <input value={sopSearch} onChange={function(e) { setSopSearch(e.target.value); }}
+            <input value={sopSearch} onChange={function(e) { setSopSearch(e.target.value); }} className="dm-in"
               placeholder={T2('Search recipes to link…')} disabled={!isAdmin}
-              style={{ width: '100%', padding: '6px 10px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box', marginBottom: 6 }} />
-            <div style={{ maxHeight: 160, overflowY: 'auto', border: '1px solid ' + C.borderLight, borderRadius: 6, background: C.surface }}>
+              style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
+            <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface }}>
               {recipesFiltered.map(function(r) {
                 var linked = detailSop && detailSop.n === r.n;
                 return (
-                  <div key={r.n} onClick={function() { if (isAdmin && !saving) saveSop(r.n); }}
-                    style={{ padding: '5px 10px', fontSize: 11, cursor: isAdmin ? 'pointer' : 'default', borderBottom: '1px solid ' + C.borderLight, background: linked ? '#EAF3DE' : 'transparent', color: linked ? '#3B6D11' : C.text, fontWeight: linked ? 600 : 400, display: 'flex', justifyContent: 'space-between' }}>
+                  <div key={r.n} className="dm-row" onClick={function() { if (isAdmin && !saving) saveSop(r.n); }}
+                    style={{ padding: '11px 14px', fontSize: 13.5, cursor: isAdmin ? 'pointer' : 'default', borderBottom: '1px solid ' + K.lineSoft, ...(linked ? { background: K.okBg } : null), color: linked ? K.ok : K.text, fontWeight: linked ? 700 : 400, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                     <span>{r.n}</span>
-                    <span style={{ color: C.faint, fontSize: 10 }}>{r.cat}</span>
+                    <span style={{ color: K.textFaint, fontSize: 12 }}>{r.cat}</span>
                   </div>
                 );
               })}
               {recipesFiltered.length === 0 && (
-                <div style={{ padding: '8px 10px', fontSize: 11, color: C.muted, textAlign: 'center' }}>{T2('No matching recipes.')}</div>
+                <div style={{ padding: '14px 12px', fontSize: 13, color: K.textMuted, textAlign: 'center' }}>{T2('No matching recipes.')}</div>
               )}
             </div>
             {isAdmin && (
-              <div style={{ marginTop: 6, textAlign: 'right' }}>
-                <button onClick={clearSop} disabled={!!saving}
-                  style={{ padding: '4px 10px', borderRadius: 6, background: 'transparent', border: '1px dashed ' + C.border, color: C.muted, fontSize: 11, cursor: 'pointer' }}>
+              <div style={{ marginTop: 12, textAlign: 'right' }}>
+                <button onClick={clearSop} disabled={!!saving} className="dm-btn"
+                  style={{ padding: '8px 14px', borderRadius: K.rMd, background: 'transparent', border: '1px dashed ' + K.lineStrong, color: K.textMuted, fontFamily: K.fontBody, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
                   {T2('Mark as no SOP')}
                 </button>
               </div>
@@ -943,47 +1004,47 @@ function DishMappingModal(props) {
 
         {/* Inventory picker */}
         {type === 'store' && (
-          <div style={{ marginBottom: 14, padding: 10, background: '#F0FAF5', border: '1px solid ' + C.borderLight, borderRadius: 8 }}>
-            <div style={{ fontSize: 11, color: '#0F6E56', marginBottom: 6, fontWeight: 600 }}>
+          <div style={{ marginTop: 16, padding: 16, background: K.tealBg, border: '1px solid ' + K.tealBorder, borderRadius: K.rMd }}>
+            <div style={{ fontSize: 13.5, color: K.teal, marginBottom: 10, fontWeight: 700 }}>
               {detailStore ? T2('Currently linked to: ') + detailStore.ops_item_name + ' · ' + (detailStore.qty_per_cover || 1) + ' ' + (detailStore.ops_item_unit || '') + '/pax' : T2('No inventory item linked yet.')}
             </div>
-            {storeItemsLoading && <div style={{ fontSize: 11, color: C.muted, padding: '8px' }}>{T2('Loading Ops items…')}</div>}
+            {storeItemsLoading && <div style={{ fontSize: 13, color: K.textMuted, padding: '8px' }}>{T2('Loading Ops items…')}</div>}
             {!storeItemsLoading && (
               <React.Fragment>
-                <input value={storeSearch} onChange={function(e) { setStoreSearch(e.target.value); }}
+                <input value={storeSearch} onChange={function(e) { setStoreSearch(e.target.value); }} className="dm-in"
                   placeholder={T2('Search Ops inventory…')} disabled={!isAdmin}
-                  style={{ width: '100%', padding: '6px 10px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text, boxSizing: 'border-box', marginBottom: 6 }} />
-                <div style={{ maxHeight: 120, overflowY: 'auto', border: '1px solid ' + C.borderLight, borderRadius: 6, background: C.surface, marginBottom: 6 }}>
+                  style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
+                <div style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface, marginBottom: 12 }}>
                   {storeItemsFiltered.map(function(it) {
                     var picked = storeItemPick === it.id;
                     return (
-                      <div key={it.id} onClick={function() { if (isAdmin) setStoreItemPick(it.id); }}
-                        style={{ padding: '5px 10px', fontSize: 11, cursor: isAdmin ? 'pointer' : 'default', borderBottom: '1px solid ' + C.borderLight, background: picked ? '#E1F5EE' : 'transparent', color: picked ? '#0F6E56' : C.text, fontWeight: picked ? 600 : 400, display: 'flex', justifyContent: 'space-between' }}>
+                      <div key={it.id} className="dm-row" onClick={function() { if (isAdmin) setStoreItemPick(it.id); }}
+                        style={{ padding: '11px 14px', fontSize: 13.5, cursor: isAdmin ? 'pointer' : 'default', borderBottom: '1px solid ' + K.lineSoft, ...(picked ? { background: K.tealBg } : null), color: picked ? K.teal : K.text, fontWeight: picked ? 700 : 400, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                         <span>{it.name}</span>
-                        <span style={{ color: C.faint, fontSize: 10 }}>{it.unit}</span>
+                        <span style={{ color: K.textFaint, fontSize: 12 }}>{it.unit}</span>
                       </div>
                     );
                   })}
                   {storeItemsFiltered.length === 0 && (
-                    <div style={{ padding: '8px 10px', fontSize: 11, color: C.muted, textAlign: 'center' }}>{T2('No matching items.')}</div>
+                    <div style={{ padding: '14px 12px', fontSize: 13, color: K.textMuted, textAlign: 'center' }}>{T2('No matching items.')}</div>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 11, color: C.muted }}>{T2('Qty per cover')}:</span>
-                  <input value={storeQtyBuf} onChange={function(e) { setStoreQtyBuf(e.target.value); }}
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, color: K.textBody }}>{T2('Qty per cover')}:</span>
+                  <input value={storeQtyBuf} onChange={function(e) { setStoreQtyBuf(e.target.value); }} className="dm-in"
                     type="number" step="0.1" min="0" disabled={!isAdmin}
-                    style={{ width: 80, padding: '4px 8px', borderRadius: 6, border: '1px solid ' + C.border, background: C.surface, fontSize: 12, color: C.text }} />
+                    style={{ ...inp, flex: 'none', width: 100, padding: '9px 12px' }} />
                   {isAdmin && (
-                    <button onClick={saveStore} disabled={!!saving || !storeItemPick}
-                      style={{ padding: '5px 14px', borderRadius: 6, background: '#0F6E56', border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: (saving || !storeItemPick) ? 'not-allowed' : 'pointer', opacity: (saving || !storeItemPick) ? 0.5 : 1, marginLeft: 'auto' }}>
+                    <button onClick={saveStore} disabled={!!saving || !storeItemPick} className="dm-btn"
+                      style={{ ...saveBtn(!!saving || !storeItemPick, false, K.teal), marginLeft: 'auto', boxShadow: (saving || !storeItemPick) ? 'none' : '0 4px 12px rgba(14,148,136,.25)' }}>
                       {saving === 'store' ? T2('Saving…') : T2('Link')}
                     </button>
                   )}
                 </div>
                 {detailStore && isAdmin && (
                   <div style={{ textAlign: 'right' }}>
-                    <button onClick={clearStore} disabled={!!saving}
-                      style={{ padding: '4px 10px', borderRadius: 6, background: 'transparent', border: '1px dashed ' + C.border, color: C.muted, fontSize: 11, cursor: 'pointer' }}>
+                    <button onClick={clearStore} disabled={!!saving} className="dm-btn"
+                      style={{ padding: '8px 14px', borderRadius: K.rMd, background: 'transparent', border: '1px dashed ' + K.lineStrong, color: K.textMuted, fontFamily: K.fontBody, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
                       {T2('Remove inventory mapping')}
                     </button>
                   </div>
@@ -992,18 +1053,36 @@ function DishMappingModal(props) {
             )}
           </div>
         )}
-        </div>
+          </>
+        ))}
 
-        {/* Footer actions */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingTop: 12, borderTop: '1px solid ' + C.border }}>
+        </div>
+        {/* /scrolling body */}
+
+      {/* In-app confirm. KModal portals to document.body, but React still bubbles
+          its clicks up the component tree, so stop them here or a click on its
+          scrim would also hit this component's own click-outside-to-close. */}
+      <div onClick={function(e) { e.stopPropagation(); }}>
+        <KModal open={!!confirmState} toneName={confirmState && confirmState.tone ? confirmState.tone : 'danger'}
+          icon={confirmState && confirmState.icon ? confirmState.icon : 'alert'}
+          title={confirmState ? confirmState.title : ''}
+          body={confirmState ? confirmState.message : ''}
+          confirmLabel={confirmState ? confirmState.confirmLabel : ''}
+          confirmIcon={confirmState ? confirmState.confirmIcon : undefined}
+          cancelLabel={T2('Cancel')}
+          onConfirm={function() { answerConfirm(true); }}
+          onClose={function() { answerConfirm(false); }} />
+      </div>
+        {/* Footer actions — pinned so Retire / Done are always reachable */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '16px 28px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
           {isAdmin && allowDeactivate ? (
-            <button onClick={handleDeactivate} disabled={!!saving}
-              style={{ padding: '6px 12px', borderRadius: 6, background: 'transparent', border: '1px solid ' + C.redBorder, color: C.red, fontSize: 12, fontWeight: 600, cursor: saving === 'deact' ? 'wait' : 'pointer' }}>
-              🗑 {T2('Retire dish')}
+            <button onClick={handleDeactivate} disabled={!!saving} className="dm-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 18px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.dangerBorder, color: K.danger, fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: saving === 'deact' ? 'wait' : 'pointer' }}>
+              <Icon name="trash" size={15} strokeWidth={1.9} /> {T2('Retire dish')}
             </button>
           ) : <span />}
-          <button onClick={safeClose}
-            style={{ padding: '6px 14px', borderRadius: 6, background: C.text, border: 'none', color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+          <button onClick={safeClose} className="dm-btn"
+            style={saveBtn(false, false)}>
             {T2('Done')}
           </button>
         </div>
