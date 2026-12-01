@@ -175,8 +175,21 @@ Deno.serve(async (req) => {
       delete event.is_deleted; // fetched only to gate access, never part of the response shape
       event.lms_raw = projectLmsRaw(event.lms_raw); // allowlisted subset only — see LMS_RAW_SAFE_KEYS
 
-      const [itemsRes, configsRes, salesMetaRows, sectionsRes, defsRes, optsRes] = await Promise.all([
+      const [itemsRes, placementsRes, configsRes, salesMetaRows, sectionsRes, defsRes, optsRes] = await Promise.all([
         sb.from("event_items").select("*").eq("event_id", eventId),
+        // event_item_placements -- the real stored "which catalogue section is
+        // this dish placed in" fact the in-app menu-placement rebuild added
+        // (replacing events.menu_section_overrides' guessed single-dept
+        // resolution). Without this, EventMenuBuilderView's `placements` prop
+        // stays permanently null for every public-hub view (this function
+        // predates that rebuild and was never updated for it), which falls
+        // it back to the OLD pre-rebuild sectionOverrides-based diff/grouping
+        // path -- a path that's ALSO now guaranteed-broken on its own, since
+        // the client no longer ever populates menu_section_overrides at all
+        // (Phase 5 of that rebuild). Reported live: the public hub's FP
+        // drifted from the authenticated in-app one again, same recurring
+        // category of bug this file's own header already warns about.
+        sb.from("event_item_placements").select("dish_name, catalogue_section_id").eq("event_id", eventId),
         sb.from("event_configs").select("*").eq("event_id", eventId),
         fetchAllRows(() => sb.from("sales_items_meta").select("*")),
         sb.from("dish_catalogue_sections").select(
@@ -186,6 +199,7 @@ Deno.serve(async (req) => {
         sb.from("sales_config_options").select("*"),
       ]);
       if (itemsRes.error) return json({ ok: false, reason: itemsRes.error.message });
+      if (placementsRes.error) return json({ ok: false, reason: placementsRes.error.message });
       if (configsRes.error) return json({ ok: false, reason: configsRes.error.message });
       if (sectionsRes.error) return json({ ok: false, reason: sectionsRes.error.message });
       if (defsRes.error) return json({ ok: false, reason: defsRes.error.message });
@@ -271,6 +285,7 @@ Deno.serve(async (req) => {
         event,
         fp: fpRes.data,
         items: itemsRes.data || [],
+        placements: placementsRes.data || [],
         configs: configsRes.data || [],
         salesMeta: salesMetaRows,
         sections: sectionsRes.data || [],

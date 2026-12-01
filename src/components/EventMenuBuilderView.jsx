@@ -137,17 +137,23 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var [dishItems, setDishItems]     = useState(function(){ return (preload && preload.items) || []; });        // event_items rows
   // event_item_placements rows — the menu-placement rebuild's real, stored
   // "which catalogue section is this dish placed in" fact (one row per
-  // dish per real placement; a dish can have 2+). Starts null and STAYS
-  // null for a public preload (no live session to read this table, same
-  // reasoning dishItems' own realtime effect below already uses) — the
-  // public FP hub keeps rendering via the older, guessed resolution for
-  // now (useMenuItemGrouping treats a falsy placements param exactly like
-  // Proposals' own, untouched path). Once a real (non-preload) boot's load
-  // below completes, this becomes a real array — even an empty one is
-  // truthy-enough-to-matter here, since useMenuItemGrouping's own guard is
-  // `if (!placements) return null`, so loadPlacements must always resolve
-  // to at least `[]`, never leave this null after a successful load.
-  var [placements, setPlacements] = useState(null);
+  // dish per real placement; a dish can have 2+). Seeded from preload.
+  // placements for a public preload — this used to stay permanently null
+  // there (no live session to read this table, same reasoning dishItems'
+  // own realtime effect below skips for preload too), falling the public
+  // FP hub all the way back to the OLD, pre-rebuild sectionOverrides-based
+  // diff/grouping path — a path that's ALSO now guaranteed-empty on its
+  // own (sectionOverrides is a permanently-empty constant post Phase 5),
+  // so that fallback had quietly stopped working at all the moment this
+  // rebuild shipped, not just become "the older, less precise" rendering
+  // it was meant to be. Reported live as the public hub's FP drifting from
+  // the authenticated in-app one again. `|| []`, not `|| null` — an empty
+  // array is still truthy enough to take the correct placements-mode
+  // branch everywhere that branches on `if (placements)`, where `null`
+  // would silently fall through to that broken fallback instead. Once a
+  // real (non-preload) boot's load below completes, this becomes a real
+  // array the normal way regardless.
+  var [placements, setPlacements] = useState(function(){ return preload ? (preload.placements || []) : null; });
   // onTogglePlacement reads these refs, not the dishItems/placements state
   // variables directly — applyPlacementIdDiff (ItemsTab, MenuBuilderView.jsx)
   // calls onTogglePlacement several times in a row, awaited sequentially, to

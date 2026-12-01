@@ -255,7 +255,7 @@ export function PublicFPHub({ lang = "en" }) {
           currentUser={null}
           initialTab="fp"
           autoOpenPrint={true}
-          preload={{ fp: detail.fp, items: detail.items, configs: detail.configs, salesMeta: detail.salesMeta, sections: detail.sections }}
+          preload={{ fp: detail.fp, items: detail.items, placements: detail.placements, configs: detail.configs, salesMeta: detail.salesMeta, sections: detail.sections }}
         />
       );
     }
