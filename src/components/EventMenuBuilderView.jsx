@@ -2238,28 +2238,68 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         if (!window.confirm(T2('Reset to package defaults? This removes') + ' ' + toRemove.length + ' ' + T2('dish(es) not in the package\'s default selection') + ': ' + preview)) return;
       }
       var result = await menuItemOps.loadPackageDefaultItems(itemsOpsConfig, dishItems, seedDishes, setDishItems);
-      var placementsSeeded = 0;
+      var placementsTouched = 0;
       if (placements) {
-        // Seed placements for every currently-selected package-native dish
-        // still missing one — not just this call's own result.added — so
-        // re-running "Load defaults" against an event whose selection
-        // already matches (added/removed both empty) still repairs any
-        // dish selected before this seeding existed. seedPlacementsForDishes
-        // only ever touches a dish with ZERO real placements of its own, so
-        // this can never resurrect a deliberately scoped-removed one.
+        // A FULL reset, not just a backfill — decided explicitly by the
+        // user: re-running "Load defaults" is meant to undo per-section
+        // customization, not just gently fill in what's missing. For every
+        // currently-selected package-native dish, strip any placement it
+        // picked up beyond the package's own native catalogue id(s) (a
+        // manual "Add to section"), and restore any native one that's
+        // missing — whether it was never seeded, or was previously
+        // scoped-removed from just one of the dish's 2+ native sections.
+        // Deliberately NOT seedPlacementsForDishes here (that one's
+        // additive-only, "skip once any native placement exists" logic is
+        // specifically for the passive boot self-heal, which must never
+        // undo a deliberate customization on its own — this explicit button
+        // press is exactly the case that guard exists to distinguish from).
         var seedNames = (result.nextItems || dishItems).map(function(x){ return x.dish_name; });
-        var beforeCount = (placements || []).length;
-        var nextP = await menuItemOps.seedPlacementsForDishes(
-          itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
-          function(next){ placementsRef.current = next; setPlacements(next); }
-        );
-        placementsSeeded = nextP.length - beforeCount;
+        var addPairs = [], removePairs = [];
+        seedNames.forEach(function(name){
+          var nativeIds = catalogueIdsByPkgDishName[name];
+          if (!nativeIds) return; // no package-native concept for this dish at all — leave its placements alone
+          var nativeSet = {}; nativeIds.forEach(function(id){ nativeSet[id] = true; });
+          var currentIds = (placementsRef.current || []).filter(function(p){ return p.dish_name === name; }).map(function(p){ return p.catalogue_section_id; });
+          var currentSet = {}; currentIds.forEach(function(id){ currentSet[id] = true; });
+          nativeIds.forEach(function(id){ if (!currentSet[id]) addPairs.push({ name: name, id: id }); });
+          currentIds.forEach(function(id){ if (!nativeSet[id]) removePairs.push({ name: name, id: id }); });
+        });
+        // Add first, then remove — a dish whose only current placement is
+        // an extra (non-native) one must gain its real native placement
+        // BEFORE that extra is removed, or toggleDishPlacement's own "last
+        // placement left → full removal" rule would deselect the dish
+        // entirely instead of just correcting which section it's under.
+        // Sequential, through the dishItemsRef/placementsRef pair (not the
+        // dishItems/placements state closures) — each call must see the
+        // previous one's own write, same reasoning as onTogglePlacement's
+        // own stale-closure fix earlier this session.
+        for (var i = 0; i < addPairs.length; i++) {
+          await menuItemOps.toggleDishPlacement(
+            itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], addPairs[i].name, addPairs[i].id, !!templateSet[addPairs[i].name],
+            function(next){ dishItemsRef.current = next; setDishItems(next); },
+            function(next){ placementsRef.current = next; setPlacements(next); }
+          );
+        }
+        for (var j = 0; j < removePairs.length; j++) {
+          await menuItemOps.toggleDishPlacement(
+            itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], removePairs[j].name, removePairs[j].id, !!templateSet[removePairs[j].name],
+            function(next){ dishItemsRef.current = next; setDishItems(next); },
+            function(next){ placementsRef.current = next; setPlacements(next); }
+          );
+        }
+        placementsTouched = addPairs.length + removePairs.length;
       }
-      if (result.added.length === 0 && result.removed.length === 0 && placementsSeeded === 0) { alert(T2('Menu already matches the package defaults.')); return; }
+      if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0) { alert(T2('Menu already matches the package defaults.')); return; }
       var affected = (result.added || []).map(function(a){ return a.dish_name; }).concat(result.removed || []);
       if (affected.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
+      // A placement change can flip a dish's own kitchen-tracked status
+      // (e.g. losing an extra Beverages placement) independent of
+      // added/removed — deferred, not checked synchronously here, same
+      // reasoning as onTogglePlacement's own deferred mirror check:
+      // placementDeptsByDish only reflects these writes on the NEXT render.
+      if (placementsTouched > 0) setPendingKitchenMirror({ all: true });
       clearKitchenTrackingForRemovedDishes(result.removed);
-      if (result.added.length > 0 || result.removed.length > 0) {
+      if (result.added.length > 0 || result.removed.length > 0 || placementsTouched > 0) {
         logFpHistory(T2('Reset to package defaults') + (toRemove.length > 0 ? ' (' + T2('removed') + ' ' + toRemove.length + ')' : ''));
       }
     } catch (e) {
