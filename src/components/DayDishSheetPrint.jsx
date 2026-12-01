@@ -38,6 +38,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // be set to) — defaults to English, chef picks Hindi per print.
   var [printLang, setPrintLang] = React.useState("en");
   var PT = function (s) { return T(s, printLang); };
+  // Session (Lunch/Dinner/Sundowner/...) comes off the raw LMS import, same
+  // fiscd_session/chcd_session fields + fallback order FunctionPlanPrintView.jsx
+  // already reads for its own SESSION cell — a venue contract names it
+  // fiscd_session, a catering contract chcd_session, never both on one row.
+  function sessionLabelFor(ev) {
+    var lmsRaw = (ev && ev.lms_raw) || null;
+    return (lmsRaw && (lmsRaw.fiscd_session || lmsRaw.chcd_session)) || '';
+  }
+  // Same camelCase/snake_case defensive fallback KitchenHub.jsx's own
+  // Analytics tab already uses for this field.
+  function pkgNameFor(ev) {
+    return (ev && (ev.menuPackage || ev.menu_package)) || '';
+  }
   function prettyDate(d) {
     try {
       var dp = String(d).split('-');
@@ -92,10 +105,16 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
           {(dateEvs || []).map(function (ev) {
             var vc = anaGp(ev.venue);
+            var session = sessionLabelFor(ev);
+            var pkg = pkgNameFor(ev);
+            var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
             return (
-              <span key={ev.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
+              <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                  {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
+                </span>
+                {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
               </span>
             );
           })}
@@ -118,13 +137,17 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   });
                   if (fnDishes.length === 0) return null;
                   var vc = anaGp(ev.venue);
+                  var session = sessionLabelFor(ev);
+                  var pkg = pkgNameFor(ev);
+                  var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
                   return (
                     <div key={ev.id} style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: 5 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                         <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                         {vc.code} — {ev.guest || PT("Function")}
                         <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                       </div>
+                      {meta && <div style={{ fontSize: 8.5, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
                       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                         {fnDishes.map(function (dish) {
                           return (
