@@ -282,7 +282,16 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
   // re-tagging they predate, same as any other new diff dimension would.
   var ackSnapPlacement = (ackSnap && ackSnap.dishPlacement) || {};
   var currentDishNames = new Set();
-  var currentDishPlacement = {};
+  // A dish can now legitimately appear in 2+ of itemsByDept's own dept
+  // buckets at once (real placements in 2+ departments — e.g. "Mineral
+  // Water 250ml", kit + bev). Collect every (dept, section) signature the
+  // dish has, not just the last one this loop happens to visit — a plain
+  // last-write-wins object (the original shape here) silently dropped every
+  // placement but one, deterministically favoring whichever dept iterates
+  // last, so a later change to the OTHER placement never invalidated the
+  // chef's ack. Caught by adversarial review alongside the itemsByDept
+  // multi-dept fix that made this reachable.
+  var currentDishPlacementParts = {};
   Object.keys(itemsByDept || {}).forEach(function(d){ (itemsByDept[d] || []).forEach(function(n){
     currentDishNames.add(n);
     // Keyed by the section's own id (dishSectionId, falling back to its
@@ -292,8 +301,15 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     // between two same-named sections would otherwise produce an identical
     // signature and silently miss the re-tag this check exists to catch.
     var sid = dishSectionId && (n in dishSectionId) ? dishSectionId[n] : undefined;
-    currentDishPlacement[n] = d + '|' + (sid !== undefined ? String(sid) : ((dishSectionName && dishSectionName[n]) || 'Extras'));
+    var part = d + '|' + (sid !== undefined ? String(sid) : ((dishSectionName && dishSectionName[n]) || 'Extras'));
+    (currentDishPlacementParts[n] = currentDishPlacementParts[n] || []).push(part);
   }); });
+  var currentDishPlacement = {};
+  Object.keys(currentDishPlacementParts).forEach(function(n){
+    // Sorted so the combined signature doesn't depend on which dept
+    // happened to iterate first — only on the actual SET of placements.
+    currentDishPlacement[n] = currentDishPlacementParts[n].slice().sort().join(';');
+  });
   // Dishes carrying a non-empty alt_group tag (baseline dishes_master.alt_group,
   // overridden per-package via menu_package_alt_group_overrides — same
   // resolution MenuBuilderPreview.jsx's own altGroupLabel uses) are "either/or"
@@ -343,16 +359,22 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
   var OPTIONS_DEPT_IDS = ['kit', 'bev', 'bak'];
   var optionEntries = (function(){
     var out = [];
+    // A dish can now legitimately sit in 2+ of these three depts' own
+    // buckets at once (real placements in 2+ departments) — without this
+    // guard, it pushed one Options entry PER dept it appeared in, printing
+    // the exact same either-or choice twice. Caught by adversarial review
+    // alongside the itemsByDept multi-dept fix that made this reachable.
+    var pushed = {};
     if (packageName) {
       OPTIONS_DEPT_IDS.forEach(function(deptId){
         var diff = menuDiffByDept && menuDiffByDept[deptId];
         if (!diff) return;
-        (diff.added || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: '+' }); });
-        (diff.removed || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: '-' }); });
+        (diff.added || []).forEach(function(n){ if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: '+' }); } });
+        (diff.removed || []).forEach(function(n){ if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: '-' }); } });
       });
     } else {
       OPTIONS_DEPT_IDS.forEach(function(deptId){
-        ((itemsByDept && itemsByDept[deptId]) || []).forEach(function(n){ if (altGroupOf[n]) out.push({ name: n, sign: null }); });
+        ((itemsByDept && itemsByDept[deptId]) || []).forEach(function(n){ if (altGroupOf[n] && !pushed[n]) { pushed[n] = true; out.push({ name: n, sign: null }); } });
       });
     }
     return out;

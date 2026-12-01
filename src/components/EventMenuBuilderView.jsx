@@ -18,7 +18,7 @@ import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
 import * as menuItemOps from '../lib/menuItemOps.js';
-import { resolveDeptForDish as resolveDeptForDishShared } from '../lib/eventItems.js';
+import { resolveDeptForDish as resolveDeptForDishShared, resolveDeptsForDish, buildEventPlacementDeptContext, isKitchenTrackedDept } from '../lib/eventItems.js';
 import { clearKitchenTrackingForRemovedDishes as clearKitchenTrackingForRemovedDishesShared } from '../lib/kitchenDishKey.js';
 import { useMenuItemGrouping } from '../utils/useMenuItemGrouping.js';
 import { ItemsTab, DietChip, ComingSoonPlaceholder, SubTabStrip, LiveTotalRows } from './MenuBuilderView.jsx';
@@ -624,9 +624,36 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // chain this file used to maintain its own hand-copied version of (see
   // that file's header comment). One source of truth now instead of two
   // that happened to agree today but had nothing keeping them that way.
+  // Single-dept only — used by the OLD, pre-placements fallback logic still
+  // intact further down this file (reachable only while `!placements`, i.e.
+  // only during the brief pre-load window). isKitchenTrackedDish below needs
+  // the FULL multi-dept picture instead, via effectiveDeptsForDish.
   function effectiveDeptForDish(name) {
     var meta = salesMeta[name];
     return resolveDeptForDishShared(name, {
+      allDishesByName: allDishesByName,
+      sectionSalesDeptMap: sectionSalesDeptMap,
+      metaDeptByName: { [name]: meta && meta.sales_dept },
+      dishNameToPkgDept: dishNameToPkgDept,
+      sectionOverrideDept: sectionOverrideDept,
+    });
+  }
+
+  // Every real department this dish spans for THIS event — real placements
+  // win outright when any exist (decision 4 of the menu-placement rebuild),
+  // falling back to effectiveDeptForDish's single-dept chain only for a dish
+  // with zero placements (not yet seeded). Same precedence eventItems.js's
+  // own getEventItemsByDept/syncAllKitchenMenuMirrors already use, shared via
+  // resolveDeptsForDish instead of a second hand-copied version here — that
+  // second copy (this function, before this fix) is exactly what let this
+  // file's own isKitchenTrackedDish disagree with the rest of the app for a
+  // dish with real placements in 2+ departments. Reported and fixed.
+  var placementDeptsByDish = useMemo(function(){
+    return buildEventPlacementDeptContext(placements || [], sections);
+  }, [placements, sections]);
+  function effectiveDeptsForDish(name) {
+    var meta = salesMeta[name];
+    return resolveDeptsForDish(name, placementDeptsByDish, {
       allDishesByName: allDishesByName,
       sectionSalesDeptMap: sectionSalesDeptMap,
       metaDeptByName: { [name]: meta && meta.sales_dept },
@@ -642,14 +669,15 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // dish Kitchen actually cooks (has a real SOP/recipe mapping) belongs in
   // Kitchen Tracking regardless of which dept tab it's organized under there
   // — e.g. a Bakery-tab dessert that's a genuine Kitchen-cooked SOP item.
-  // Beverage/Fruit are the one deliberate exception: they already have their
-  // own dedicated Ops screens (unlike Bakery, which has none), so a recipe-
-  // mapped drink (e.g. Shikanji) stays out of Kitchen Tracking same as always.
+  // Beverage/Fruit win outright the moment EITHER is one of this dish's real
+  // departments (isKitchenTrackedDept, eventItems.js) — a dish placed under
+  // both a kitchen-side section and a Beverages one (e.g. "Mineral Water
+  // 250ml") is a Beverages dish, full stop, never also kept in Kitchen
+  // tracking just because it has a kitchen-side placement too.
   function isKitchenTrackedDish(name) {
     var d = allDishesByName[name];
     if (!d || !d.hasRecipe) return false;
-    var dept = effectiveDeptForDish(name);
-    return dept !== 'bev' && dept !== 'frt';
+    return isKitchenTrackedDept(effectiveDeptsForDish(name));
   }
 
   // Kitchen Hub's entire production pipeline reads events.menu as a flat kitchen
@@ -1110,17 +1138,31 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // dept groupings (and everything downstream of them, including the
   // ack-diff placement signature) could silently show the dish under its
   // OLD department until then.
+  // Multi-dept via effectiveDeptsForDish, not the single-dept
+  // effectiveDeptForDish — a dish with real placements in 2+ departments
+  // (e.g. "Mineral Water 250ml", placed under both a kit section and a bev
+  // one) genuinely prints on BOTH departments' FP pages, same as
+  // getEventItemsByDept's own un-exclusive per-dept push; this is a
+  // PRINT/communication grouping, not the kitchen-TRACKING question
+  // isKitchenTrackedDish/isKitchenTrackedDept answers (where bev/frt wins
+  // outright) — those are deliberately different rules for different
+  // purposes. Found still single-dept (pre-placements-cutover) by
+  // adversarial review while fixing the kitchen-tracking side of this same
+  // class of bug — a real, live gap: this feeds FunctionPlanPrintView's
+  // itemsByDept prop directly (its per-dept page dish lists), so a
+  // dual-placed dish was only ever printing on ONE department's page.
   var itemsByDept = useMemo(function(){
     var out = {};
     SALES_DEPTS.forEach(function(d){ out[d.id] = []; });
     dishItems.forEach(function(x){
-      var dept = effectiveDeptForDish(x.dish_name);
-      if (!out[dept]) out[dept] = [];
-      out[dept].push(x.dish_name);
+      effectiveDeptsForDish(x.dish_name).forEach(function(dept){
+        if (!out[dept]) out[dept] = [];
+        out[dept].push(x.dish_name);
+      });
     });
     return out;
   // eslint-disable-next-line
-  }, [dishItems, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept]);
+  }, [dishItems, dishNameToPkgDept, allDishesByName, sectionSalesDeptMap, salesMeta, sectionOverrideDept, placementDeptsByDish]);
 
   // dish_name -> a sortable number for the printable FP's catalogue order.
   // dish_catalogue_sections' sort_order is only meaningful among SIBLINGS —
@@ -1988,7 +2030,17 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         function(next){ placementsRef.current = next; setPlacements(next); }
       );
       logFpHistory((result.action === 'added-placement' ? T2('Added dish') : (result.action === 'removed' ? T2('Removed dish') : T2('Updated dish'))) + ': ' + dishName);
-      if (isKitchenTrackedDish(dishName)) await mirrorKitchenMenu(result.nextItems);
+      // Deferred, not an inline isKitchenTrackedDish(dishName) check here —
+      // same reasoning as addCustomDish/addExistingDish's own pendingKitchenMirror
+      // use below: placementDeptsByDish is a useMemo over `placements` state,
+      // which only reflects THIS call's own just-written placement once the
+      // NEXT render has happened. Checking it synchronously, in the same tick
+      // as the write that's supposed to change its answer, read the PRE-write
+      // dept set — a dish gaining its first bev/frt placement (so it should
+      // now drop OUT of Kitchen per isKitchenTrackedDept) stayed wrongly
+      // included in events.menu until some unrelated resync happened to run
+      // later. Caught by adversarial review.
+      setPendingKitchenMirror({ name: dishName });
       if (result.action === 'removed') clearKitchenTrackingForRemovedDishes([dishName]);
     } catch (e) {
       console.error('[EventMenuBuilder] placement toggle failed:', e);
@@ -2076,7 +2128,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         await menuItemOps.addDishItem(itemsOpsConfig, dishItems, name, setDishItems);
       }
       logFpHistory(T2('Added dish') + ': ' + name);
-      setPendingKitchenMirror({ name: name }); // deferred — effectiveDeptForDish inside isKitchenTrackedDish must see the tag just saved above, not a stale pre-tag dept
+      setPendingKitchenMirror({ name: name }); // deferred — effectiveDeptsForDish inside isKitchenTrackedDish must see the placement just saved above, not a stale pre-placement dept set
     } catch (e) {
       console.error('[EventMenuBuilder] addExistingDish failed:', e);
       alert(T2('Failed to add dish:') + ' ' + (e.message || e));

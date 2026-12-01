@@ -58,7 +58,7 @@ function catDeptForWithInherit(sectionId, sectionsById) {
 // the session's plan file, decision 4), not just one. Dedupes by `dept`
 // since 2 placements can share the same department (e.g. "Assembly Menu"
 // and "Phera Menu" are both kit).
-function buildEventPlacementDeptContext(placementsForEvent, sectionsArr) {
+export function buildEventPlacementDeptContext(placementsForEvent, sectionsArr) {
   const sectionsById = {};
   sectionsArr.forEach(s => { sectionsById[s.id] = s; });
   const deptsByDish = {};
@@ -87,10 +87,30 @@ function buildEventPlacementDeptContext(placementsForEvent, sectionsArr) {
 // has real placements and takes the new, more-correct multi-dept path
 // immediately; everything else safely keeps today's exact behavior until
 // the seed paths are updated too.
-function resolveDeptsForDish(name, placementDeptsByDish, ctx) {
+export function resolveDeptsForDish(name, placementDeptsByDish, ctx) {
   const placed = placementDeptsByDish[name];
   if (placed && placed.length > 0) return placed;
   return [resolveDeptForDish(name, ctx)];
+}
+
+// Beverage/Fruit win outright over Kitchen tracking the moment EITHER is one
+// of a dish's real departments — a dish split between Kitchen and Beverages
+// (the "Mineral Water 250ml" case: catalogued/placed under both a kitchen-
+// side section and a Beverages one) is a Beverages dish, full stop, never
+// ALSO double-homed in Kitchen's own prep/tracking just because it has a
+// kitchen-side placement too. User-decided directly: reverses the original
+// multi-dept cutover's "kitchen-tracked the moment ANY dept isn't bev/frt"
+// rule, which agreed with this one back when a dish could only ever resolve
+// to a single dept (the only case that existed before 2+ real placements
+// could coexist) but disagreed the instant a dish could span both kit and
+// bev/frt at once. Shared by getEventItemsByDept/syncAllKitchenMenuMirrors
+// below and EventMenuBuilderView.jsx's own isKitchenTrackedDish, so the two
+// can't independently drift on this rule the way they already had before
+// this fix (that drift was a real, reported bug — the live Items tab's own
+// mirrorKitchenMenu wasn't placement-aware at all yet, so it could silently
+// re-add a dish this function had already correctly dropped from Kitchen).
+export function isKitchenTrackedDept(depts) {
+  return !(depts || []).some(dept => dept === 'bev' || dept === 'frt');
 }
 
 // Per-event maps that feed resolveDeptForDish — computed once per event from
@@ -159,7 +179,10 @@ export function resolveDeptForDish(name, ctx) {
 // already have their own dedicated Ops screens (unlike Bakery, which has
 // none today), so a recipe-mapped drink or fruit prep (e.g. Shikanji) stays
 // out of Kitchen Tracking the same way it always has — only Bakery actually
-// needed this rule, not every non-Kitchen dept.
+// needed this rule, not every non-Kitchen dept. A dish spanning 2+ real
+// departments at once (placed under both a kit-side and a bev/frt-side
+// catalogue section — see isKitchenTrackedDept) is excluded the moment
+// EITHER of those is bev/frt, not just when every dept it spans is.
 export async function getEventItemsByDept(event) {
   const out = { kit: [], bev: [], bak: [], frt: [], svc: [], crk: [], trn: [], kitchenTracked: [] };
   if (!event || !event.id) return out;
@@ -211,16 +234,16 @@ export async function getEventItemsByDept(event) {
   items.forEach(it => {
     const depts = resolveDeptsForDish(it.dish_name, placementDeptsByDish, ctx);
     const d = allDishesByName[it.dish_name];
-    let kitchenTracked = false;
     depts.forEach(dept => {
       if (!out[dept]) out[dept] = [];
       out[dept].push(it.dish_name);
-      if (d && d.hasRecipe && dept !== 'bev' && dept !== 'frt') kitchenTracked = true;
     });
     // Pushed at most once per dish regardless of how many departments it
     // spans — kitchenTracked is "does Kitchen cook this at all", not one
-    // entry per placement.
-    if (kitchenTracked) out.kitchenTracked.push(it.dish_name);
+    // entry per placement. isKitchenTrackedDept checks the WHOLE dept set at
+    // once (bev/frt wins outright over kit the moment either is present),
+    // not per-dept inside the loop above.
+    if (d && d.hasRecipe && isKitchenTrackedDept(depts)) out.kitchenTracked.push(it.dish_name);
   });
   return out;
 }
@@ -327,17 +350,14 @@ export async function syncAllKitchenMenuMirrors(events) {
       const { dishNameToPkgDept, sectionOverrideDept } = buildEventDeptContext(event, sectionsArr);
       const ctx = { allDishesByName, sectionSalesDeptMap, metaDeptByName, dishNameToPkgDept, sectionOverrideDept };
       const placementDeptsByDish = buildEventPlacementDeptContext(placementsByEvent[event.id] || [], sectionsArr);
-      // Has a recipe, same as getEventItemsByDept's kitchenTracked — except
-      // Beverage/Fruit stay excluded, since those already have their own
-      // dedicated Ops screens (see that function's comment for why). A dish
-      // spanning 2+ depts (real placements) is kitchen-tracked the moment
-      // ANY of them isn't bev/frt — same "at least one" rule
-      // getEventItemsByDept's own kitchenTracked above uses.
+      // Has a recipe, same as getEventItemsByDept's kitchenTracked — and the
+      // identical isKitchenTrackedDept rule (bev/frt wins outright over
+      // kit the moment either is one of this dish's real departments).
       const kitNames = items.filter(name => {
         const d = allDishesByName[name];
         if (!d || !d.hasRecipe) return false;
         const depts = resolveDeptsForDish(name, placementDeptsByDish, ctx);
-        return depts.some(dept => dept !== 'bev' && dept !== 'frt');
+        return isKitchenTrackedDept(depts);
       });
       const current = Array.isArray(event.menu) ? event.menu : [];
       const same = kitNames.length === current.length && kitNames.every((n, i) => n === current[i]);
