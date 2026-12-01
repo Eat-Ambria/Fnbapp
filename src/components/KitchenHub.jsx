@@ -6515,8 +6515,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         let dayOrderedGroups = [];
         let dayContributingEvsForDish = () => [];
         if(showDaySheet){
-          // Per the user's explicit ask: the Day Sheet hides the APC SOP
-          // section outright, and hides bread items — identified via the
+          // Per the user's explicit ask: the Day Sheet hides the APC and
+          // Beverages SOP sections outright, and hides bread items — identified via the
           // SALES CATALOGUE section (daySheetBreadDishes, fetched above),
           // not the SOP/recipe category, since bread dishes are scattered
           // across several SOP categories (tandoor, maincourse, ...).
@@ -6528,7 +6528,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             if(isDishNoSopMarked(dish)) return;
             const st = dishStatus(dish);
             if(!st.catId) return; // unmapped or store-issued — same exclusion orderedGroups applies, nothing to prep from an SOP
-            if(st.catId==="apc") return; // hidden on the Day Sheet per the user's explicit ask
+            if(st.catId==="apc"||st.catId==="beverages") return; // hidden on the Day Sheet per the user's explicit ask
             if(!dayGrouped.has(st.catId)){
               const cat = RECIPE_DB.cats.find(c=>c.id===st.catId) || {id:st.catId,name:st.catId,icon:"🍽"};
               dayGrouped.set(st.catId,{cat,items:[]});
