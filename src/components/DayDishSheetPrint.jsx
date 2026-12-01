@@ -64,7 +64,11 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
 
   // Repeated at the top of EVERY printed page (each SOP section is its own
   // page via breakBefore below) — a chef who flips straight to one section's
-  // page, without page 1 in hand, still sees the date/scope/function list.
+  // page, without page 1 in hand, still sees the date/scope at a glance.
+  // The function-by-function chips list is NOT part of this — each page's
+  // own per-function breakdown already names every contributing function
+  // (venue/guest/pax/session/menu), so repeating the day-wide chips list too
+  // would just be the same info twice on every page. See renderFunctionChips.
   function renderHeader() {
     return (
       <React.Fragment>
@@ -78,25 +82,31 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
           <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + totalDishes + " " + PT("dishes")} label={PT("Combined")} last />
         </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
-          {(dateEvs || []).map(function (ev) {
-            var vc = anaGp(ev.venue);
-            var session = sessionLabelFor(ev);
-            var pkg = pkgNameFor(ev);
-            var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
-            return (
-              <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                  {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
-                </span>
-                {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
-              </span>
-            );
-          })}
-        </div>
       </React.Fragment>
+    );
+  }
+
+  // Shown ONCE, only on the sheet's first page, as a day-at-a-glance roster
+  // — not repeated per page (see renderHeader's own comment above).
+  function renderFunctionChips() {
+    return (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
+        {(dateEvs || []).map(function (ev) {
+          var vc = anaGp(ev.venue);
+          var session = sessionLabelFor(ev);
+          var pkg = pkgNameFor(ev);
+          var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
+          return (
+            <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
+              </span>
+              {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
+            </span>
+          );
+        })}
+      </div>
     );
   }
 
@@ -132,6 +142,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         {(orderedGroups || []).length === 0 && (
           <React.Fragment>
             {renderHeader()}
+            {renderFunctionChips()}
             <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
           </React.Fragment>
         )}
@@ -140,6 +151,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           return (
             <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid", breakBefore: gi === 0 ? "auto" : "page" }}>
               {renderHeader()}
+              {gi === 0 && renderFunctionChips()}
               <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
                 {g.cat.icon} {PT(g.cat.name)}
               </div>
