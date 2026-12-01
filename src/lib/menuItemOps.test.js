@@ -145,7 +145,7 @@ vi.mock('./supabase.js', () => ({
   },
 }));
 
-const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem, toggleDishPlacement, addDishPlacements, removeSectionPlacements, seedPlacementsForDishes } = await import('./menuItemOps.js');
+const { filterAutoSeedable, loadPackageDefaultItems, computePackageSwitchDiff, saveSectionOverride, addSectionFromLibrary, removeAdHocSection, toggleDishItem, addDishItem, toggleDishPlacement, removeSectionPlacements, seedPlacementsForDishes } = await import('./menuItemOps.js');
 
 const ITEMS_CONFIG = {
   itemsTable: 'event_items', itemsFk: 'event_id', itemsFkValue: 'EVT-1',
@@ -557,7 +557,7 @@ describe('toggleDishPlacement', () => {
     expect(upsert.opts).toEqual({ onConflict: 'event_id,dish_name,catalogue_section_id', ignoreDuplicates: true });
   });
 
-  it('ticking a dish into a new section MOVES it there, dropping its other placement(s), without re-selecting it', async () => {
+  it('adding a second placement to an already-selected dish does not re-select it', async () => {
     const existingItems = [{ dish_name: 'Mineral Water 250ml', is_addon: false }];
     const existingPlacements = [{ event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-beverages' }];
     const onItems = vi.fn();
@@ -565,29 +565,9 @@ describe('toggleDishPlacement', () => {
     const result = await toggleDishPlacement(ITEMS_CONFIG, existingItems, existingPlacements, 'Mineral Water 250ml', 'cat-assembly-menu', true, onItems, onPlacements);
     expect(result.action).toBe('added-placement');
     expect(result.nextItems).toBe(existingItems); // untouched — already selected
-    expect(result.nextPlacements).toEqual([{ event_id: 'EVT-1', dish_name: 'Mineral Water 250ml', catalogue_section_id: 'cat-assembly-menu', id: 'new-row-id' }]);
+    expect(result.nextPlacements.length).toBe(2);
     const itemsUpsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_items');
     expect(itemsUpsert).toBeUndefined(); // never re-inserted
-    const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_item_placements');
-    expect(del.col).toBe('dish_name');
-    expect(del.value).toBe('Mineral Water 250ml');
-    expect(del.col2).toBe('catalogue_section_id');
-    expect(del.value2).toBe('cat-beverages'); // its old placement, removed now that it moved
-  });
-
-  it('a dish with 2+ existing placements moving to a new section drops ALL of its old ones', async () => {
-    const existingItems = [{ dish_name: 'Assorted Soft Drinks', is_addon: false }];
-    const existingPlacements = [
-      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-assembly-menu' },
-      { event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-phera-menu' },
-    ];
-    const onItems = vi.fn();
-    const onPlacements = vi.fn();
-    const result = await toggleDishPlacement(ITEMS_CONFIG, existingItems, existingPlacements, 'Assorted Soft Drinks', 'cat-beverages', true, onItems, onPlacements);
-    expect(result.nextPlacements).toEqual([{ event_id: 'EVT-1', dish_name: 'Assorted Soft Drinks', catalogue_section_id: 'cat-beverages', id: 'new-row-id' }]);
-    const deletes = dbCalls.filter(c => c.op === 'delete' && c.table === 'event_item_placements');
-    expect(deletes.length).toBe(2);
-    expect(deletes.map(d => d.value2).sort()).toEqual(['cat-assembly-menu', 'cat-phera-menu']);
   });
 
   it('unchecking one of 2+ placements removes only that one, keeping the dish selected', async () => {
@@ -620,65 +600,6 @@ describe('toggleDishPlacement', () => {
     expect(result.nextPlacements).toEqual([]);
     const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_items');
     expect(del).toBeTruthy();
-  });
-});
-
-// addDishPlacements exists because toggleDishPlacement's own "move" semantics
-// (see its header comment) break when looped once-per-id for the SAME dish —
-// each loop iteration would see the previous iteration's own just-added
-// placement as stale and delete it. This is the batch primitive both
-// MenuBuilderView.jsx's "Add to section" picker and EventMenuBuilderView.jsx's
-// "Load package defaults" reset use instead, whenever 2+ ids must land on one
-// dish together.
-describe('addDishPlacements', () => {
-  beforeEach(() => { dbCalls = []; upsertShouldConflict = false; upsertShouldFailWith = null; });
-
-  it('adds 2 brand-new placements for an unselected dish in one pass, selecting it once', async () => {
-    const onItems = vi.fn();
-    const onPlacements = vi.fn();
-    const result = await addDishPlacements(ITEMS_CONFIG, [], [], 'Assorted Soft Drinks', ['cat-assembly-menu', 'cat-phera-menu'], true, onItems, onPlacements);
-    expect(result.action).toBe('added-placements');
-    expect(result.nextItems.map(x => x.dish_name)).toEqual(['Assorted Soft Drinks']);
-    expect(result.nextPlacements.map(p => p.catalogue_section_id).sort()).toEqual(['cat-assembly-menu', 'cat-phera-menu']);
-    const itemsUpsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_items');
-    expect(itemsUpsert).toBeTruthy(); // selected exactly once, not per id
-    const placementsUpsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_item_placements');
-    expect(placementsUpsert.rows.length).toBe(2);
-  });
-
-  it('adding ids to an already-selected dish keeps its existing placement — does not move it', async () => {
-    const items = [{ dish_name: 'Ambala Golgappe', is_addon: false }];
-    const placements = [{ event_id: 'EVT-1', dish_name: 'Ambala Golgappe', catalogue_section_id: 'cat-chaat-station' }];
-    const onItems = vi.fn();
-    const onPlacements = vi.fn();
-    const result = await addDishPlacements(ITEMS_CONFIG, items, placements, 'Ambala Golgappe', ['cat-assembly-menu'], true, onItems, onPlacements);
-    expect(result.nextItems).toBe(items); // never re-selected
-    expect(result.nextPlacements.map(p => p.catalogue_section_id).sort()).toEqual(['cat-assembly-menu', 'cat-chaat-station']);
-    const del = dbCalls.find(c => c.op === 'delete');
-    expect(del).toBeUndefined(); // nothing removed — purely additive, unlike toggleDishPlacement
-  });
-
-  it('skips an id the dish already has, writing only the genuinely new ones', async () => {
-    const items = [{ dish_name: 'Ambala Golgappe', is_addon: false }];
-    const placements = [{ event_id: 'EVT-1', dish_name: 'Ambala Golgappe', catalogue_section_id: 'cat-chaat-station' }];
-    const onItems = vi.fn();
-    const onPlacements = vi.fn();
-    const result = await addDishPlacements(ITEMS_CONFIG, items, placements, 'Ambala Golgappe', ['cat-chaat-station', 'cat-assembly-menu'], true, onItems, onPlacements);
-    const placementsUpsert = dbCalls.find(c => c.op === 'upsert' && c.table === 'event_item_placements');
-    expect(placementsUpsert.rows.length).toBe(1); // only the new one written
-    expect(placementsUpsert.rows[0].catalogue_section_id).toBe('cat-assembly-menu');
-  });
-
-  it('is a no-op when every given id is already a placement the dish has', async () => {
-    const items = [{ dish_name: 'Ambala Golgappe', is_addon: false }];
-    const placements = [{ event_id: 'EVT-1', dish_name: 'Ambala Golgappe', catalogue_section_id: 'cat-chaat-station' }];
-    const onItems = vi.fn();
-    const onPlacements = vi.fn();
-    const result = await addDishPlacements(ITEMS_CONFIG, items, placements, 'Ambala Golgappe', ['cat-chaat-station'], true, onItems, onPlacements);
-    expect(result.action).toBe('noop');
-    expect(result.nextItems).toBe(items);
-    expect(result.nextPlacements).toBe(placements);
-    expect(dbCalls.length).toBe(0);
   });
 });
 

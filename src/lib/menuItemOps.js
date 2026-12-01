@@ -230,38 +230,21 @@ export async function toggleDishPlacement(config, dishItems, placements, dishNam
   }
 
   // Not placed here yet — select the dish first if it isn't selected at
-  // all, then add this one placement. Per the user's explicit call
-  // (2026-12-01, after a real event — "Tanishq Goyal" — printed Ambala
-  // Golgappe under both Chaat Station and Assembly Menu): ticking a dish
-  // into a NEW section MOVES it there, replacing every placement it
-  // already had, rather than sitting in both. Reported as a real-world
-  // "add to section" surprise: a dish that's package-native to one
-  // section, manually ticked into another, kept printing in its original
-  // section too. This intentionally also covers the narrower case of a
-  // dish genuinely native to 2+ package sections at once (e.g. a drink
-  // listed in both Assembly Menu and Phera Menu) if a human manually
-  // re-toggles one of those two pills off and back on — that one re-tick
-  // now moves it, it does not restore the sibling placement. The
-  // package's own BULK seed (seedPlacementsForDishes, boot/"Load
-  // defaults") is unaffected — it writes every native id directly and
-  // never calls this function.
+  // all, then add this one placement. A dish already selected elsewhere
+  // (e.g. "Extras" with zero placements, or genuinely placed under a
+  // different section) just gains an additional placement here — purely
+  // additive, the same action as ticking any other card for the first time.
   var nextItems = dishItems;
   if (!isSelected) {
     var added = await toggleDishItem(config, dishItems, dishName, isTemplate, onOptimisticItems);
     nextItems = added.nextItems;
   }
-  var otherPlacements = dishPlacements; // every placement this dish currently has — all elsewhere, since hasThisOne is false here
   var placementRow = {};
   placementRow[config.itemsFk] = config.itemsFkValue;
   placementRow.dish_name = dishName;
   placementRow.catalogue_section_id = catalogueSectionId;
-  var optimisticPlacements = (placements || [])
-    .filter(function(p){ return p.dish_name !== dishName; })
-    .concat([placementRow]);
+  var optimisticPlacements = (placements || []).concat([placementRow]);
   onOptimisticPlacements(optimisticPlacements);
-  // Add the new placement before removing the old one(s) — if the insert
-  // fails, nothing is lost; if a removal fails partway, the dish is briefly
-  // in two places instead of losing its only placement.
   // Same upsert+ignoreDuplicates race guard as toggleDishItem/addDishItem —
   // two tabs placing the same (dish, section) within the realtime
   // propagation window no-ops instead of throwing a duplicate-key error.
@@ -269,72 +252,11 @@ export async function toggleDishPlacement(config, dishItems, placements, dishNam
     .upsert(placementRow, { onConflict: config.itemsFk + ',dish_name,catalogue_section_id', ignoreDuplicates: true })
     .select().maybeSingle();
   if (ins.error) throw ins.error;
-  for (var i = 0; i < otherPlacements.length; i++) {
-    var del = await supabase.from(config.placementsTable).delete()
-      .eq(config.itemsFk, config.itemsFkValue).eq('dish_name', dishName).eq('catalogue_section_id', otherPlacements[i].catalogue_section_id);
-    if (del.error) throw del.error;
-  }
   var finalPlacements = ins.data
     ? optimisticPlacements.map(function(p){ return p === placementRow ? ins.data : p; })
     : optimisticPlacements;
   onOptimisticPlacements(finalPlacements);
   return { action: 'added-placement', nextItems: nextItems, nextPlacements: finalPlacements };
-}
-
-// Adds 2+ NEW placements for ONE dish in a single pass — for the two call
-// sites that must add several catalogue ids to the same dish within one
-// logical action: MenuBuilderView.jsx's "Add to section" multi-id picker
-// (applyPlacementIdDiff's own `toAdd` set) and EventMenuBuilderView.jsx's
-// "Load package defaults" reset (a dish native to 2+ package sections at
-// once, applyPackageDefaults' own `addPairs`, grouped by dish name).
-//
-// Calling toggleDishPlacement once per id in a loop for the SAME dish does
-// NOT work here: toggleDishPlacement's own "add" branch intentionally MOVES
-// a dish (dropping every OTHER placement it has) the moment it gains a new
-// one — exactly what a lone pill click should do (see its own comment), but
-// fatal across a sequential loop adding 2+ ids for the one dish, since each
-// call sees the PREVIOUS call's own just-written placement as a stale
-// "other" one and deletes it, leaving only the last id processed. Confirmed
-// as a real regression by adversarial review the day the move-on-add
-// behavior shipped. This function computes the whole batch's ids up front
-// and writes them together, so ids added in the same action survive
-// together; it never removes anything — any placement that should go away
-// is the caller's own, separate, already-correct toggleDishPlacement/
-// scoped-removal call (toRemove / removePairs at both call sites).
-export async function addDishPlacements(config, dishItems, placements, dishName, catalogueSectionIds, isTemplate, onOptimisticItems, onOptimisticPlacements) {
-  var isSelected = dishItems.some(function(x){ return x.dish_name === dishName; });
-  var dishPlacements = (placements || []).filter(function(p){ return p.dish_name === dishName; });
-  var existingIds = {};
-  dishPlacements.forEach(function(p){ existingIds[p.catalogue_section_id] = true; });
-  var reallyNew = Array.from(new Set((catalogueSectionIds || []).filter(function(id){ return id && !existingIds[id]; })));
-  if (reallyNew.length === 0) return { action: 'noop', nextItems: dishItems, nextPlacements: placements };
-
-  var nextItems = dishItems;
-  if (!isSelected) {
-    var added = await toggleDishItem(config, dishItems, dishName, isTemplate, onOptimisticItems);
-    nextItems = added.nextItems;
-  }
-  var newRows = reallyNew.map(function(id){
-    var row = {};
-    row[config.itemsFk] = config.itemsFkValue;
-    row.dish_name = dishName;
-    row.catalogue_section_id = id;
-    return row;
-  });
-  var optimisticPlacements = (placements || []).concat(newRows);
-  onOptimisticPlacements(optimisticPlacements);
-  // Same upsert+ignoreDuplicates race guard as toggleDishPlacement's own add.
-  var ins = await supabase.from(config.placementsTable)
-    .upsert(newRows, { onConflict: config.itemsFk + ',dish_name,catalogue_section_id', ignoreDuplicates: true })
-    .select();
-  if (ins.error) throw ins.error;
-  var byKey = {};
-  (ins.data || []).forEach(function(r){ byKey[r.catalogue_section_id] = r; });
-  var finalPlacements = optimisticPlacements.map(function(p){
-    return (newRows.indexOf(p) !== -1 && byKey[p.catalogue_section_id]) ? byKey[p.catalogue_section_id] : p;
-  });
-  onOptimisticPlacements(finalPlacements);
-  return { action: 'added-placements', nextItems: nextItems, nextPlacements: finalPlacements };
 }
 
 // "Remove whole section" — scoped to just that section's own placements; a
