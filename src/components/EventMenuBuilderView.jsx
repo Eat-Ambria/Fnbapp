@@ -2081,6 +2081,31 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
   }
 
+  // MenuBuilderView.jsx's "Add to section" multi-id picker (applyPlacementIdDiff)
+  // calls this ONCE with every newly-ticked id for one dish, instead of
+  // looping onTogglePlacement per id — see menuItemOps.addDishPlacements'
+  // own header comment for why a same-dish loop over the single-id toggle
+  // breaks (each call deletes the previous call's own just-added placement).
+  async function onAddDishPlacements(dishName, catalogueSectionIds) {
+    if (blockIfMenuLocked()) return;
+    try {
+      var result = await menuItemOps.addDishPlacements(
+        itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], dishName, catalogueSectionIds, !!templateSet[dishName],
+        function(next){ dishItemsRef.current = next; setDishItems(next); },
+        function(next){ placementsRef.current = next; setPlacements(next); }
+      );
+      if (result.action !== 'noop') {
+        logFpHistory(T2('Added dish') + ': ' + dishName);
+        setPendingKitchenMirror({ name: dishName });
+      }
+    } catch (e) {
+      console.error('[EventMenuBuilder] bulk placement add failed:', e);
+      await loadItems().then(function(next){ dishItemsRef.current = next; setDishItems(next); });
+      await loadPlacements().then(function(next){ placementsRef.current = next; setPlacements(next); });
+      alert(T2('Failed to update dish:') + ' ' + (e.message || e));
+    }
+  }
+
   // V87 — add a brand-new dish: library entry + SOP stub (shared helper),
   // select it for this event, and tag which section/subsection pill it shows
   // under (this event only — never touches the shared package).
@@ -2318,14 +2343,15 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         // undo a deliberate customization on its own — this explicit button
         // press is exactly the case that guard exists to distinguish from).
         var seedNames = (result.nextItems || dishItems).map(function(x){ return x.dish_name; });
-        var addPairs = [], removePairs = [];
+        var addsByName = {}, addOrder = [], removePairs = [];
         seedNames.forEach(function(name){
           var nativeIds = catalogueIdsByPkgDishName[name];
           if (!nativeIds) return; // no package-native concept for this dish at all — leave its placements alone
           var nativeSet = {}; nativeIds.forEach(function(id){ nativeSet[id] = true; });
           var currentIds = (placementsRef.current || []).filter(function(p){ return p.dish_name === name; }).map(function(p){ return p.catalogue_section_id; });
           var currentSet = {}; currentIds.forEach(function(id){ currentSet[id] = true; });
-          nativeIds.forEach(function(id){ if (!currentSet[id]) addPairs.push({ name: name, id: id }); });
+          var missing = nativeIds.filter(function(id){ return !currentSet[id]; });
+          if (missing.length > 0) { addsByName[name] = missing; addOrder.push(name); }
           currentIds.forEach(function(id){ if (!nativeSet[id]) removePairs.push({ name: name, id: id }); });
         });
         // Add first, then remove — a dish whose only current placement is
@@ -2333,13 +2359,23 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         // BEFORE that extra is removed, or toggleDishPlacement's own "last
         // placement left → full removal" rule would deselect the dish
         // entirely instead of just correcting which section it's under.
+        // Each dish's own missing native ids are added together in ONE
+        // menuItemOps.addDishPlacements call, not one toggleDishPlacement
+        // call per id — a dish native to 2+ sections at once looping
+        // toggleDishPlacement per id would have each call treat the
+        // PREVIOUS id's own just-added placement as stale and delete it
+        // (toggleDishPlacement's "add" branch intentionally moves a dish
+        // off every OTHER placement it has — correct for a lone pill click,
+        // wrong across a same-dish batch). Confirmed as a real regression
+        // by adversarial review the day move-on-add shipped.
         // Sequential, through the dishItemsRef/placementsRef pair (not the
         // dishItems/placements state closures) — each call must see the
         // previous one's own write, same reasoning as onTogglePlacement's
         // own stale-closure fix earlier this session.
-        for (var i = 0; i < addPairs.length; i++) {
-          await menuItemOps.toggleDishPlacement(
-            itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], addPairs[i].name, addPairs[i].id, !!templateSet[addPairs[i].name],
+        for (var i = 0; i < addOrder.length; i++) {
+          var addName = addOrder[i];
+          await menuItemOps.addDishPlacements(
+            itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], addName, addsByName[addName], !!templateSet[addName],
             function(next){ dishItemsRef.current = next; setDishItems(next); },
             function(next){ placementsRef.current = next; setPlacements(next); }
           );
@@ -2351,7 +2387,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
             function(next){ placementsRef.current = next; setPlacements(next); }
           );
         }
-        placementsTouched = addPairs.length + removePairs.length;
+        placementsTouched = addOrder.reduce(function(n, nm){ return n + addsByName[nm].length; }, 0) + removePairs.length;
       }
       if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0) { alert(T2('Menu already matches the package defaults.')); return; }
       var affected = (result.added || []).map(function(a){ return a.dish_name; }).concat(result.removed || []);
@@ -2648,6 +2684,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   visibleDishes={visibleDishes}
                   groupedByCat={groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat}
                   onTogglePlacement={placements ? onTogglePlacement : undefined}
+                  onAddDishPlacements={placements ? onAddDishPlacements : undefined}
                   catalogueTree={catalogueTree}
                   templateSet={templateSet}
                   selectedSet={selectedSet}

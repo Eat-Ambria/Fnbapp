@@ -915,7 +915,7 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 // ITEMS TAB — works for any item-having dept (kit/bev/bak/frt)
 // ═══════════════════════════════════════════════════════════════
-function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement }) {
+function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement, onAddDishPlacements }) {
   var isMobile = useIsMobile();
   // "Add dish" (free-text create) and "Add section" are the only two places
   // left that can create brand-new master catalogue data (a dish or a
@@ -1464,19 +1464,27 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     return ids;
   }
   // The menu-placement rebuild's own replacement for onRetagDish's multi-id
-  // write: diffs a picker's before/after id sets and calls onTogglePlacement
-  // once per CHANGED id — toggleDishPlacement itself already decides add /
-  // scoped-remove / full-remove per id, so there's nothing left to resolve
-  // here beyond which ids actually changed. Sequential, not parallel: each
-  // call reads/writes the same dishItems/placements state the next one's
-  // own stale-closure guard depends on.
+  // write: diffs a picker's before/after id sets. Every newly-ticked id goes
+  // through ONE onAddDishPlacements call (not a per-id onTogglePlacement
+  // loop) — looping the single-id toggle here would have each call treat
+  // the PREVIOUS id's own just-added placement as stale and delete it
+  // (toggleDishPlacement's "add" branch intentionally moves a dish off
+  // every OTHER placement it has; correct for a lone pill click, wrong
+  // across this same-dish multi-id batch). Confirmed as a real regression
+  // by adversarial review. Every un-ticked id still goes through
+  // onTogglePlacement's own scoped-remove, which IS safe to loop — it only
+  // ever deletes the one row it's given. Add before remove, same reasoning
+  // as EventMenuBuilderView.jsx's applyPackageDefaults: a dish whose only
+  // CURRENT placement is being removed here must gain its new one first, or
+  // toggleDishPlacement's "last placement left → full removal" rule would
+  // deselect it entirely instead of just moving it.
   async function applyPlacementIdDiff(name, nextIds, initialIds) {
     var before = initialIds || [];
     var after = nextIds || [];
     var toAdd = after.filter(function(id){ return before.indexOf(id) === -1; });
     var toRemove = before.filter(function(id){ return after.indexOf(id) === -1; });
-    var changed = toAdd.concat(toRemove);
-    for (var i = 0; i < changed.length; i++) { await onTogglePlacement(name, changed[i]); }
+    if (toAdd.length > 0) await onAddDishPlacements(name, toAdd);
+    for (var i = 0; i < toRemove.length; i++) { await onTogglePlacement(name, toRemove[i]); }
   }
   // Un-does removeDishFromThisSection's marker for exactly this one id —
   // tapping a card that's showing visible-but-excluded (see resolveOwnDishes's
