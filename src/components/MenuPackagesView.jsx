@@ -218,13 +218,24 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // Defaults to today (unchanged behaviour) — winding it back to a past date
   // lets the team look up what an already-happened function's menu was.
   var [evFromDate, setEvFromDate] = useState(TODAY);
+  // Typing a search bypasses the From-date filter entirely — the team wants
+  // to find an event by name no matter when it is, not just upcoming ones.
+  var [evSearch, setEvSearch] = useState("");
 
   var allEvs = useMemo(function() {
-    return safeArr(events).filter(function(e) { return e.date && e.date >= evFromDate; }).sort(function(a, b) {
+    var q = evSearch.trim().toLowerCase();
+    var sortByDateTime = function(a, b) {
       if (a.date !== b.date) return (a.date || "").localeCompare(b.date || "");
       return (a.time || "").localeCompare(b.time || "");
-    });
-  }, [events, evFromDate]);
+    };
+    if (q) {
+      return safeArr(events).filter(function(e) {
+        return (e.guest || "").toLowerCase().indexOf(q) !== -1 ||
+          (e.venue || "").toLowerCase().indexOf(q) !== -1;
+      }).sort(sortByDateTime);
+    }
+    return safeArr(events).filter(function(e) { return e.date && e.date >= evFromDate; }).sort(sortByDateTime);
+  }, [events, evFromDate, evSearch]);
   var selEv = allEvs.find(function(e) { return e.id === selEvId; }) || null;
 
   var pagedEvs = useMemo(function() {
@@ -1805,14 +1816,28 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       {mainTab === "events" && !selEv && (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 8, background: K.cardWarm, border: "1px solid " + K.cardWarmLine, borderRadius: 12, padding: "8px 14px" }}>
-              <Icon name="calendarDays" size={15} strokeWidth={1.8} />
-              <span style={{ fontSize: 12.5, fontWeight: 600, color: K.hdrMeta }}>{T2("From")}</span>
-              <input type="date" value={evFromDate}
-                onChange={function(e){ setEvFromDate(e.target.value || TODAY); setEvPage(1); }}
-                style={{ border: "1px solid " + K.cardWarmLine, borderRadius: 8, padding: "5px 8px", fontSize: 13, fontFamily: K.fontBody, color: K.hdrTitle, background: "#fff" }} />
+            <span style={{ display: "flex", alignItems: "center", gap: 8, background: K.cardWarm, border: "1px solid " + K.cardWarmLine, borderRadius: 12, padding: "8px 14px", flex: isMobile ? "1 1 100%" : "0 1 260px", minWidth: 0 }}>
+              <Icon name="search" size={15} strokeWidth={1.8} />
+              <input type="text" value={evSearch} placeholder={T2("Search guest or venue...")}
+                onChange={function(e){ setEvSearch(e.target.value); setEvPage(1); }}
+                style={{ border: "none", outline: "none", background: "transparent", flex: 1, minWidth: 0, fontSize: 13, fontFamily: K.fontBody, color: K.hdrTitle }} />
+              {evSearch && (
+                <button onClick={function(){ setEvSearch(""); setEvPage(1); }} title={T2("Clear")}
+                  style={{ border: "none", background: "transparent", color: K.hdrMeta, cursor: "pointer", display: "flex", padding: 0 }}>
+                  <Icon name="close" size={14} strokeWidth={2} />
+                </button>
+              )}
             </span>
-            {evFromDate !== TODAY && (
+            {!evSearch && (
+              <span style={{ display: "flex", alignItems: "center", gap: 8, background: K.cardWarm, border: "1px solid " + K.cardWarmLine, borderRadius: 12, padding: "8px 14px" }}>
+                <Icon name="calendarDays" size={15} strokeWidth={1.8} />
+                <span style={{ fontSize: 12.5, fontWeight: 600, color: K.hdrMeta }}>{T2("From")}</span>
+                <input type="date" value={evFromDate}
+                  onChange={function(e){ setEvFromDate(e.target.value || TODAY); setEvPage(1); }}
+                  style={{ border: "1px solid " + K.cardWarmLine, borderRadius: 8, padding: "5px 8px", fontSize: 13, fontFamily: K.fontBody, color: K.hdrTitle, background: "#fff" }} />
+              </span>
+            )}
+            {!evSearch && evFromDate !== TODAY && (
               <button onClick={function(){ setEvFromDate(TODAY); setEvPage(1); }}
                 style={{ padding: "8px 14px", borderRadius: 999, background: "#fff", border: "1px solid " + K.cardWarmLine, color: K.textBody, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
                 {T2("Reset to today")}
@@ -1822,7 +1847,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
 
           {Object.keys(byDate).length === 0 && (
             <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 13 }}>
-              {evFromDate < TODAY ? T2("No functions found from that date") : T2("No upcoming functions")}
+              {evSearch ? T2("No functions match your search") : (evFromDate < TODAY ? T2("No functions found from that date") : T2("No upcoming functions"))}
             </div>
           )}
           {Object.entries(byDate).map(function(entry) {
