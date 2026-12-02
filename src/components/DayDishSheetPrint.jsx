@@ -77,12 +77,17 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // own per-function breakdown already names every contributing function
   // (venue/guest/pax/session/menu), so repeating the day-wide chips list too
   // would just be the same info twice on every page. See renderFunctionChips.
-  function renderHeader() {
+  function renderHeader(sectionLabel) {
     return (
       <React.Fragment>
         <div style={{ textAlign: "center", marginBottom: 18 }}>
           <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
           <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{PT("Kitchen Day Sheet")} — {PT("Combined, by section")}</div>
+          {sectionLabel && (
+            <div style={{ fontSize: 13.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".3px", marginTop: 10 }}>
+              {sectionLabel}
+            </div>
+          )}
         </div>
 
         <div style={{ border: "2px solid #000", display: "flex" }}>
@@ -303,11 +308,8 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   var isVeryFirstChunk = gi === 0 && ci === 0;
                   return (
                 <div key={g.cat.id + '-' + ci} style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
-                  {renderHeader()}
-                  <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
-                    {g.cat.icon} {PT(g.cat.name)}{ci > 0 ? " (" + PT("contd.") + ")" : ""}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
+                  {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("contd.") + ")" : ""))}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px", marginTop: 14 }}>
                     {chunk.map(function (entry) {
                       var ev = entry.ev, fnDishes = entry.fnDishes;
                       var vc = anaGp(ev.venue);
