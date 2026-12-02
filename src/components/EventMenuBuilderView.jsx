@@ -1269,11 +1269,43 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // One-time self-heal, same idea as the V79 Kitchen-mirror self-heal
   // above: any dish selected before this session's placement-seeding
   // existed — every event built via "Load defaults" or an either-or pick
-  // prior to today — is genuinely selected (event_items) but has zero
-  // event_item_placements rows, which made it print as a false "− dish"
-  // against the package baseline and show unchecked in its own catalogue
-  // pill. Repairs itself the moment anyone opens the event, rather than
-  // only once someone happens to click "Load defaults" again.
+  // prior to the placement rebuild shipping — is genuinely selected
+  // (event_items) but has zero event_item_placements rows ANYWHERE, which
+  // made it print as a false "− dish" against the package baseline and
+  // show unchecked in its own catalogue pill. Repairs itself the moment
+  // anyone opens the event, rather than only once someone happens to
+  // click "Load defaults" again.
+  //
+  // Scoped here to a dish with ZERO placements ANYWHERE — not just zero at
+  // its own native id, which seedPlacementsForDishes' own per-dish skip
+  // alone used to leave this effect checking. That native-id-only gate
+  // can't tell "never seeded" apart from "a human just deliberately
+  // scoped-removed this dish's native placement, on purpose, keeping only
+  // its ad hoc one" — both look identical from the DB's own current state
+  // (zero placements at the native id). Reported live: scoped-removing
+  // "Matra Kulcha"'s native Chaat Station placement (keeping its ad hoc
+  // Phera Menu one) got silently RE-ADDED the moment this effect's own
+  // dependencies (`placements`) next changed, since the dish still had
+  // zero placements at its native id by seedPlacementsForDishes' own
+  // check. A dish with ANY real placement — native or ad hoc — has
+  // already been touched by the placements-aware system, so its current
+  // set is trusted as the human's own deliberate choice from then on;
+  // this filter is a permanent, survives-reload gate on that one dish (not
+  // the whole event — a first version of this fix gated on the EVENT
+  // having ANY placement at all, which also correctly stopped the
+  // re-add, but then left any OTHER still-genuinely-unseeded dish in that
+  // same event unhealed forever too; caught by adversarial review).
+  //
+  // Known, accepted trade-off: a BRAND-NEW dish added cold via "Add to
+  // section" straight to a non-native section (seedPlacementsForDishes'
+  // own doc comment describes this ordering case) now also no longer gets
+  // its own native placement auto-added by this effect, since it already
+  // has one (ad hoc) placement the instant it's created. Only the
+  // explicit "Load defaults" button restores it from there — accepted,
+  // since this effect's whole purpose is catching up genuinely-legacy,
+  // zero-placement dishes, not quietly adding a placement nobody asked for
+  // next to one the user DID explicitly choose.
+  //
   // seedPlacementsForDishes is idempotent and a true no-op (no DB call at
   // all) once every placement already exists, so this is safe to let
   // re-run as placements/catalogueIdsByPkgDishName settle during boot —
@@ -1284,7 +1316,9 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   useEffect(function(){
     if (loading || !event || !event.id || !currentUser || !placements) return;
     if (Object.keys(catalogueIdsByPkgDishName).length === 0) return;
-    var seedNames = dishItems.map(function(x){ return x.dish_name; });
+    var placedNames = {};
+    placements.forEach(function(p){ if (p && p.dish_name) placedNames[p.dish_name] = true; });
+    var seedNames = dishItems.map(function(x){ return x.dish_name; }).filter(function(n){ return !placedNames[n]; });
     if (seedNames.length === 0) return;
     menuItemOps.seedPlacementsForDishes(
       itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
