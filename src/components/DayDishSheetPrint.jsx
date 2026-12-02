@@ -31,7 +31,7 @@ function FCell({ value, label, last }) {
 // Planning tiles use, just computed for the whole day rather than one view.
 // contributingEvsForDish(dishName): the subset of dateEvs whose own menu
 // actually includes that dish.
-export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, date, rangeEnd, isRange, anaGp, onClose, T2 }) {
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, date, rangeEnd, isRange, anaGp, onClose, T2, loading }) {
   // Printed-page language is a separate, explicit choice from the app's own
   // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
   // whichever language the office tablet that opened this print happens to
@@ -88,7 +88,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         <div style={{ border: "2px solid #000", display: "flex" }}>
           <FCell value={dateLabel} label={PT("Date")} />
           <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
-          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + totalDishes + " " + PT("dishes")} label={PT("Combined")} last />
+          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + (loading ? "…" : (totalDishes + " " + PT("dishes")))} label={PT("Combined")} last />
         </div>
       </React.Fragment>
     );
@@ -125,7 +125,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // doesn't paginate correctly for print without this).
   return createPortal(
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
           <button onClick={function () { setPrintLang("en"); }}
@@ -141,14 +141,31 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function () { window.print(); }}
-          style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
+        <button onClick={function () { if (!loading) window.print(); }} disabled={!!loading}
+          title={loading ? T2("Still loading this day's dish list") : undefined}
+          style={{ padding: "8px 16px", borderRadius: 8, background: loading ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}>
           🖨 {T2("Print")}
         </button>
       </div>
 
       <div style={{ maxWidth: 880, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
-        {(orderedGroups || []).length === 0 && (
+        {/* loading and "genuinely nothing to show" render identically except
+            for this one line — without it, a slow event_items/bread-section
+            fetch (both real network round trips, see KitchenHub.jsx's own
+            daySheetLoading comment) looked exactly like "this day truly has
+            no SOP-mapped dishes," with no sign anything was still working. */}
+        {loading && (
+          <React.Fragment>
+            {renderHeader()}
+            {renderFunctionChips()}
+            <div className="dds-no-print" style={{ fontSize: 11, color: "#777", display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ width: 12, height: 12, border: "2px solid #ccc", borderTopColor: "#8A70C8", borderRadius: "50%", display: "inline-block", animation: "dds-spin 0.8s linear infinite" }} />
+              {PT("Loading this day's dish list…")}
+            </div>
+          </React.Fragment>
+        )}
+
+        {!loading && (orderedGroups || []).length === 0 && (
           <React.Fragment>
             {renderHeader()}
             {renderFunctionChips()}
@@ -156,68 +173,183 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           </React.Fragment>
         )}
 
-        {(orderedGroups || []).map(function (g, gi) {
-          return (
-            // No breakInside:"avoid" here — see the per-function column div
-            // below for why it belongs there instead of on this whole-
-            // section wrapper, which can legitimately be taller than one
-            // page when a section has many functions.
-            <div key={g.cat.id} style={{ marginBottom: 20, breakBefore: gi === 0 ? "auto" : "page" }}>
+        {!loading && (function () {
+          // Each section is split into one or more PRINTED-PAGE "chunks" of
+          // functions, computed here in JS rather than left to the browser's
+          // own CSS print fragmentation — the earlier fix (breakInside on
+          // each function's own column) stopped a function's dish list from
+          // being CUT mid-page, but a section whose functions spilled onto a
+          // second physical page that way had no way to know it had done so:
+          // nothing on that continuation page said which section it belonged
+          // to, since the section heading/renderHeader() only ever rendered
+          // once, at the top of the section's one (possibly multi-page) DOM
+          // block. Deciding the page breaks ourselves means every physical
+          // page — including a continuation one — is its own chunk that
+          // repeats the full header AND the section heading, and a
+          // function's own dish list still never splits (it's wholly inside
+          // exactly one chunk, by construction, not by hoping the browser's
+          // CSS Grid fragmentation honors a breakInside hint).
+          var FUNCTIONS_PER_PAGE_BUDGET = 34; // approx. dish-lines that comfortably fit below the repeated header + section heading, one function's own name/meta lines counted as 2
+          // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
+          // below), so a ROW's real height is its TALLEST function, not the
+          // sum of every function in it — packing by a running sum of every
+          // individual function's cost (an earlier version of this fix did
+          // exactly that) paginated far more aggressively than necessary:
+          // 3 functions of 20 dishes each, side by side, fit one page fine,
+          // but summed as 22+22+22 they looked 2x over a 34-line budget.
+          // Grouping into rows of this many columns first, then costing each
+          // ROW by its tallest function, matches how the page actually fills.
+          //
+          // GRID_COLUMNS must be the REAL, EXACT column count, not an
+          // estimate — an earlier version of this used CSS auto-fit (letting
+          // the browser pick however many 150px+ columns fit the print
+          // width) with a guessed column count for the cost math alone. A
+          // caught review found that guessing wrong doesn't just mis-size
+          // the estimate a little: since a row's cost is its TALLEST entry,
+          // not a sum, which entries end up sharing a row with which others
+          // changes non-monotonically with the assumed column count, so a
+          // wrong guess can just as easily UNDER-count a chunk's real height
+          // as over-count it — reopening the exact "function spills onto a
+          // page with no heading" bug this chunking exists to prevent. Fixed
+          // by pinning the grid to this exact number of columns below
+          // (not auto-fit), so the layout can never actually use a different
+          // column count than this cost math assumes.
+          var GRID_COLUMNS = 3;
+          // The function-chips roster (renderFunctionChips()) only ever
+          // prints once, on the sheet's very first page — but how much room
+          // it actually eats on that page depends on how many functions
+          // there are, which a flat constant can't track (6 lines of
+          // headroom covers a handful of functions comfortably, but badly
+          // underestimates a big combined date range's much taller,
+          // many-line chips block, re-risking the exact "spills onto a page
+          // with no heading" bug this whole chunking scheme exists to
+          // prevent). Rather than trying to model the chips block's own
+          // wrapped height precisely (chip width varies with guest name
+          // length, so this would just be a different guess), the chips get
+          // their OWN page once there are more than a handful of functions,
+          // so the first content chunk never has to share its budget with
+          // them at all. Below that threshold they comfortably share page 1
+          // (the original, pre-chunking design, and still simplest/best for
+          // the common single-day case this was originally built for).
+          var CHIPS_SHARE_FIRST_PAGE_MAX = 8;
+          var chipsShareFirstPage = (dateEvs || []).length <= CHIPS_SHARE_FIRST_PAGE_MAX;
+          var FIRST_CHUNK_CHIP_OVERHEAD = chipsShareFirstPage ? 6 : 0;
+          function fnEntriesFor(g) {
+            return (dateEvs || []).map(function (ev) {
+              var fnDishes = g.items.filter(function (dish) {
+                return contributingEvsForDish(dish).some(function (e) { return e.id === ev.id; });
+              });
+              if (fnDishes.length === 0) return null;
+              return { ev: ev, fnDishes: fnDishes };
+            }).filter(Boolean);
+          }
+          function rowsOf(entries, cols) {
+            var rows = [];
+            for (var i = 0; i < entries.length; i += cols) rows.push(entries.slice(i, i + cols));
+            return rows;
+          }
+          function rowCost(row) {
+            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length + 2); }, 0);
+          }
+          function chunkFnEntries(entries, budgetForFirstChunk) {
+            var rows = rowsOf(entries, GRID_COLUMNS);
+            var chunks = [];
+            var cur = [];
+            var curCost = 0;
+            rows.forEach(function (row) {
+              var cost = rowCost(row);
+              var budget = (chunks.length === 0 && budgetForFirstChunk != null) ? budgetForFirstChunk : FUNCTIONS_PER_PAGE_BUDGET;
+              // Always keep at least one row per chunk — an unusually tall
+              // row alone over budget still can't be split, so starting a
+              // brand new (still-empty) chunk for it wouldn't help.
+              if (cur.length > 0 && curCost + cost > budget) {
+                chunks.push(cur);
+                cur = [];
+                curCost = 0;
+              }
+              cur = cur.concat(row);
+              curCost += cost;
+            });
+            if (cur.length > 0) chunks.push(cur);
+            return chunks;
+          }
+
+          // The chips roster is now its own standalone block, not inlined
+          // into the first chunk — its breakAfter alone decides whether the
+          // first content chunk shares its page (chipsShareFirstPage) or
+          // starts fresh right after it (CSS fragmentation combines a
+          // breakAfter on one element with a breakBefore on the next by
+          // honoring whichever one actually forces a break, so this doesn't
+          // need the content chunk's own breakBefore to also know about it).
+          var chipsBlock = (dateEvs || []).length > 0 ? (
+            <div key="chips-page" style={{ marginBottom: 20, breakAfter: chipsShareFirstPage ? "auto" : "page" }}>
               {renderHeader()}
-              {gi === 0 && renderFunctionChips()}
-              <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
-                {g.cat.icon} {PT(g.cat.name)}
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "14px 20px" }}>
-                {(dateEvs || []).map(function (ev) {
-                  var fnDishes = g.items.filter(function (dish) {
-                    return contributingEvsForDish(dish).some(function (e) { return e.id === ev.id; });
-                  });
-                  if (fnDishes.length === 0) return null;
-                  var vc = anaGp(ev.venue);
-                  var session = sessionLabelFor(ev);
-                  var pkg = pkgNameFor(ev);
-                  var time = timeLabelFor(ev);
-                  var meta = [session ? PT(session) : null, time || null, pkg || null].filter(Boolean).join(' · ');
-                  return (
-                    // breakInside:"avoid" HERE, not on the whole section
-                    // wrapper above — one function's own dish list for this
-                    // section is, in practice, almost always short enough to
-                    // fit a page (an unusually large function with a long,
-                    // mostly-wrapping dish list in one section could still
-                    // exceed it — no hard ceiling is enforced), so this hint
-                    // can almost always actually be honored; the section
-                    // wrapper's own content (every function's column side by
-                    // side) can legitimately run taller than one page when
-                    // there are many functions, and forcing "avoid" on a
-                    // block that can't fit just makes the browser's grid
-                    // print-pagination pick an arbitrary, often mid-list,
-                    // break point instead (the reported bug — a function's
-                    // dish list cut off mid-page and continued, out of
-                    // alignment, on the next one).
-                    <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
-                        <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                        {vc.code} — {ev.guest || PT("Function")}
-                        <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
-                      </div>
-                      {meta && <div style={{ fontSize: 8.5, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
-                      <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                        {fnDishes.map(function (dish) {
-                          return (
-                            <li key={dish} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
-                              <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(dish, printLang)}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  );
-                })}
-              </div>
+              {renderFunctionChips()}
             </div>
+          ) : null;
+
+          return (
+            <React.Fragment>
+              {chipsBlock}
+              {(orderedGroups || []).map(function (g, gi) {
+                var budgetForFirstChunk = gi === 0 ? (FUNCTIONS_PER_PAGE_BUDGET - FIRST_CHUNK_CHIP_OVERHEAD) : null;
+                var chunks = chunkFnEntries(fnEntriesFor(g), budgetForFirstChunk);
+                return chunks.map(function (chunk, ci) {
+                  // Always just gi===0 && ci===0 — every group is guaranteed
+                  // at least one chunk (every group in orderedGroups has at
+                  // least one dish, which has at least one contributing
+                  // function), so the very first chunk in the whole document
+                  // is always orderedGroups[0]'s own first chunk.
+                  var isVeryFirstChunk = gi === 0 && ci === 0;
+                  return (
+                <div key={g.cat.id + '-' + ci} style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
+                  {renderHeader()}
+                  <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
+                    {g.cat.icon} {PT(g.cat.name)}{ci > 0 ? " (" + PT("contd.") + ")" : ""}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
+                    {chunk.map(function (entry) {
+                      var ev = entry.ev, fnDishes = entry.fnDishes;
+                      var vc = anaGp(ev.venue);
+                      var session = sessionLabelFor(ev);
+                      var pkg = pkgNameFor(ev);
+                      var time = timeLabelFor(ev);
+                      var meta = [session ? PT(session) : null, time || null, pkg || null].filter(Boolean).join(' · ');
+                      return (
+                        // Kept as a backstop even though chunking already
+                        // guarantees each function's dish list is whole
+                        // within its own chunk — the budget above is an
+                        // estimate (dish COUNT, not actual wrapped height),
+                        // so this still protects an unusually long-named
+                        // function's list from a browser-chosen break if the
+                        // estimate ever runs a little over.
+                        <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
+                            <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
+                            {vc.code} — {ev.guest || PT("Function")}
+                            <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
+                          </div>
+                          {meta && <div style={{ fontSize: 8.5, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
+                          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                            {fnDishes.map(function (dish) {
+                              return (
+                                <li key={dish} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                                  <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(dish, printLang)}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                  );
+                });
+              })}
+            </React.Fragment>
           );
-        })}
+        })()}
       </div>
     </div>,
     document.body

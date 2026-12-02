@@ -45,15 +45,15 @@ export const DEFAULT_DEPT = 'kit';
 // Kitchen dishes like "Steam Rice / Jeera Rice" into Beverages. Boundary
 // markers also let "ice" and "cream" match across a space, which they never
 // did before (dish names spell it "Ice Cream", not "Icecream").
+// Built once at module load, not per call — this runs per dish on every
+// menu-array build across the app (menuArr/daySheetMenuArr in several
+// components), and a per-call `new RegExp(...)` x3 was real, measurable
+// overhead once the Kitchen Day Sheet started calling it per dish on every
+// render (see KitchenHub.jsx's dayDishToEvs memo for the bigger fix).
+var PINNED_DEPT_RE = new RegExp('(^|[^a-z0-9])(ice\\s*cream|tea|coffee)([^a-z0-9]|$)', 'i');
 function pinnedDeptForDish(name) {
   if (!name) return null;
-  var s = String(name);
-  var hasWord = function(word) {
-    var re = new RegExp('(^|[^a-z0-9])' + word + '([^a-z0-9]|$)', 'i');
-    return re.test(s);
-  };
-  if (hasWord('ice\\s*cream') || hasWord('tea') || hasWord('coffee')) return 'bev';
-  return null;
+  return PINNED_DEPT_RE.test(String(name)) ? 'bev' : null;
 }
 export { pinnedDeptForDish };
 

@@ -1348,13 +1348,28 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     } else {
       ids = upcoming.filter(e=>e.date===planSelDate).map(e=>e.id);
     }
-    return ids.slice().sort().join(',');
+    // '' is reserved for "the sheet isn't open" (the effect below treats it
+    // as "reset to null" — i.e. nothing to show yet, still loading). Without
+    // this sentinel, a genuinely empty id list ALSO joins to '' — a realtime
+    // delete removing the viewed date's last function while the sheet is
+    // already open would then look identical to "sheet just closed," and
+    // the loading spinner (gated on daySheetDishesByEvent===null) would spin
+    // forever instead of correctly settling on "no dishes."
+    return ids.length>0 ? ids.slice().sort().join(',') : '__none__';
   },[showDaySheet, planSelDate, planEvId, evList]);
   useEffect(()=>{
     if(!daySheetEvIdsKey){ setDaySheetDishesByEvent(null); return; }
+    if(daySheetEvIdsKey==='__none__'){ setDaySheetDishesByEvent({}); return; }
     const ids = daySheetEvIdsKey.split(',').filter(Boolean);
-    if(ids.length===0){ setDaySheetDishesByEvent({}); return; }
+    // Reset to null (not left holding the PREVIOUS key's data) the moment
+    // the key itself changes, not just when the sheet closes — otherwise a
+    // realtime add/remove changing which events are "today's" while the
+    // sheet is already open kept showing the old fetch's result (and
+    // daySheetLoading staying false) for the one round trip until this
+    // refetch actually lands, which looked like "loaded, but empty" rather
+    // than "still loading" for that window.
     let cancelled = false;
+    setDaySheetDishesByEvent(null);
     (async()=>{
       try{
         // fetchAllRows, not a bare .select() — a busy day's combined
@@ -1387,6 +1402,40 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     arr = arr.filter(n => !pinnedDeptForDish(n));
     return arr;
   }
+
+  // Precomputed ONCE per actual data change, not per (dish, function) pair —
+  // the Planning tab's own `dayContributingEvsForDish` used to be
+  // `dish => dateEvs.filter(ev => daySheetMenuArr(ev).includes(dish))`,
+  // called once per dish per function from the Day Sheet print view. Each
+  // call re-scanned every one of the day's events AND rebuilt that event's
+  // whole menu array (including re-running pinnedDeptForDish's regexes on
+  // every dish in it) from scratch — effectively O(functions² × dishes per
+  // menu) for the whole sheet, re-paid on EVERY render. This tab re-renders
+  // every second (its own tick), so a busy day's Day Sheet was silently
+  // redoing that full quadratic scan once a second for as long as the sheet
+  // stayed open — confirmed by adversarial review as the actual cause of a
+  // reported near-minute-long freeze, not the (already-fast) Supabase query.
+  // Builds the map the other way around instead: walk each of the day's
+  // events' menus exactly once, so a later per-dish lookup is a plain O(1)
+  // Map.get — and only recomputes when the day's real dish selection or
+  // event-id set actually changes, not on every tick.
+  const dayDishToEvs = useMemo(()=>{
+    const map = new Map();
+    if (!showDaySheet || !daySheetEvIdsKey || daySheetEvIdsKey==='__none__') return map;
+    const idSet = new Set(daySheetEvIdsKey.split(',').filter(Boolean));
+    // Order doesn't matter here — this map is only ever read for per-dish
+    // MEMBERSHIP (which events contributed a given dish), never iterated for
+    // display. The Day Sheet's own printed function order comes from its
+    // dateEvs prop, which is already date/time-sorted (see upcomingEvs).
+    evList.forEach(ev=>{
+      if (!idSet.has(ev.id)) return;
+      daySheetMenuArr(ev).forEach(dish=>{
+        if (!map.has(dish)) map.set(dish, []);
+        map.get(dish).push(ev);
+      });
+    });
+    return map;
+  },[showDaySheet, daySheetEvIdsKey, daySheetDishesByEvent, evList]);
 
   // -- Sync yieldAdjustPct + yieldSavedPct UI from event.yield_multiplier when a Planning event is selected (Phase 3) --
   useEffect(()=>{
@@ -6016,8 +6065,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           // not the SOP/recipe category, since bread dishes are scattered
           // across several SOP categories (tandoor, maincourse, ...).
           const breadSet = daySheetBreadDishes || new Set();
-          const dayDishNames = Array.from(new Set(dateEvs.flatMap(ev=>daySheetMenuArr(ev))))
-            .filter(dish=>!breadSet.has(dish));
+          // Reuses dayDishToEvs's own (already de-duped, already memoized)
+          // key set instead of re-deriving the same dish list again here —
+          // see that memo's own comment for why re-deriving it was part of
+          // the reported slowdown.
+          const dayDishNames = Array.from(dayDishToEvs.keys()).filter(dish=>!breadSet.has(dish));
           const dayGrouped = new Map();
           dayDishNames.forEach(dish=>{
             if(isDishNoSopMarked(dish)) return;
@@ -6033,8 +6085,18 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           dayOrderedGroups = RECIPE_DB.cats
             .filter(c=>dayGrouped.has(c.id))
             .map(c=>dayGrouped.get(c.id));
-          dayContributingEvsForDish = dish => dateEvs.filter(ev=>daySheetMenuArr(ev).includes(dish));
+          dayContributingEvsForDish = dish => dayDishToEvs.get(dish) || [];
         }
+        // Reported live: the sheet sat showing "No SOP-mapped dishes on this
+        // day's menus yet" for a long stretch with no sign anything was
+        // happening — daySheetDishesByEvent/daySheetBreadDishes both start
+        // null (their own fetch effects are real network round trips, see
+        // their own comments above) and dayOrderedGroups above treats null
+        // the same as "genuinely empty" while they're still in flight, so
+        // the very real empty-looking state and a merely-still-loading one
+        // were visually identical. This just tells the print view which one
+        // it actually is.
+        const daySheetLoading = showDaySheet && (daySheetDishesByEvent===null || daySheetBreadDishes===null);
 
         // V90 — Base Gravy demand: gravies aren't selected as menu dishes
         // themselves, they're consumed BY other dishes via ingredient-level
@@ -7167,7 +7229,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             </div>{/* end .kh-an-row */}
             {showDaySheet && planSelDate && (
               <DayDishSheetPrint dateEvs={dateEvs} orderedGroups={dayOrderedGroups}
-                contributingEvsForDish={dayContributingEvsForDish}
+                contributingEvsForDish={dayContributingEvsForDish} loading={daySheetLoading}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}
