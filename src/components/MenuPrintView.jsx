@@ -1,13 +1,14 @@
 // Ambria FnB — Menu Print View ("Kitchen Quantity Sheet")
 // A plain print of an event's SELECTED dishes, grouped by their SOP/recipe
 // category (RECIPE_DB.cats via getCatForDish — "the SOP section mapping",
-// the same taxonomy Dish Library's own "Maps to"/"SOP" badge uses), ONE
-// PRINTED PAGE PER SOP SECTION so a kitchen head can hand each page to
-// whichever station is actually cooking those dishes. Built for
-// back-of-house use during/after service: each dish gets three blank boxes
-// (Made / Actual Used / Left) the kitchen fills in by hand, not the
-// client-facing Preview Menu (that one's the branded, paginated, photo-led
-// version — a different artifact for a different reader).
+// the same taxonomy Dish Library's own "Maps to"/"SOP" badge uses). Sections
+// flow normally and several can share one printed page where they fit (used
+// to force one page per section — reversed by request, see the comment at
+// the section map below). Built for back-of-house use during/after service:
+// each dish gets three blank boxes (Made / Actual Used / Left) the kitchen
+// fills in by hand, not the client-facing Preview Menu (that one's the
+// branded, paginated, photo-led version — a different artifact for a
+// different reader).
 //
 // Deliberately grouped by SOP/recipe category, NOT by the catalogue/menu
 // section (dish_catalogue_sections) the printed Function Plan and the
@@ -197,17 +198,20 @@ export function MenuPrintView({ event, dishItems, onClose }) {
             by hand after service, which a narrow column has no space for.
             columnRule draws the same dashed divider a manual grid would,
             for free. */}
-        {/* One page per SOP section (by request, so a kitchen head can hand
-            each page to whichever station is cooking it) — each group is
-            its own 2-column box rather than the whole sheet sharing one
-            multicol flow, and breakBefore:"page" forces every section but
-            the first onto a fresh page regardless of how much room was left
-            on the previous one (a shared flow would otherwise let the next
-            section start filling whatever column space the last one left
-            over, same page). */}
-        {groups.map(function(g, gi){
+        {/* Sections flow normally, several per page where they fit — was one
+            forced page per section (breakBefore:"page" on every group but
+            the first), reversed by request: that wasted most of a page on a
+            short section and nobody wanted a fresh sheet per station. The
+            heading's and the column-label row's own breakAfter:"avoid" (plus
+            each dish row's breakInside:"avoid") still keep a section's
+            heading from being stranded alone at a page's bottom edge, and
+            still keep no single dish row split across the page break — a
+            section with more dishes than fit in the remaining room on a
+            page simply continues onto the next one, same as the heading-row
+            pair would on its own. */}
+        {groups.map(function(g){
           return (
-            <div key={g.key} style={{ breakBefore: gi === 0 ? "auto" : "page", marginBottom: 12 }}>
+            <div key={g.key} style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.3, borderBottom: "2px solid #000", paddingBottom: 4, marginBottom: 8, breakAfter: "avoid" }}>
                 {g.name} <span style={{ fontWeight: 500, fontSize: 10, color: "#555", textTransform: "none" }}>· {g.dishes.length} {T2("dishes")}</span>
               </div>

@@ -51,6 +51,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   function pkgNameFor(ev) {
     return (ev && (ev.menuPackage || ev.menu_package)) || '';
   }
+  // Function start time — events.time is free-text, typed as "7:30 PM"
+  // (Dashboard's own event-time field) or synced raw from LMS, NOT a 24-hour
+  // "HH:MM:SS" string — slicing it to 5 chars silently dropped the AM/PM
+  // half and left a dinner function looking like a morning one. Shown as-is,
+  // same as every other screen in this app that displays ev.time.
+  function timeLabelFor(ev) {
+    return String((ev && ev.time) || '').trim();
+  }
   function prettyDate(d) {
     try {
       var dp = String(d).split('-');
@@ -95,7 +103,8 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           var vc = anaGp(ev.venue);
           var session = sessionLabelFor(ev);
           var pkg = pkgNameFor(ev);
-          var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
+          var time = timeLabelFor(ev);
+          var meta = [session ? PT(session) : null, time || null, pkg || null].filter(Boolean).join(' · ');
           return (
             <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -149,7 +158,11 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
 
         {(orderedGroups || []).map(function (g, gi) {
           return (
-            <div key={g.cat.id} style={{ marginBottom: 20, breakInside: "avoid", breakBefore: gi === 0 ? "auto" : "page" }}>
+            // No breakInside:"avoid" here — see the per-function column div
+            // below for why it belongs there instead of on this whole-
+            // section wrapper, which can legitimately be taller than one
+            // page when a section has many functions.
+            <div key={g.cat.id} style={{ marginBottom: 20, breakBefore: gi === 0 ? "auto" : "page" }}>
               {renderHeader()}
               {gi === 0 && renderFunctionChips()}
               <div style={{ fontSize: 13.5, fontWeight: 700, margin: "0 0 10px", paddingBottom: 4, borderBottom: "2px solid #000", textTransform: "uppercase", letterSpacing: ".3px" }}>
@@ -164,9 +177,25 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   var vc = anaGp(ev.venue);
                   var session = sessionLabelFor(ev);
                   var pkg = pkgNameFor(ev);
-                  var meta = [session ? PT(session) : null, pkg || null].filter(Boolean).join(' · ');
+                  var time = timeLabelFor(ev);
+                  var meta = [session ? PT(session) : null, time || null, pkg || null].filter(Boolean).join(' · ');
                   return (
-                    <div key={ev.id} style={{ minWidth: 0 }}>
+                    // breakInside:"avoid" HERE, not on the whole section
+                    // wrapper above — one function's own dish list for this
+                    // section is, in practice, almost always short enough to
+                    // fit a page (an unusually large function with a long,
+                    // mostly-wrapping dish list in one section could still
+                    // exceed it — no hard ceiling is enforced), so this hint
+                    // can almost always actually be honored; the section
+                    // wrapper's own content (every function's column side by
+                    // side) can legitimately run taller than one page when
+                    // there are many functions, and forcing "avoid" on a
+                    // block that can't fit just makes the browser's grid
+                    // print-pagination pick an arbitrary, often mid-list,
+                    // break point instead (the reported bug — a function's
+                    // dish list cut off mid-page and continued, out of
+                    // alignment, on the next one).
+                    <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                         <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                         {vc.code} — {ev.guest || PT("Function")}
