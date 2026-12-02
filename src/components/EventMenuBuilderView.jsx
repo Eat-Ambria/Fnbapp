@@ -381,7 +381,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     dishItems: dishItems, templateInfo: templateInfo, sections: sections, sectionOverrides: sectionOverrides,
     activeDept: activeDept, dietFilter: dietFilter, searchQ: searchQ, showAddons: showAddons,
     salesMeta: salesMeta, dishLibBump: dishLibBump, pax: event && event.pax, noPackage: !templateInfo.name, T2: T2,
-    placements: placements,
+    placements: placements, eventId: event && event.id,
   });
   var allDishes = grouping.allDishes;
   var allDishesByName = grouping.allDishesByName;
@@ -2659,6 +2659,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
                   visibleDishes={visibleDishes}
                   groupedByCat={groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat}
                   onTogglePlacement={placements ? onTogglePlacement : undefined}
+                  placements={placements}
                   catalogueTree={catalogueTree}
                   templateSet={templateSet}
                   selectedSet={selectedSet}

@@ -915,7 +915,7 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 // ITEMS TAB — works for any item-having dept (kit/bev/bak/frt)
 // ═══════════════════════════════════════════════════════════════
-function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement }) {
+function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement, placements }) {
   var isMobile = useIsMobile();
   // "Add dish" (free-text create) and "Add section" are the only two places
   // left that can create brand-new master catalogue data (a dish or a
@@ -1098,6 +1098,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
       var hasDeliberateDuplicate = Object.keys(mine).some(function(n){
         if (normalizeOverrideIds(sectionOverrides && sectionOverrides[n]).length > 1) return true;
         var d = mine[n];
+        if (d && d.adHoc) return true; // a placements-mode "Add to section" card — see useMenuItemGrouping.js's own dishesFor comment
         return !!(d && d.section_ids && d.section_ids.length > 1);
       });
       if (hasDeliberateDuplicate) return true;
@@ -1443,7 +1444,31 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
   function isVisiblyPlacedCard(d) {
     return d.placedHere !== undefined ? !!d.placedHere : !d.excludedFromThis;
   }
+  // Real, authoritative current placements — dish name -> array of
+  // catalogue_section_id, straight off the live event_item_placements rows
+  // (placements mode only; undefined otherwise). The grid (groupedByCat)
+  // SHOULD always agree with this, but visiblePlacementIdsFor used to be
+  // the ONLY signal available at all, computed purely from which cards
+  // happened to be on screen — a dish placed at a catalogue id with no
+  // card there (today fixed in useMenuItemGrouping.js's own dishesFor, but
+  // worth not re-depending on grid completeness for correctness) was
+  // invisible to it, silently seeding a picker/diff with the WRONG current
+  // state. Since onTogglePlacement/toggleDishPlacement is a bare TOGGLE
+  // (not an idempotent "set to this state"), any such mismatch doesn't
+  // no-op — it inverts: a believed-missing id that's actually already
+  // placed gets DELETED instead of added, and vice versa. Reading the real
+  // rows here removes that entire class of risk at its root.
+  var placementIdsByDishName = useMemo(function(){
+    if (!placements) return null;
+    var out = {};
+    placements.forEach(function(p){
+      if (!p || !p.dish_name || !p.catalogue_section_id) return;
+      (out[p.dish_name] = out[p.dish_name] || []).push(p.catalogue_section_id);
+    });
+    return out;
+  }, [placements]);
   function visiblePlacementIdsFor(name) {
+    if (placementIdsByDishName) return (placementIdsByDishName[name] || []).slice();
     var ids = [];
     // A card kept visible-but-excluded (useMenuItemGrouping.js's
     // resolveOwnDishes, excludedFromThis) isn't a real placement — it's a
@@ -1475,6 +1500,19 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
     var after = nextIds || [];
     var toAdd = after.filter(function(id){ return before.indexOf(id) === -1; });
     var toRemove = before.filter(function(id){ return after.indexOf(id) === -1; });
+    // Re-checked against the REAL current placements (when available) right
+    // before writing — toggleDishPlacement is a bare toggle, not an
+    // idempotent "set to this state", so a toAdd id that's already placed
+    // (or a toRemove id that's already gone) would silently do the OPPOSITE
+    // of what this diff intends rather than a harmless no-op. `initialIds`
+    // normally already reflects reality (visiblePlacementIdsFor), but this
+    // is cheap insurance against it having gone stale between the picker
+    // opening and this confirm.
+    var realIds = placementIdsByDishName ? (placementIdsByDishName[name] || []) : null;
+    if (realIds) {
+      toAdd = toAdd.filter(function(id){ return realIds.indexOf(id) === -1; });
+      toRemove = toRemove.filter(function(id){ return realIds.indexOf(id) !== -1; });
+    }
     var changed = toAdd.concat(toRemove);
     for (var i = 0; i < changed.length; i++) { await onTogglePlacement(name, changed[i]); }
   }
@@ -1824,8 +1862,12 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
           {pillTree.map(function(p){
             var isActive = activeParent === p;
             var dishCount = p.children.reduce(function(n, g){ return n + g.dishes.length; }, 0);
+            // isVisiblyPlacedCard, not a bare selectedSet lookup — selectedSet is
+            // global (is this dish selected ANYWHERE on the event), so a dish
+            // placed in a DIFFERENT section but merely browsable (unchecked)
+            // here inflated this pill's own count.
             var selCount = p.children.reduce(function(n, g){
-              return n + g.dishes.filter(function(d){ return !!selectedSet[d.name]; }).length;
+              return n + g.dishes.filter(isVisiblyPlacedCard).length;
             }, 0);
             // A pill with a single child IS that package-default section — it
             // never gets a second row to remove it from (second row only
@@ -1897,7 +1939,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
         <div className="kh-thinscroll" style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4, marginBottom: 16, paddingLeft: 14 }}>
           {activeParent.children.map(function(g){
             var isActive = g.id === activeSectionId;
-            var selInSec = g.dishes.filter(function(d){ return !!selectedSet[d.name]; }).length;
+            var selInSec = g.dishes.filter(isVisiblyPlacedCard).length; // see selCount's own comment above
             var isAdHocRemovable = g.isAdHoc && onRemoveSection;
             var isWholeRemovable = !g.isAdHoc && onRemoveWholeSection && g.id !== '__extras__' && selInSec > 0;
             var hasRemoveBtn = isAdHocRemovable || isWholeRemovable;
@@ -1985,7 +2027,11 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
                 {grp.icon} {grp.name} <span style={{ color: C.muted, fontWeight: 500, textTransform: "none", letterSpacing: 0 }}>· {grp.dishes.length}</span>
               </div>
               {grp.subGroups.map(function(sub){
-                var selInSub = sub.dishes.filter(function(d){ return !!selectedSet[d.name] && !d.excludedFromThis; }).length;
+                // isVisiblyPlacedCard, not a bare selectedSet lookup — selectedSet
+                // is global (is this dish selected ANYWHERE on the event), so a
+                // dish placed in a DIFFERENT section but merely browsable
+                // (unchecked) here counted as "selected in this subsection" too.
+                var selInSub = sub.dishes.filter(isVisiblyPlacedCard).length;
                 return (
                   <div key={sub.id} style={{ marginBottom: 16, marginLeft: 4 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: C.text, marginBottom: 8, padding: "0 2px" }}>
@@ -2275,7 +2321,15 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
 // V86 — dish card, extracted so it can render inside a subGroups cluster
 // (grouped by catalogue subsection) as well as a plain flat grid.
 function DishCard({ d, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onAddToSection, onRemoveFromSection, onToggle }) {
-  var inT = !!templateSet[d.name];
+  // d.inPkgHere (useMenuItemGrouping.js's groupedByPlacements) is true only
+  // when THIS specific card's own section is the dish's real package home —
+  // not just whether it's a package dish SOMEWHERE. Without this, a package
+  // dish manually placed at an extra, non-native section (the "Add to
+  // section" picker) read "Included"/brand-green on that card too, even
+  // though the FP print already calls it a "+" addition there. Falls back
+  // to the dish-wide templateSet when a card has no section-scoped answer
+  // at all (every non-placements-mode card, e.g. Proposals).
+  var inT = d.inPkgHere !== undefined ? d.inPkgHere : !!templateSet[d.name];
   // placedHere (useMenuItemGrouping.js's groupedByPlacements — the menu-
   // placement rebuild) is a direct, per-card fact: does a real
   // event_item_placements row exist for THIS exact card's section? When

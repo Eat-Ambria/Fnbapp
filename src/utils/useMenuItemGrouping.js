@@ -27,7 +27,7 @@
 // at all. Each caller keeps its own few-line derivation and passes the result
 // straight to <ItemsTab>, exactly as both already do today.
 
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { RECIPE_DB, getAllDishes, getCatIdForDish, resolveDishHindi, onDishDataChange } from '../data/recipeData.js';
 import { MENU_PACKAGE_SECTIONS, getAltGroupOverride } from '../data/menuPackages.js';
 import { DEFAULT_DEPT, DEFAULT_DIET, pinnedDeptForDish } from '../data/salesConfig.js';
@@ -46,6 +46,12 @@ export function dietForDish(d, meta) {
 }
 
 export function useMenuItemGrouping(params) {
+  var eventId = params.eventId || null;
+  // Session-only memory of every (catalogue id, dish name) pair ever seen
+  // as a REAL ad hoc placement for this event — see groupedByPlacements'
+  // own use of this below. Never written to the DB, gone on reload; reset
+  // the moment the caller's own eventId changes.
+  var seenAdHocPlacementsRef = useRef({ eventId: null, pairs: {} });
   var dishItems = params.dishItems || [];
   var templateInfo = params.templateInfo || { name: null, dishes: [], diet: null };
   var sections = params.sections || [];
@@ -1367,10 +1373,20 @@ export function useMenuItemGrouping(params) {
     var placements = params.placements;
     if (!placements) return null;
 
+    // Reset the ad hoc "seen this session" memory whenever the event
+    // itself changes — it must never leak from one event's builder into
+    // another's.
+    if (seenAdHocPlacementsRef.current.eventId !== eventId) {
+      seenAdHocPlacementsRef.current = { eventId: eventId, pairs: {} };
+    }
+    var seenAdHocPairs = seenAdHocPlacementsRef.current.pairs;
+
     var placedIdsByDish = {};
+    var placedNamesByCatId = {};
     placements.forEach(function(p){
       if (!p || !p.dish_name || !p.catalogue_section_id) return;
       (placedIdsByDish[p.dish_name] = placedIdsByDish[p.dish_name] || {})[p.catalogue_section_id] = true;
+      (placedNamesByCatId[p.catalogue_section_id] = placedNamesByCatId[p.catalogue_section_id] || {})[p.dish_name] = true;
     });
     function isPlacedAt(dishName, catalogueSectionId) {
       var set = placedIdsByDish[dishName];
@@ -1406,18 +1422,30 @@ export function useMenuItemGrouping(params) {
     // pinning only — never a membership gate; see decision 5 above) }.
     var pkgInfoByCatId = {};
     var pkgTopOrder = []; // top-level catalogue ids, in the package's own order
+    // Merges dishNames when 2+ package sections map to the SAME catalogue
+    // id, rather than first-section-wins — matches EventMenuBuilderView.jsx's
+    // own pkgCatalogueInfoByCatId `record()`, the print's own baseline. A
+    // first-wins read here silently dropped a dish from this builder's own
+    // "package-native, always pinned/not-ad-hoc" set whenever its OWN
+    // native section was listed a second time under this id (e.g. two
+    // differently-named package sections both resolving to one real
+    // catalogue row).
+    function recordPkgInfo(catId, name, dishes, order) {
+      if (!catId) return;
+      if (!pkgInfoByCatId[catId]) pkgInfoByCatId[catId] = { name: name, pkgOrder: order, dishNames: [] };
+      (dishes || []).forEach(function(n){ if (n && pkgInfoByCatId[catId].dishNames.indexOf(n) === -1) pkgInfoByCatId[catId].dishNames.push(n); });
+    }
     pkgSecs.forEach(function(sec, i){
       var topCatId = catalogueIdFor(sec);
       if (topCatId) {
-        if (!pkgInfoByCatId[topCatId]) {
-          pkgInfoByCatId[topCatId] = { name: sec.name, pkgOrder: i, dishNames: (sec.dishes || []).slice() };
-          pkgTopOrder.push(topCatId);
-        }
+        var isNewTop = !pkgInfoByCatId[topCatId];
+        recordPkgInfo(topCatId, sec.name, sec.dishes, i);
+        if (isNewTop) pkgTopOrder.push(topCatId);
       }
       (sec.subsections || []).forEach(function(sub, j){
         var subCatId = catalogueIdFor(sub);
         if (!subCatId) return;
-        if (!pkgInfoByCatId[subCatId]) pkgInfoByCatId[subCatId] = { name: sub.name, pkgOrder: i * 1000 + j, dishNames: (sub.dishes || []).slice() };
+        recordPkgInfo(subCatId, sub.name, sub.dishes, i * 1000 + j);
       });
     });
 
@@ -1497,7 +1525,41 @@ export function useMenuItemGrouping(params) {
         return { name: n, hindi: '', catId: 'other', catName: labelSec.name, catIcon: iconFor(labelSec.sop_category),
           image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null };
       });
-      var all = synthesized.concat(real).filter(function(d){
+      // Ad hoc: a dish manually placed here (the "Add to section" picker)
+      // with NO catalogue link ("real") and no package-native membership
+      // ("pkgNames") for THIS specific id — e.g. a Chaat Station dish
+      // manually also tagged into Phera Menu. Without this, the placement
+      // row is real and the FP print already shows it correctly, but no
+      // card ever rendered here to manage it, forcing a round trip back to
+      // the dish's NATIVE section's own picker just to untick it. Reported
+      // live: "Matra Kulcha (Purani Dilli)" (native to Chaat Station,
+      // manually added to Phera Menu) never showed a card under Phera Menu
+      // at all. Remembered in seenAdHocPairs (session-only, reset per
+      // event, never written to the DB — see useMenuItemGrouping's own
+      // top-level comment) so the card stays visible, unchecked, even
+      // after its placement here is later removed: the user's own explicit
+      // call was that "unselecting" it must read as unselecting, not as
+      // the card vanishing.
+      var pkgNameSet = {};
+      pkgNames.forEach(function(n){ if (n) pkgNameSet[n] = true; });
+      var adHocNameSet = {};
+      Object.keys(placedNamesByCatId[catalogueSectionId] || {}).forEach(function(n){
+        if (!foundNames[n] && !pkgNameSet[n]) adHocNameSet[n] = true;
+      });
+      var seenPrefix = catalogueSectionId + '::';
+      Object.keys(seenAdHocPairs).forEach(function(key){
+        if (key.indexOf(seenPrefix) !== 0) return;
+        var n = key.slice(seenPrefix.length);
+        if (!foundNames[n] && !pkgNameSet[n]) adHocNameSet[n] = true;
+      });
+      Object.keys(adHocNameSet).forEach(function(n){ seenAdHocPairs[seenPrefix + n] = true; });
+      var adHoc = Object.keys(adHocNameSet).map(function(n){
+        var match = allDishesByName[n] || byExact[n] || byLoose[(n || '').toLowerCase().trim()];
+        var base = match || { name: n, hindi: '', catId: 'other', catName: labelSec.name, catIcon: iconFor(labelSec.sop_category),
+          image: '', notes: '', section_id: null, section_ids: [], sort_in_section: null };
+        return Object.assign({}, base, { adHoc: true });
+      });
+      var all = synthesized.concat(real).concat(adHoc).filter(function(d){
         return passesFilters(d, isPlacedAt(d.name, catalogueSectionId));
       });
       var pkgOrderIdx = {};
@@ -1510,7 +1572,19 @@ export function useMenuItemGrouping(params) {
         if (sa !== sb) return sa - sb;
         return a.name.localeCompare(b.name);
       });
-      return pinned.concat(rest).map(function(d){ return Object.assign({}, d, { placedHere: isPlacedAt(d.name, catalogueSectionId) }); });
+      return pinned.concat(rest).map(function(d){
+        return Object.assign({}, d, {
+          placedHere: isPlacedAt(d.name, catalogueSectionId),
+          // True only when THIS section is the dish's real package home —
+          // not just whether it's a package dish anywhere. Lets DishCard
+          // (MenuBuilderView.jsx) show "Add-on" instead of "Included" for a
+          // package dish checked under a section it doesn't natively
+          // belong to (the print already calls this a "+" addition; the
+          // card used to just say "Included" regardless, reading as if it
+          // were always part of the package here).
+          inPkgHere: Object.prototype.hasOwnProperty.call(pkgOrderIdx, d.name)
+        });
+      });
     }
 
     var topSections = sections.filter(function(s){ return !s.parent_section_id && catDeptFor(s.id) === activeDept; });
@@ -1601,7 +1675,7 @@ export function useMenuItemGrouping(params) {
 
     return out;
   // eslint-disable-next-line
-  }, [params.placements, templateInfo.name, sections, catalogueBrowsePool, catSubsByParent, activeDept, dishItems, allDishesByName, salesMeta, dietFilter, searchQ, selectedSet]);
+  }, [params.placements, eventId, templateInfo.name, sections, catalogueBrowsePool, catSubsByParent, activeDept, dishItems, allDishesByName, salesMeta, dietFilter, searchQ, selectedSet]);
 
   var resolvedGrouping = groupedByPlacements || groupedByPkgSection || groupedBySection || groupedByCat;
 
