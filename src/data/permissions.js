@@ -25,6 +25,13 @@ const SCREEN_PERMISSIONS_DEFAULT = {
                   // on/off switch above.
                   subTabs:["kitchen.planning_view","kitchen.analytics_view"]},
   function_plans: {label:"Function Plans",      icon:"📄", perms:[{id:"function_plans.view",type:"view",label:"View function plans"}]},
+  // Used to be a Kitchen Hub sub-tab (always on for section tablets, no
+  // separate toggle) — moved out to its own screen/permission so it can be
+  // granted to a specific user independently of the rest of Kitchen Hub. Not
+  // included in any PRESET_ROLES.screens list by default — admin sees it
+  // regardless (canAccessScreen's role==='admin' bypass), everyone else needs
+  // it granted explicitly via Access Manager.
+  production_closing: {label:"Closing",         icon:"✅", perms:[{id:"production_closing.view",type:"view",label:"View Closing"}]},
   menus:          {label:"Menu Packages",       icon:"📜", perms:[{id:"menus.view",type:"view",label:"View menus"}]},
   transport:      {label:"Transport",           icon:"🚛", group:"OPERATIONS", perms:[{id:"transport.view",type:"view",label:"View dispatch"},{id:"transport.dispatch",type:"action",label:"Mark dispatch"},{id:"transport.temp_log",type:"action",label:"Log fridge temp"},{id:"transport.loading_check",type:"action",label:"Loading checklist"}]},
   store:          {label:"Store & Inventory",   icon:"📦", group:"OPERATIONS", perms:[{id:"store.view",type:"view",label:"View inventory"},{id:"store.issue",type:"action",label:"Issue items"},{id:"store.receive",type:"action",label:"Receive items"},{id:"store.barcode_scan",type:"action",label:"Scan barcodes"},{id:"store.smart_issue",type:"action",label:"Smart issue"},{id:"store.edit_stock",type:"action",label:"Edit stock levels"}]},
