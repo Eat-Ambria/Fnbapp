@@ -38,7 +38,7 @@ const HI = {
   "Print":"प्रिंट करें","Function":"फंक्शन",
   // Kitchen Day Sheet print (DayDishSheetPrint.jsx)
   "Kitchen Day Sheet":"किचन डे शीट","Combined, by section":"संयुक्त, विभाग अनुसार",
-  "Scope":"कार्यक्षेत्र","Combined":"संयुक्त",
+  "Scope":"कार्यक्षेत्र","Combined":"संयुक्त","Day":"दिन","Functions":"फंक्शन",
   "No SOP-mapped dishes on this day's menus yet.":"इस दिन के मेनू में अभी तक कोई SOP-मैप्ड व्यंजन नहीं है।",
   "Loading this day's dish list…":"इस दिन की डिश सूची लोड हो रही है…","contd.":"जारी",
   "Still loading this day's dish list":"इस दिन की डिश सूची अभी भी लोड हो रही है",

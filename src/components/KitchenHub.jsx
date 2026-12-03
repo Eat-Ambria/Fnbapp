@@ -14,9 +14,10 @@ import { fetchAllRows, dbInsert } from '../lib/db.js';
 // imported module"). Static import removes that risk entirely for this module.
 import { supabase } from '../lib/supabase.js';
 import { opsSupabase } from '../lib/opsSupabase.js';
-import { MENU_PACKAGES, MENU_PACKAGE_NAMES, describeEventMenu } from '../data/menuPackages.js';
+import { MENU_PACKAGES, MENU_PACKAGE_NAMES, MENU_PACKAGE_SECTIONS, describeEventMenu } from '../data/menuPackages.js';
 import { getSectionForDish, getCatIdForDish, getExplicitCatIdForDish, getCatForDish, GENERIC_STEPS, RECIPE_INGREDIENTS, RECIPE_DB, DISH_NAME_MAP, findRecipeForDish, isDishNoSopMarked, getStepsForDish, fmtT, BEV_RE, getFullSteps, getDishImageUrl, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, interpolatePax, hasIngredients, dishLabel, resolveDishStore } from '../data/recipeData.js';
 import { kitchenDishKey, dishesTrackedByEvents, combinedBucketAfterPartialReset, isExcludedFromKitchenTracking } from '../lib/kitchenDishKey.js';
+import { buildDishSectionsMap, primarySectionFor } from '../lib/dishSections.js';
 import { Avatar, Card, Btn, Chip, STag, SelfieCapture, SectionHeader } from './SharedUI.jsx';
 import { K, type, tone } from '../utils/theme.js';
 import { ripple } from '../utils/ripple.js';
@@ -24,7 +25,7 @@ import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanne
 import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from './EventDayTab.jsx';
 import { hasPermission } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
-import { syncKitchenMenuMirror } from '../lib/eventItems.js';
+import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
 import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
 
 // Function Planning's auto yield-adjust default, before anyone has touched
@@ -1250,6 +1251,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const [planSecModal, setPlanSecModal] = useState(null); // Planning: the section (cat id) whose dish table is open in a modal
   const [showDaySheet, setShowDaySheet] = useState(false); // Planning: the combined "Download Day Sheet" print overlay
   const [daySheetBreadDishes, setDaySheetBreadDishes] = useState(null); // Day Sheet: dish names tagged to the "Assorted Indian Breads"/"Meerut Ka Tandoor" dish_catalogue_sections — null until fetched once, then a Set (lazy, only on first open per session)
+  const [daySheetCatSectionsById, setDaySheetCatSectionsById] = useState(null); // Day Sheet: every dish_catalogue_sections row, keyed by id ({name, sort_order, parent_section_id}) — the catalogue-section FALLBACK for a dish not found in its own function's package section list. Same lazy-once-per-session fetch as daySheetBreadDishes (and the same underlying query, extended with the extra columns), not re-fetched per event.
   const [planCalYr, setPlanCalYr] = useState(()=>new Date().getFullYear());
   const [planRows, setPlanRows] = useState({});          // {dishName: row}
   const [planDrafts, setPlanDrafts] = useState({});      // {dishName: string being edited}
@@ -1296,8 +1298,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     let cancelled = false;
     (async()=>{
       try{
-        const secRes = await supabase.from('dish_catalogue_sections').select('id, name');
+        // Also used to build daySheetCatSectionsById below — one query, not
+        // two, now that the catalogue-section-fallback grouping needs the
+        // full row (sort_order/parent_section_id), not just id+name.
+        const secRes = await supabase.from('dish_catalogue_sections').select('id, name, sort_order, parent_section_id');
         if(secRes.error) throw secRes.error;
+        const sectionsById = {};
+        (secRes.data||[]).forEach(s=>{ sectionsById[s.id] = s; });
+        if(!cancelled) setDaySheetCatSectionsById(sectionsById);
         const breadSecIds = (secRes.data||[])
           .filter(s=>/assorted indian breads/i.test(s.name||'') || /meerut.*tandoor/i.test(s.name||''))
           .map(s=>s.id);
@@ -1307,11 +1315,48 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         if(!cancelled) setDaySheetBreadDishes(new Set((linkRes.data||[]).map(r=>r.dish_name)));
       }catch(e){
         console.error('[DayDishSheet] failed to load bread-section dish list', e);
-        if(!cancelled) setDaySheetBreadDishes(new Set());
+        if(!cancelled){
+          setDaySheetBreadDishes(new Set());
+          // Only if the catalogue-sections query itself never landed — a
+          // failure in the LATER dish_section_links (bread) query must not
+          // wipe out catalogue data that already loaded successfully a few
+          // lines up, or every catalogue-fallback dish would show under
+          // "Other" for the rest of the session.
+          setDaySheetCatSectionsById(prev => prev===null ? {} : prev);
+        }
       }
     })();
     return ()=>{ cancelled=true; };
   },[showDaySheet, daySheetBreadDishes]);
+
+  // Day Sheet: lazy, one-time fetch of EVERY dish_section_links row (886
+  // live rows as of writing — small enough to load whole, same as
+  // MENU_PACKAGE_SECTIONS/RECIPE_DB are already cached whole) — the
+  // catalogue-section FALLBACK for grouping a function's dish list by
+  // package section (dayDishGroupInfoFor below): a dish the function's own
+  // package doesn't list (an ad hoc addition, or a no-package event) still
+  // needs a section to group under, resolved the same way
+  // FunctionPlanPrintView.jsx's own dishSectionOrder/dishSectionName already
+  // do for "one heading per dish on one printed sheet" — buildDishSectionsMap
+  // + primarySectionFor's deterministic tie-break, not sectionIdsFor (that
+  // one's for catalogue BROWSING, where a dish should show under every
+  // section it belongs to — wrong fit for a printed list that needs exactly
+  // one heading per dish).
+  const [daySheetDishSectionLinks, setDaySheetDishSectionLinks] = useState(null); // buildDishSectionsMap() result, null until fetched once per session
+  useEffect(()=>{
+    if(!showDaySheet || daySheetDishSectionLinks!==null) return;
+    let cancelled = false;
+    (async()=>{
+      try{
+        const rows = await fetchAllRows(()=>supabase.from('dish_section_links').select('dish_name, section_id, sort_order, created_at'));
+        if(!cancelled) setDaySheetDishSectionLinks(buildDishSectionsMap(rows));
+      }catch(e){
+        console.error('[DayDishSheet] failed to load dish_section_links', e);
+        if(!cancelled) setDaySheetDishSectionLinks({});
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[showDaySheet, daySheetDishSectionLinks]);
 
   // Day Sheet: which dishes actually belong to a function — read from
   // event_items (CLAUDE.md's own documented source of truth for "is this
@@ -1436,6 +1481,73 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     });
     return map;
   },[showDaySheet, daySheetEvIdsKey, daySheetDishesByEvent, evList]);
+
+  // Day Sheet: per function, where a dish sorts/groups within that
+  // function's own dish list for one SOP section — PACKAGE SECTION first (in
+  // that function's own package's defined order), falling back to the
+  // dish's CATALOGUE section (daySheetDishSectionLinks) for anything the
+  // package doesn't list. Catalogue-fallback entries always sort AFTER every
+  // package-matched one (CATALOGUE_FALLBACK_ORDER_BASE) — package-defined
+  // dishes lead, ad hoc/no-package ones trail, never interleaved (the two
+  // use unrelated numbering, package section order vs. catalogue sort_order,
+  // so there's no meaningful way to interleave them anyway). A dish
+  // resolving to neither (no package match, no catalogue link at all) gets
+  // `key: null`, which DayDishSheetPrint.jsx's own groupDishesFor buckets
+  // under "Other".
+  //
+  // One Map built per DAY, not per (dish, function) call — same reasoning as
+  // dayDishToEvs above: this used to be recomputed from scratch per lookup,
+  // which re-ran every second off this tab's own tick.
+  const CATALOGUE_FALLBACK_ORDER_BASE = 1000000;
+  const dayDishGroupInfoByEvent = useMemo(()=>{
+    const out = {}; // eventId -> Map<dishName, {key, order, subOrder, label}>
+    if (!showDaySheet || !daySheetEvIdsKey || daySheetEvIdsKey==='__none__') return out;
+    const idSet = new Set(daySheetEvIdsKey.split(',').filter(Boolean));
+    evList.forEach(ev=>{
+      if (!idSet.has(ev.id)) return;
+      const pkgName = resolvePkgName(ev.menu_package || ev.menuPackage);
+      const pkgSecs = pkgName ? MENU_PACKAGE_SECTIONS[pkgName] : null;
+      const map = new Map();
+      if (pkgSecs) {
+        let order = 0;
+        pkgSecs.forEach(sec=>{
+          // key is 'pkg:'+order, NOT the section's own name — two sections
+          // (or a section and a subsection) sharing a display name is real
+          // (packages often reuse a catalogue section's own name), and
+          // grouping by name alone would silently merge them into one
+          // heading with an arbitrary position (whichever dish happened to
+          // be seen first in g.items' own, otherwise-meaningless order).
+          // order is already unique per section/subsection within this one
+          // event's own package map, so it doubles as a stable group identity.
+          (sec.dishes||[]).forEach((name, i)=>{ if (name && !map.has(name)) map.set(name, {key:'pkg:'+order, order, subOrder:i, label: sec.name}); });
+          order++;
+          (sec.subsections||[]).forEach(sub=>{
+            (sub.dishes||[]).forEach((name, i)=>{ if (name && !map.has(name)) map.set(name, {key:'pkg:'+order, order, subOrder:i, label: sub.name}); });
+            order++;
+          });
+        });
+      }
+      out[ev.id] = map;
+    });
+    return out;
+  },[showDaySheet, daySheetEvIdsKey, evList]);
+
+  function dayDishGroupInfoFor(eventId, dishName){
+    const pkgMap = dayDishGroupInfoByEvent[eventId];
+    const pkgHit = pkgMap && pkgMap.get(dishName);
+    if (pkgHit) return pkgHit;
+    const catSections = daySheetCatSectionsById || {};
+    const sid = primarySectionFor(dishName, daySheetDishSectionLinks || {});
+    const sec = sid && catSections[sid];
+    if (!sec) return { key: null, order: Infinity, subOrder: 0, label: null };
+    const parent = sec.parent_section_id && catSections[sec.parent_section_id];
+    const orderKey = parent ? (parent.sort_order||0)*1000 + (sec.sort_order||0) : (sec.sort_order||0)*1000;
+    // key is 'cat:'+sid (the catalogue section's own real id), not its name
+    // — same reasoning as the package branch above: a catalogue section can
+    // share a name with another one (or with a package section), and the
+    // id is the one thing guaranteed not to collide.
+    return { key: 'cat:'+sid, order: CATALOGUE_FALLBACK_ORDER_BASE + orderKey, subOrder: 0, label: sec.name };
+  }
 
   // -- Sync yieldAdjustPct + yieldSavedPct UI from event.yield_multiplier when a Planning event is selected (Phase 3) --
   useEffect(()=>{
@@ -6096,7 +6208,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // the very real empty-looking state and a merely-still-loading one
         // were visually identical. This just tells the print view which one
         // it actually is.
-        const daySheetLoading = showDaySheet && (daySheetDishesByEvent===null || daySheetBreadDishes===null);
+        const daySheetLoading = showDaySheet && (daySheetDishesByEvent===null || daySheetBreadDishes===null || daySheetCatSectionsById===null || daySheetDishSectionLinks===null);
 
         // V90 — Base Gravy demand: gravies aren't selected as menu dishes
         // themselves, they're consumed BY other dishes via ingredient-level
@@ -7229,7 +7341,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             </div>{/* end .kh-an-row */}
             {showDaySheet && planSelDate && (
               <DayDishSheetPrint dateEvs={dateEvs} orderedGroups={dayOrderedGroups}
-                contributingEvsForDish={dayContributingEvsForDish} loading={daySheetLoading}
+                contributingEvsForDish={dayContributingEvsForDish} dishGroupInfoFor={dayDishGroupInfoFor} loading={daySheetLoading}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}

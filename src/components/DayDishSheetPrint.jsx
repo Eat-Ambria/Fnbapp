@@ -14,9 +14,9 @@ import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
 import { dishLabel } from "../data/recipeData.js";
 
-function FCell({ value, label, last }) {
+function FCell({ value, label, last, wide }) {
   return (
-    <div style={{ flex: 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
+    <div style={{ flex: wide ? 1.8 : 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
       <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
     </div>
@@ -31,7 +31,16 @@ function FCell({ value, label, last }) {
 // Planning tiles use, just computed for the whole day rather than one view.
 // contributingEvsForDish(dishName): the subset of dateEvs whose own menu
 // actually includes that dish.
-export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, date, rangeEnd, isRange, anaGp, onClose, T2, loading }) {
+// dishGroupInfoFor(eventId, dishName) -> {key, order, subOrder, label}:
+// groups a dish within one function's own dish list by PACKAGE SECTION (that
+// function's own package, in its own defined order), falling back to the
+// dish's CATALOGUE section when the package doesn't list it; key is null
+// when neither resolves (grouped under "Other"). key is a stable section
+// IDENTITY ('pkg:'+order or 'cat:'+sectionId), not the display label — two
+// sections can share a name (a package reusing a catalogue section's own
+// name, or a repeated subsection name) and must still group separately. See
+// KitchenHub.jsx.
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading }) {
   // Printed-page language is a separate, explicit choice from the app's own
   // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
   // whichever language the office tablet that opened this print happens to
@@ -71,55 +80,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   var totalDishes = (orderedGroups || []).reduce(function (s, g) { return s + g.items.length; }, 0);
 
   // Repeated at the top of EVERY printed page (each SOP section is its own
-  // page via breakBefore below) — a chef who flips straight to one section's
-  // page, without page 1 in hand, still sees the date/scope at a glance.
-  // The function-by-function chips list is NOT part of this — each page's
-  // own per-function breakdown already names every contributing function
-  // (venue/guest/pax/session/menu), so repeating the day-wide chips list too
-  // would just be the same info twice on every page. See renderFunctionChips.
+  // page/chunk via breakBefore below) — a chef who flips straight to one
+  // section's page still sees the date/scope at a glance, with no need for a
+  // separate first page or a repeated "Ambria Cuisines" title block (both
+  // removed by request — every page already carries this same info, so
+  // either one was pure repetition across the whole sheet).
   function renderHeader(sectionLabel) {
     return (
-      <React.Fragment>
-        <div style={{ textAlign: "center", marginBottom: 18 }}>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
-          <div style={{ fontSize: 9, color: "#555", marginTop: 2 }}>{PT("Kitchen Day Sheet")} — {PT("Combined, by section")}</div>
-          {sectionLabel && (
-            <div style={{ fontSize: 13.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".3px", marginTop: 10 }}>
-              {sectionLabel}
-            </div>
-          )}
-        </div>
-
-        <div style={{ border: "2px solid #000", display: "flex" }}>
-          <FCell value={dateLabel} label={PT("Date")} />
-          <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Scope")} />
-          <FCell value={combinedPax.toLocaleString() + " " + PT("pax") + " · " + (loading ? "…" : (totalDishes + " " + PT("dishes")))} label={PT("Combined")} last />
-        </div>
-      </React.Fragment>
-    );
-  }
-
-  // Shown ONCE, only on the sheet's first page, as a day-at-a-glance roster
-  // — not repeated per page (see renderHeader's own comment above).
-  function renderFunctionChips() {
-    return (
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, margin: "16px 0" }}>
-        {(dateEvs || []).map(function (ev) {
-          var vc = anaGp(ev.venue);
-          var session = sessionLabelFor(ev);
-          var pkg = pkgNameFor(ev);
-          var time = timeLabelFor(ev);
-          var meta = [session ? PT(session) : null, time || null, pkg || null].filter(Boolean).join(' · ');
-          return (
-            <span key={ev.id} style={{ display: "inline-flex", flexDirection: "column", gap: 2, border: "1px solid #bbb", borderRadius: 7, padding: "5px 10px", fontSize: 10 }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <span style={{ width: 8, height: 8, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
-                {vc.code} — {ev.guest || PT("Function")} ({ev.pax || 0})
-              </span>
-              {meta && <span style={{ fontSize: 8.5, color: "#777", paddingLeft: 14 }}>{meta}</span>}
-            </span>
-          );
-        })}
+      <div style={{ border: "2px solid #000", display: "flex", marginBottom: 14 }}>
+        <FCell value={sectionLabel || ' '} label={PT("Section")} wide />
+        <FCell value={dateLabel} label={PT("Day")} />
+        <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Functions")} />
+        <FCell value={combinedPax.toLocaleString()} label={PT("Pax")} />
+        <FCell value={loading ? "…" : String(totalDishes)} label={PT("Dishes")} last />
       </div>
     );
   }
@@ -162,7 +135,6 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         {loading && (
           <React.Fragment>
             {renderHeader()}
-            {renderFunctionChips()}
             <div className="dds-no-print" style={{ fontSize: 11, color: "#777", display: "flex", alignItems: "center", gap: 8 }}>
               <span style={{ width: 12, height: 12, border: "2px solid #ccc", borderTopColor: "#8A70C8", borderRadius: "50%", display: "inline-block", animation: "dds-spin 0.8s linear infinite" }} />
               {PT("Loading this day's dish list…")}
@@ -173,7 +145,6 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         {!loading && (orderedGroups || []).length === 0 && (
           <React.Fragment>
             {renderHeader()}
-            {renderFunctionChips()}
             <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
           </React.Fragment>
         )}
@@ -194,7 +165,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // function's own dish list still never splits (it's wholly inside
           // exactly one chunk, by construction, not by hoping the browser's
           // CSS Grid fragmentation honors a breakInside hint).
-          var FUNCTIONS_PER_PAGE_BUDGET = 34; // approx. dish-lines that comfortably fit below the repeated header + section heading, one function's own name/meta lines counted as 2
+          var FUNCTIONS_PER_PAGE_BUDGET = 34; // approx. dish-lines that comfortably fit below the repeated header, one function's own name/meta lines counted as 2
           // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
           // below), so a ROW's real height is its TALLEST function, not the
           // sum of every function in it — packing by a running sum of every
@@ -220,32 +191,54 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // (not auto-fit), so the layout can never actually use a different
           // column count than this cost math assumes.
           var GRID_COLUMNS = 3;
-          // The function-chips roster (renderFunctionChips()) only ever
-          // prints once, on the sheet's very first page — but how much room
-          // it actually eats on that page depends on how many functions
-          // there are, which a flat constant can't track (6 lines of
-          // headroom covers a handful of functions comfortably, but badly
-          // underestimates a big combined date range's much taller,
-          // many-line chips block, re-risking the exact "spills onto a page
-          // with no heading" bug this whole chunking scheme exists to
-          // prevent). Rather than trying to model the chips block's own
-          // wrapped height precisely (chip width varies with guest name
-          // length, so this would just be a different guess), the chips get
-          // their OWN page once there are more than a handful of functions,
-          // so the first content chunk never has to share its budget with
-          // them at all. Below that threshold they comfortably share page 1
-          // (the original, pre-chunking design, and still simplest/best for
-          // the common single-day case this was originally built for).
-          var CHIPS_SHARE_FIRST_PAGE_MAX = 8;
-          var chipsShareFirstPage = (dateEvs || []).length <= CHIPS_SHARE_FIRST_PAGE_MAX;
-          var FIRST_CHUNK_CHIP_OVERHEAD = chipsShareFirstPage ? 6 : 0;
+          // Groups one function's dish list for this section by PACKAGE
+          // SECTION (the order that function's own package defines),
+          // falling back to the dish's own CATALOGUE section (via
+          // dishGroupInfoFor, see KitchenHub.jsx) for any dish the package
+          // doesn't list — an ad hoc/custom addition, or a no-package event.
+          // A dish resolving to neither (no package match, no catalogue link
+          // at all) falls into one final "Other" bucket. Computed once per
+          // function here (not re-derived at render time) so the SAME
+          // grouping also drives this function's own page-budget cost below
+          // — each package sub-heading costs one more "line" too, same as a
+          // dish row.
+          function groupDishesFor(evId, dishes) {
+            // Keyed by info.key (a stable section/subsection IDENTITY — see
+            // KitchenHub.jsx's dayDishGroupInfoFor), NOT by label — two
+            // distinct sections sharing a display name (a package reusing a
+            // catalogue section's own name, or a subsection name repeated
+            // under two different parents) must stay two separate groups,
+            // not silently merge into one with whichever dish was seen first
+            // deciding the merged group's position.
+            var buckets = new Map(); // key (or a literal sentinel for "no section at all") -> {label, order, items:[{name, subOrder}]}
+            dishes.forEach(function (dish) {
+              var info = (dishGroupInfoFor && dishGroupInfoFor(evId, dish)) || { key: null, order: Infinity, subOrder: 0, label: null };
+              var key = info.key != null ? info.key : '\u0000__other__';
+              if (!buckets.has(key)) buckets.set(key, { key: key, label: info.label, order: info.order, items: [] });
+              buckets.get(key).items.push({ name: dish, subOrder: info.subOrder != null ? info.subOrder : 0 });
+            });
+            var groups = Array.from(buckets.values());
+            // Tie-break by key when two groups land on the same numeric
+            // order (possible for catalogue-fallback groups specifically —
+            // a parent section and its own first-sorted child can land on
+            // the same computed value, see KitchenHub.jsx's order formula)
+            // so a tie's relative position is at least stable/deterministic
+            // instead of silently falling back to whichever dish happened
+            // to be filtered into g.items first.
+            groups.sort(function (a, b) { return a.order - b.order || String(a.key).localeCompare(String(b.key)); });
+            groups.forEach(function (g) {
+              g.items.sort(function (a, b) { return a.subOrder !== b.subOrder ? a.subOrder - b.subOrder : a.name.localeCompare(b.name); });
+            });
+            return groups;
+          }
           function fnEntriesFor(g) {
             return (dateEvs || []).map(function (ev) {
               var fnDishes = g.items.filter(function (dish) {
                 return contributingEvsForDish(dish).some(function (e) { return e.id === ev.id; });
               });
               if (fnDishes.length === 0) return null;
-              return { ev: ev, fnDishes: fnDishes };
+              var groups = groupDishesFor(ev.id, fnDishes);
+              return { ev: ev, fnDishes: fnDishes, groups: groups };
             }).filter(Boolean);
           }
           function rowsOf(entries, cols) {
@@ -254,20 +247,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             return rows;
           }
           function rowCost(row) {
-            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length + 2); }, 0);
+            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length + entry.groups.length + 2); }, 0);
           }
-          function chunkFnEntries(entries, budgetForFirstChunk) {
+          function chunkFnEntries(entries) {
             var rows = rowsOf(entries, GRID_COLUMNS);
             var chunks = [];
             var cur = [];
             var curCost = 0;
             rows.forEach(function (row) {
               var cost = rowCost(row);
-              var budget = (chunks.length === 0 && budgetForFirstChunk != null) ? budgetForFirstChunk : FUNCTIONS_PER_PAGE_BUDGET;
               // Always keep at least one row per chunk — an unusually tall
               // row alone over budget still can't be split, so starting a
               // brand new (still-empty) chunk for it wouldn't help.
-              if (cur.length > 0 && curCost + cost > budget) {
+              if (cur.length > 0 && curCost + cost > FUNCTIONS_PER_PAGE_BUDGET) {
                 chunks.push(cur);
                 cur = [];
                 curCost = 0;
@@ -279,26 +271,10 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             return chunks;
           }
 
-          // The chips roster is now its own standalone block, not inlined
-          // into the first chunk — its breakAfter alone decides whether the
-          // first content chunk shares its page (chipsShareFirstPage) or
-          // starts fresh right after it (CSS fragmentation combines a
-          // breakAfter on one element with a breakBefore on the next by
-          // honoring whichever one actually forces a break, so this doesn't
-          // need the content chunk's own breakBefore to also know about it).
-          var chipsBlock = (dateEvs || []).length > 0 ? (
-            <div key="chips-page" style={{ marginBottom: 20, breakAfter: chipsShareFirstPage ? "auto" : "page" }}>
-              {renderHeader()}
-              {renderFunctionChips()}
-            </div>
-          ) : null;
-
           return (
             <React.Fragment>
-              {chipsBlock}
               {(orderedGroups || []).map(function (g, gi) {
-                var budgetForFirstChunk = gi === 0 ? (FUNCTIONS_PER_PAGE_BUDGET - FIRST_CHUNK_CHIP_OVERHEAD) : null;
-                var chunks = chunkFnEntries(fnEntriesFor(g), budgetForFirstChunk);
+                var chunks = chunkFnEntries(fnEntriesFor(g));
                 return chunks.map(function (chunk, ci) {
                   // Always just gi===0 && ci===0 — every group is guaranteed
                   // at least one chunk (every group in orderedGroups has at
@@ -309,9 +285,9 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   return (
                 <div key={g.cat.id + '-' + ci} style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
                   {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("contd.") + ")" : ""))}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px", marginTop: 14 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
                     {chunk.map(function (entry) {
-                      var ev = entry.ev, fnDishes = entry.fnDishes;
+                      var ev = entry.ev, groups = entry.groups;
                       var vc = anaGp(ev.venue);
                       var session = sessionLabelFor(ev);
                       var pkg = pkgNameFor(ev);
@@ -332,15 +308,24 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                             <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                           </div>
                           {meta && <div style={{ fontSize: 8.5, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
-                          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-                            {fnDishes.map(function (dish) {
-                              return (
-                                <li key={dish} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
-                                  <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(dish, printLang)}
-                                </li>
-                              );
-                            })}
-                          </ul>
+                          {groups.map(function (grp, gi2) {
+                            return (
+                              <div key={grp.key || 'other-' + gi2} style={{ marginBottom: 4 }}>
+                                <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5" }}>
+                                  {grp.label || PT("Other")}
+                                </div>
+                                <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                                  {grp.items.map(function (it) {
+                                    return (
+                                      <li key={it.name} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                                        <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            );
+                          })}
                         </div>
                       );
                     })}

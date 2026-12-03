@@ -29,7 +29,7 @@ function normalizePkgName(s) {
   var raw = (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   return raw.replace(/\s+menu$/, '').replace(/\s+/g, '');
 }
-function resolvePkgName(raw) {
+export function resolvePkgName(raw) {
   if (!raw) return null;
   if (MENU_PACKAGES[raw]) return raw;
   const idx = {};
