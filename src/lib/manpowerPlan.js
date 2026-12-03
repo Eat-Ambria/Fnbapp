@@ -1,0 +1,126 @@
+// Kitchen Manpower Plan — pure rule-evaluation engine.
+//
+// Computes, for ONE function (a flat list of its selected dish names), how
+// many staff each live kitchen counter needs. Deliberately decoupled from
+// Supabase/React: callers resolve dish->section membership themselves (via
+// `sectionsForDish`) and pass in the two admin-editable rule tables, so this
+// file can be unit-tested with plain objects and arrays — no mocking of
+// dishSections.js/supabase required.
+//
+// See C:\Users\prati\.claude\plans\wobbly-mixing-pretzel.md ("Manpower Plan")
+// for the full worked-out rule set and why each counter behaves the way it
+// does (several counters have NO pax base at all — purely dish-triggered —
+// which is intentional, not a gap).
+import { calcTierStaff } from './staffAllocation.js';
+
+export var MANPOWER_COUNTERS = [
+  { key: 'tandoor', label: 'Tandoor' },
+  { key: 'snacks', label: 'Snacks' },
+  { key: 'indian_curry', label: 'Indian Curry' },
+  { key: 'chinese', label: 'Chinese' },
+  { key: 'conti', label: 'Conti' },
+  { key: 'indian_sweet', label: 'Indian Sweet' },
+  { key: 'chaat', label: 'Chaat' },
+  { key: 'other', label: 'Other' },
+];
+
+// Counters that take a pax-tier BASE crew (via kitchen_manpower_base_rules).
+// Conti deliberately has no base of its own — it shares Chinese's base crew.
+// Indian Curry/Indian Sweet/Chaat have no base at all — purely dish/count
+// driven. "tandoor_fulka" base feeds into the Tandoor counter alongside
+// "tandoor_base", shown as its own breakdown line.
+var BASE_RULE_TO_COUNTER = {
+  tandoor_base: 'tandoor',
+  tandoor_fulka: 'tandoor',
+  snacks_base: 'snacks',
+  chinese_conti_base: 'chinese',
+  fruit_base: 'other',
+};
+var BASE_RULE_LABEL = {
+  tandoor_base: 'Tandoor sets',
+  tandoor_fulka: 'Fulka crew',
+  snacks_base: 'Snacks crew',
+  chinese_conti_base: 'Chinese & Conti snacks crew',
+  fruit_base: 'Fruit crew',
+};
+
+function norm(s) { return String(s || '').trim().toLowerCase(); }
+
+function dishMatchesRule(dishNames, sectionsForDish, rule) {
+  var mv = norm(rule.match_value);
+  if (!mv) return false;
+  if (rule.match_type === 'dish') {
+    return dishNames.some(function (d) { return norm(d) === mv; });
+  }
+  if (rule.match_type === 'dish_pattern') {
+    return dishNames.some(function (d) { return norm(d).indexOf(mv) !== -1; });
+  }
+  if (rule.match_type === 'section') {
+    return dishNames.some(function (d) {
+      var secs = sectionsForDish(d) || [];
+      return secs.some(function (s) { return norm(s) === mv; });
+    });
+  }
+  return false;
+}
+
+// `baseRules`: { [counter_key]: { ref:[{pax,staff}], per100, per50 } } — any
+// of the 5 keys in BASE_RULE_TO_COUNTER may be absent (treated as 0).
+// `triggerRules`: array of { counter_key, label, match_type, match_value,
+//   headcount, share_group, sort_order, is_active }, unsorted ok.
+// `sectionsForDish(dishName)`: returns an array of section-name strings the
+// dish belongs to (ANY membership — ok to return several).
+export function computeManpowerRow(opts) {
+  var dishNames = (opts.dishNames || []).filter(Boolean);
+  var sectionsForDish = opts.sectionsForDish || function () { return []; };
+  var baseRules = opts.baseRules || {};
+  var triggerRules = (opts.triggerRules || []).filter(function (r) { return r.is_active !== false; });
+  var pax = +opts.pax || 0;
+  var chaatSection = opts.chaatSectionName || 'Chaat Station';
+  var fruitSection = opts.fruitSectionName || 'Fruit Counter';
+
+  var result = {};
+  MANPOWER_COUNTERS.forEach(function (c) { result[c.key] = { total: 0, breakdown: [] }; });
+
+  // 1. Pax-tier bases.
+  Object.keys(BASE_RULE_TO_COUNTER).forEach(function (ruleKey) {
+    var rule = baseRules[ruleKey];
+    if (!rule) return;
+    var staff = calcTierStaff(rule, pax).staff;
+    if (!staff) return;
+    var counterKey = BASE_RULE_TO_COUNTER[ruleKey];
+    result[counterKey].total += staff;
+    result[counterKey].breakdown.push({ label: BASE_RULE_LABEL[ruleKey], headcount: staff, kind: 'base' });
+  });
+
+  // 2. Dish/section-triggered add-ons, share_group rules fire at most once.
+  var firedGroups = {};
+  triggerRules
+    .slice()
+    .sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); })
+    .forEach(function (rule) {
+      if (rule.share_group && firedGroups[rule.share_group]) return;
+      if (!dishMatchesRule(dishNames, sectionsForDish, rule)) return;
+      var counterKey = rule.counter_key;
+      if (!result[counterKey]) return; // unknown counter_key — ignore rather than throw
+      var hc = +rule.headcount || 0;
+      result[counterKey].total += hc;
+      result[counterKey].breakdown.push({ label: rule.label, headcount: hc, kind: 'trigger' });
+      if (rule.share_group) firedGroups[rule.share_group] = true;
+    });
+
+  // 3. Chaat — 1 person per selected dish in the Chaat section, not a trigger.
+  var chaatDishes = dishNames.filter(function (d) {
+    return (sectionsForDish(d) || []).some(function (s) { return norm(s) === norm(chaatSection); });
+  });
+  result.chaat.total += chaatDishes.length;
+  result.chaat.breakdown.push({ label: chaatDishes.length + ' chaat dish(es)', headcount: chaatDishes.length, kind: 'count' });
+
+  // 4. Fruit variety — informational only, never added to "other"'s total.
+  var fruitDishes = dishNames.filter(function (d) {
+    return (sectionsForDish(d) || []).some(function (s) { return norm(s) === norm(fruitSection); });
+  });
+  result.other.variety = fruitDishes;
+
+  return result;
+}

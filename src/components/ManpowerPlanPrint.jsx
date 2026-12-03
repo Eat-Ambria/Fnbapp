@@ -1,0 +1,286 @@
+// Ambria FnB — Kitchen Manpower Plan (printable)
+// Digitizes the ops team's hand-written daily counter-staffing sheet: for
+// every function booked on a given date (or date range) across every
+// outlet, computes how many kitchen staff each live counter (Tandoor,
+// Snacks, Indian Curry, Chinese, Conti, Indian Sweet, Chaat, Other/Fruit)
+// needs, from that function's REAL selected menu + two admin-editable rule
+// tables (see src/lib/manpowerPlan.js for the pure engine, and the
+// session's plan file for the full worked-out rule derivation). A computed
+// cell is a default, not a lock — any cell can be manually overridden
+// per-function (the paper sheet gets hand-corrected too), persisted to
+// event_manpower_plan and synced live across devices.
+//
+// Deliberately self-contained (unlike DayDishSheetPrint.jsx, which receives
+// already-computed grouping data from KitchenHub.jsx's own Planning-tab
+// state): none of the data this needs (per-event selected dishes, the rule
+// tables, manual overrides) is already loaded anywhere else in Kitchen Hub,
+// so there is no existing computation to reuse/thread through as props.
+import React from "react";
+import { createPortal } from "react-dom";
+import { supabase } from "../lib/supabase.js";
+import { fetchAllRows } from "../lib/db.js";
+import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
+import { computeManpowerRow, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+
+function parseBaseRules(rows) {
+  var map = {};
+  (rows || []).forEach(function (r) {
+    var ref = r.ref_data;
+    if (typeof ref === "string") { try { ref = JSON.parse(ref); } catch (e) { ref = []; } }
+    map[r.counter_key] = { ref: ref || [], per100: +r.per_100 || 0, per50: +r.per_50 || 0 };
+  });
+  return map;
+}
+
+export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2 }) {
+  var PT = T2 || function (s) { return s; };
+  var [loading, setLoading] = React.useState(true);
+  var [dishNamesByEvent, setDishNamesByEvent] = React.useState({});
+  var [sectionNameById, setSectionNameById] = React.useState({});
+  var [dishSectionsMap, setDishSectionsMap] = React.useState({});
+  var [baseRules, setBaseRules] = React.useState({});
+  var [triggerRules, setTriggerRules] = React.useState([]);
+  var [planByEvent, setPlanByEvent] = React.useState({}); // { [event_id]: { overrides, notes } }
+  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, value, startValue }
+  var [loadError, setLoadError] = React.useState(null);
+  var cancelEditRef = React.useRef(false);
+
+  var evIds = (dateEvs || []).map(function (e) { return e.id; });
+  var evIdsKey = evIds.slice().sort().join(",");
+
+  React.useEffect(function () {
+    var cancelled = false;
+    if (evIds.length === 0) { setLoading(false); return; }
+    setLoading(true);
+    setLoadError(null);
+    Promise.all([
+      supabase.from("dish_catalogue_sections").select("id, name"),
+      fetchAllRows(function () { return supabase.from("dish_section_links").select("dish_name, section_id, sort_order, created_at"); }),
+      supabase.from("kitchen_manpower_base_rules").select("*"),
+      supabase.from("kitchen_manpower_trigger_rules").select("*").eq("is_active", true),
+      fetchAllRows(function () { return supabase.from("event_items").select("event_id, dish_name").in("event_id", evIds); }),
+      supabase.from("event_manpower_plan").select("*").in("event_id", evIds),
+    ]).then(function (res) {
+      if (cancelled) return;
+      var firstError = [res[0], res[2], res[3], res[5]].map(function (r) { return r && r.error; }).filter(Boolean)[0];
+      if (firstError) throw firstError;
+      var secRows = (res[0] && res[0].data) || [];
+      var linkRows = res[1] || [];
+      var baseRuleRows = (res[2] && res[2].data) || [];
+      var triggerRuleRows = (res[3] && res[3].data) || [];
+      var itemRows = res[4] || [];
+      var planRows = (res[5] && res[5].data) || [];
+
+      var secNameMap = {};
+      secRows.forEach(function (s) { secNameMap[s.id] = s.name; });
+      setSectionNameById(secNameMap);
+      setDishSectionsMap(buildDishSectionsMap(linkRows));
+      setBaseRules(parseBaseRules(baseRuleRows));
+      setTriggerRules(triggerRuleRows);
+
+      var byEvent = {};
+      itemRows.forEach(function (r) {
+        if (!byEvent[r.event_id]) byEvent[r.event_id] = [];
+        byEvent[r.event_id].push(r.dish_name);
+      });
+      setDishNamesByEvent(byEvent);
+
+      var planMap = {};
+      planRows.forEach(function (r) { planMap[r.event_id] = { overrides: r.overrides || {}, notes: r.notes || "" }; });
+      setPlanByEvent(planMap);
+      setLoading(false);
+    }).catch(function (e) {
+      console.error("[ManpowerPlanPrint] failed to load", e);
+      if (!cancelled) { setLoadError((e && e.message) || String(e)); setLoading(false); }
+    });
+    return function () { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evIdsKey]);
+
+  // Realtime: an override saved from another device/tab shows here live,
+  // same expectation as every other planning screen in this app.
+  React.useEffect(function () {
+    if (!supabase || evIds.length === 0) return;
+    var ch = supabase.channel("manpower_plan_rt_" + Date.now())
+      .on("postgres_changes", { event: "*", schema: "public", table: "event_manpower_plan" }, function (payload) {
+        var row = (payload.new && Object.keys(payload.new).length) ? payload.new : payload.old;
+        if (!row || evIds.indexOf(row.event_id) === -1) return;
+        setPlanByEvent(function (p) {
+          var next = Object.assign({}, p);
+          if (payload.eventType === "DELETE") { delete next[row.event_id]; return next; }
+          next[row.event_id] = { overrides: payload.new.overrides || {}, notes: payload.new.notes || "" };
+          return next;
+        });
+      }).subscribe();
+    return function () { supabase.removeChannel(ch); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evIdsKey]);
+
+  function sectionsForDish(name) {
+    return sectionIdsFor(name, dishSectionsMap).map(function (id) { return sectionNameById[id]; }).filter(Boolean);
+  }
+
+  function dishNamesFor(ev) {
+    if (ev.external_caterer) return [];
+    var names = dishNamesByEvent[ev.id] || [];
+    var out = ev.outsourced_dishes;
+    if (Array.isArray(out) && out.length > 0) {
+      var skip = {};
+      out.forEach(function (n) { skip[n] = true; });
+      names = names.filter(function (n) { return !skip[n]; });
+    }
+    return names;
+  }
+
+  function rowFor(ev) {
+    var base = computeManpowerRow({
+      dishNames: dishNamesFor(ev),
+      sectionsForDish: sectionsForDish,
+      baseRules: baseRules,
+      triggerRules: triggerRules,
+      pax: ev.pax,
+    });
+    var overrides = (planByEvent[ev.id] && planByEvent[ev.id].overrides) || {};
+    Object.keys(overrides).forEach(function (k) {
+      if (!base[k]) return;
+      base[k] = Object.assign({}, base[k], {
+        total: +overrides[k], overridden: true,
+        breakdown: [{ label: "Manual override", kind: "override", headcount: +overrides[k] }],
+      });
+    });
+    return base;
+  }
+
+  async function saveOverride(eventId, counterKey, value) {
+    var previous = planByEvent[eventId];
+    var existing = (previous && previous.overrides) || {};
+    var nextOverrides = Object.assign({}, existing);
+    if (value === "" || value == null) delete nextOverrides[counterKey];
+    else nextOverrides[counterKey] = +value;
+    setPlanByEvent(function (p) {
+      var next = Object.assign({}, p);
+      next[eventId] = { overrides: nextOverrides, notes: (p[eventId] && p[eventId].notes) || "" };
+      return next;
+    });
+    try {
+      var res = await supabase.from("event_manpower_plan")
+        .upsert({ event_id: eventId, overrides: nextOverrides, updated_at: new Date().toISOString() }, { onConflict: "event_id" });
+      if (res.error) throw res.error;
+    } catch (e) {
+      console.error("[ManpowerPlanPrint] failed to save override", e);
+      alert(PT("Could not save that change: ") + e.message);
+      setPlanByEvent(function (p) {
+        var next = Object.assign({}, p);
+        if (previous) next[eventId] = previous; else delete next[eventId];
+        return next;
+      });
+    }
+  }
+
+  function prettyDate(d) {
+    try {
+      var dp = String(d).split("-");
+      var dObj = new Date(+dp[0], (+dp[1]) - 1, +dp[2]);
+      return dObj.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", weekday: "long" });
+    } catch (e) { return d; }
+  }
+  var dateLabel = isRange ? (prettyDate(date) + " – " + prettyDate(rangeEnd)) : prettyDate(date);
+
+  function cellTitle(breakdown) {
+    return (breakdown || []).map(function (b) { return b.label + ": " + (b.kind === "base" || b.kind === "override" ? "" : "+") + b.headcount; }).join("\n");
+  }
+
+  return createPortal(
+    <div className="mpp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
+      <style>{"@page { size: A4 landscape; margin: 10mm; } @media print { body * { visibility: hidden !important; } .mpp-print-root, .mpp-print-root * { visibility: visible !important; } .mpp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mpp-no-print { display: none !important; } table.mpp-table { page-break-inside: auto; } table.mpp-table thead { display: table-header-group; } table.mpp-table tr { page-break-inside: avoid; } }"}</style>
+      <div className="mpp-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
+        <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{PT("Manpower Plan")} — {dateLabel}</div>
+        <button onClick={onClose}
+          style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
+          {PT("Close")}
+        </button>
+        <button onClick={function () { if (!loading) window.print(); }} disabled={!!loading}
+          style={{ padding: "8px 16px", borderRadius: 8, background: loading ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}>
+          🖨 {PT("Print")}
+        </button>
+      </div>
+
+      <div style={{ padding: "22px 20px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
+        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
+        <div style={{ fontSize: 11, color: "#555", marginBottom: 14 }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
+
+        {loading && <div style={{ fontSize: 11, color: "#777", fontStyle: "italic" }}>{PT("Loading…")}</div>}
+
+        {!loading && loadError && (
+          <div className="mpp-no-print" style={{ fontSize: 11.5, color: "#8A1F1F", background: "#FDECEC", border: "1px solid #F3C2C2", borderRadius: 8, padding: "10px 14px" }}>
+            {PT("Could not load the manpower plan data: ")}{loadError}
+          </div>
+        )}
+
+        {!loading && !loadError && (dateEvs || []).length === 0 && (
+          <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No functions on this day.")}</div>
+        )}
+
+        {!loading && !loadError && (dateEvs || []).length > 0 && (
+          <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 10.5 }}>
+            <thead>
+              <tr>
+                {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).concat(["Pax", "Type of function"]).map(function (h, i) {
+                  return <th key={i} style={{ border: "1px solid #000", padding: "6px 8px", background: "#F0EEE7", textAlign: "left", fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".3px" }}>{PT(h)}</th>;
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {(dateEvs || []).map(function (ev) {
+                var row = rowFor(ev);
+                return (
+                  <tr key={ev.id}>
+                    <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, verticalAlign: "top" }}>{ev.venue || ""}</td>
+                    {MANPOWER_COUNTERS.map(function (c) {
+                      var cell = row[c.key] || { total: 0, breakdown: [] };
+                      var isEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key;
+                      return (
+                        <td key={c.key} title={cellTitle(cell.breakdown)}
+                          onClick={function () { if (!isEditing) { cancelEditRef.current = false; setEditing({ eventId: ev.id, counterKey: c.key, value: String(cell.total), startValue: String(cell.total) }); } }}
+                          style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top", cursor: "pointer", background: cell.overridden ? "#FFF6D9" : "transparent" }}>
+                          {isEditing ? (
+                            <input autoFocus type="number" value={editing.value}
+                              onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
+                              onBlur={function () {
+                                if (!cancelEditRef.current && editing.value !== editing.startValue) saveOverride(ev.id, c.key, editing.value);
+                                setEditing(null);
+                              }}
+                              onKeyDown={function (e) {
+                                if (e.key === "Enter") e.target.blur();
+                                if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
+                              }}
+                              className="mpp-no-print"
+                              style={{ width: 44, fontSize: 11, padding: "2px 4px" }} />
+                          ) : (
+                            <span>
+                              {cell.total}
+                              {cell.overridden && <span className="mpp-no-print" style={{ fontSize: 8, color: "#A07A00", marginLeft: 4 }}>({PT("manual")})</span>}
+                              {c.key === "other" && cell.variety && cell.variety.length > 0 && (
+                                <div style={{ fontSize: 8.5, color: "#555", marginTop: 2 }}>{cell.variety.join(", ")}</div>
+                              )}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{ev.pax || ""}</td>
+                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{ev.type || ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        <div className="mpp-no-print" style={{ fontSize: 10, color: "#999", marginTop: 10, fontStyle: "italic" }}>
+          {PT("Click any number to override it for this function. Hover a number to see how it was computed.")}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

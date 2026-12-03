@@ -22,6 +22,7 @@ const KitchenHub = React.lazy(() => import('./KitchenHub.jsx').then(function(m){
 import { getExplicitCatIdForDish, isFruitSelectionDish, fmtT, getFullSteps, getStepsForDish, getIngrForDish } from '../data/recipeData.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
 import { DEPT_CONFIGS } from '../data/salesConfig.js';
+import { calcTierStaff } from '../lib/staffAllocation.js';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -628,16 +629,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         const ALLOC_BASE = (allocRules && Object.keys(allocRules).length > 0) ? allocRules : ALLOC_FALLBACK;
         function calcStaff(pkg,pax){
           const ab=ALLOC_BASE[pkg];if(!ab)return{staff:null,note:T2("No allocation data for this menu")};
-          const refs=ab.ref.sort((a,b)=>a.pax-b.pax);
-          // Find closest reference point
-          let base=refs[0];
-          for(const r of refs){if(pax>=r.pax)base=r;else break;}
-          const diff=pax-base.pax;
-          const extra100=Math.floor(diff/100)*ab.per100;
-          const remainder=diff%100;
-          const extra50=remainder>=50?ab.per50:Math.round(remainder/100*ab.per100);
-          const total=base.staff+extra100+extra50;
-          return{staff:total,base:base.staff,basePax:base.pax,extraPax:diff,extraStaff:extra100+extra50,per100:ab.per100,per50:ab.per50};
+          return calcTierStaff(ab,pax);
         }
         const allEvs=selEvs;
         let grandTotal=0;

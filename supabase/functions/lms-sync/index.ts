@@ -385,6 +385,7 @@ const EVENT_CHILD_TABLES: Array<[string, string]> = [
   ["odc_checklists", "ev_id"],
   ["transport_queue", "ev_id"],
   ["notifications", "event_id"],
+  ["event_manpower_plan", "event_id"],
 ];
 
 // ── Rename an event id in place, carrying all of its work over ──
