@@ -103,7 +103,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // doesn't paginate correctly for print without this).
   return createPortal(
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
           <button onClick={function () { setPrintLang("en"); }}
@@ -165,7 +165,56 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // function's own dish list still never splits (it's wholly inside
           // exactly one chunk, by construction, not by hoping the browser's
           // CSS Grid fragmentation honors a breakInside hint).
-          var FUNCTIONS_PER_PAGE_BUDGET = 34; // approx. dish-lines that comfortably fit below the repeated header, one function's own name/meta lines counted as 2
+          // Budgeted directly in PRINTED PIXELS (not an abstract "line
+          // count") from the @page rule just above: A4 (297mm) minus 2x10mm
+          // margin = ~1047px usable height, minus this view's own 30px top
+          // padding on the outer wrapper, minus the repeated header block's
+          // own height. The header wraps to 2 lines on every normal print
+          // (each FCell is only ~100px of text width, well under a date
+          // string like "Thursday, 3 Dec 2026") and to ~4 lines for a date
+          // RANGE — HEADER_PX below reflects that, not a single-line guess.
+          //
+          // An earlier version of this budget was a single flat constant
+          // (34, then 44) that (a) assumed English-only dish-line heights
+          // and (b) folded the grid's own row gap into each function's
+          // fixed overhead instead of accounting for it once per row — a
+          // caught review found both: Hindi print (dishLabel(..., "hi"))
+          // renders Devanagari via a fallback font (Georgia has no
+          // Devanagari glyphs) whose lines run noticeably taller than
+          // Georgia's own, so an English-calibrated budget silently
+          // overflowed in Hindi mode — exactly the "function spills onto a
+          // continuation page with no repeated header" bug this whole
+          // chunking system exists to prevent, just reopened by an
+          // optimistic budget instead of a pessimistic one. Fixed by
+          // costing in real pixels, per PRINT LANGUAGE, with the grid's row
+          // gap added once per row (not folded into a per-function cost).
+          // Per-unit constants carry a deliberate few px of headroom ABOVE
+          // their own real-JSX measurement (e.g. a dish <li> measures
+          // ~19.5px, not the 20 used below) — a second review found this
+          // view's own Georgia/Times New Roman serif stack isn't guaranteed
+          // on every device that might print from it (this office's own
+          // tablets included); a missing-font fallback (e.g. Noto Serif,
+          // ~1.36 line-height vs Georgia's ~1.14) renders every line a few
+          // px taller than the font this was eyeballed against, and that's
+          // a cost EVERY dish line pays, not a rare edge case — worth a few
+          // spare px per unit even at some packing-efficiency cost. The
+          // Hindi-mode constants carry a similar margin above the Nirmala
+          // UI estimate (~22.5px/dish) to also cover a Mangal-class
+          // Devanagari font (~1.7 line-height, ~25.7px/dish) should the
+          // viewer's own system substitute one.
+          var isHindiPrint = printLang === "hi";
+          var DISH_LINE_PX = isHindiPrint ? 26 : 21; // <li>: fontSize 11, "3px 0 3px 13px" padding, 1px border
+          var GROUP_HEADER_PX = isHindiPrint ? 22 : 18; // group title div: fontSize 8.5, "4px 0 1px" margin, 1px border
+          var FN_FIXED_PX = isHindiPrint ? 36 : 30; // one function's own name+pax row + session/time/package meta row
+          var ROW_GAP_PX = 14; // the grid's own row gap (gap: "14px 20px") — a layout gap, not text, so language-independent
+          // A single date's header measures ~67px (2 wrapped lines); a
+          // RANGE's can run to ~124px for a long weekday-name pair (e.g.
+          // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
+          // caught 100 still being short of that by ~24px, so this carries
+          // real margin above the worst case actually checked, not just
+          // the common one.
+          var HEADER_PX = isRange ? 140 : 75;
+          var FUNCTIONS_PER_PAGE_BUDGET = 1047 - 30 - HEADER_PX; // real px of content room left on one page
           // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
           // below), so a ROW's real height is its TALLEST function, not the
           // sum of every function in it — packing by a running sum of every
@@ -247,7 +296,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             return rows;
           }
           function rowCost(row) {
-            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length + entry.groups.length + 2); }, 0);
+            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX); }, 0);
           }
           function chunkFnEntries(entries) {
             var rows = rowsOf(entries, GRID_COLUMNS);
@@ -256,16 +305,21 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             var curCost = 0;
             rows.forEach(function (row) {
               var cost = rowCost(row);
+              // The grid's own row gap only applies BETWEEN rows already
+              // sharing a chunk — not charged for a row that starts a
+              // fresh chunk (nothing above it on that page).
+              var addedCost = cur.length > 0 ? cost + ROW_GAP_PX : cost;
               // Always keep at least one row per chunk — an unusually tall
               // row alone over budget still can't be split, so starting a
               // brand new (still-empty) chunk for it wouldn't help.
-              if (cur.length > 0 && curCost + cost > FUNCTIONS_PER_PAGE_BUDGET) {
+              if (cur.length > 0 && curCost + addedCost > FUNCTIONS_PER_PAGE_BUDGET) {
                 chunks.push(cur);
                 cur = [];
                 curCost = 0;
+                addedCost = cost;
               }
               cur = cur.concat(row);
-              curCost += cost;
+              curCost += addedCost;
             });
             if (cur.length > 0) chunks.push(cur);
             return chunks;
