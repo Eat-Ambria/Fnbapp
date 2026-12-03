@@ -42,6 +42,16 @@ describe('computeManpowerRow', () => {
     expect(r.other.variety).toEqual([]);
   });
 
+  it('gives Tandoor base/fulka breakdown entries a "set" display label (1 set = 2 people), unlike every other counter', () => {
+    const r = computeManpowerRow({ dishNames: [], sectionsForDish, baseRules: BASE_RULES, triggerRules: [], pax: 325 });
+    const base = r.tandoor.breakdown.find(b => b.label === 'Tandoor sets');
+    const fulka = r.tandoor.breakdown.find(b => b.label === 'Fulka crew');
+    expect(base.display).toBe('2 set'); // 325 pax -> 4 people -> 2 sets
+    expect(fulka.display).toBe('1 set fulka'); // flat 2 people -> 1 set
+    const snacksBase = r.snacks.breakdown.find(b => b.label === 'Snacks crew');
+    expect(snacksBase.display).toBeFalsy(); // snacks has no set concept, no display override
+  });
+
   it('matches an exact dish (match_type "dish")', () => {
     const rules = [rule('indian_curry', 'Veg Tawa', 'dish', 'Assorted Vegetable On Tawa Live', 1)];
     const withDish = computeManpowerRow({ dishNames: ['Assorted Vegetable On Tawa Live'], sectionsForDish, baseRules: {}, triggerRules: rules, pax: 325 });

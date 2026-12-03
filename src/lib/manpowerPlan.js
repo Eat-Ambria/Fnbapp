@@ -43,6 +43,14 @@ var BASE_RULE_LABEL = {
   chinese_conti_base: 'Chinese & Conti snacks crew',
   fruit_base: 'Fruit crew',
 };
+// Tandoor is the one counter whose base crew is actually counted/written in
+// "sets" on the paper sheet (1 set = 2 people) rather than a flat headcount
+// — e.g. "2 set" / "1 set fulka". Every other counter's base is a flat
+// number on the sheet, so only these two get the set-style display label.
+var SET_LABEL = {
+  tandoor_base: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set') : (staff + ' tandoor crew'); },
+  tandoor_fulka: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set fulka') : (staff + ' fulka crew'); },
+};
 
 function norm(s) { return String(s || '').trim().toLowerCase(); }
 
@@ -90,7 +98,8 @@ export function computeManpowerRow(opts) {
     if (!staff) return;
     var counterKey = BASE_RULE_TO_COUNTER[ruleKey];
     result[counterKey].total += staff;
-    result[counterKey].breakdown.push({ label: BASE_RULE_LABEL[ruleKey], headcount: staff, kind: 'base' });
+    var display = SET_LABEL[ruleKey] ? SET_LABEL[ruleKey](staff) : null;
+    result[counterKey].breakdown.push({ label: BASE_RULE_LABEL[ruleKey], display: display, headcount: staff, kind: 'base' });
   });
 
   // 2. Dish/section-triggered add-ons, share_group rules fire at most once.

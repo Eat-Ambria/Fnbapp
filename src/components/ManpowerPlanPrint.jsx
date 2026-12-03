@@ -21,6 +21,12 @@ import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
 import { computeManpowerRow, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { resolvePkgName } from "../lib/eventItems.js";
+
+function pkgNameFor(ev) {
+  var raw = ev.menu_package || ev.menuPackage || "";
+  return resolvePkgName(raw) || raw;
+}
 
 function parseBaseRules(rows) {
   var map = {};
@@ -186,8 +192,16 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   }
   var dateLabel = isRange ? (prettyDate(date) + " – " + prettyDate(rangeEnd)) : prettyDate(date);
 
+  function breakdownText(b) {
+    if (b.display) return b.display;
+    if (b.kind === "base" || b.kind === "override" || b.kind === "count") return b.label;
+    return b.label + " +" + b.headcount;
+  }
   function cellTitle(breakdown) {
-    return (breakdown || []).map(function (b) { return b.label + ": " + (b.kind === "base" || b.kind === "override" ? "" : "+") + b.headcount; }).join("\n");
+    return (breakdown || []).map(breakdownText).join("\n");
+  }
+  function cellInlineBreakdown(breakdown) {
+    return (breakdown || []).filter(function (b) { return b.kind !== "override"; }).map(breakdownText).join(", ");
   }
 
   return createPortal(
@@ -225,7 +239,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 10.5 }}>
             <thead>
               <tr>
-                {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).concat(["Pax", "Type of function"]).map(function (h, i) {
+                {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).concat(["Pax", "Menu Package"]).map(function (h, i) {
                   return <th key={i} style={{ border: "1px solid #000", padding: "6px 8px", background: "#F0EEE7", textAlign: "left", fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".3px" }}>{PT(h)}</th>;
                 })}
               </tr>
@@ -260,6 +274,9 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                             <span>
                               {cell.total}
                               {cell.overridden && <span className="mpp-no-print" style={{ fontSize: 8, color: "#A07A00", marginLeft: 4 }}>({PT("manual")})</span>}
+                              {c.key !== "other" && cell.breakdown && cell.breakdown.length > 0 && (
+                                <div style={{ fontSize: 8.5, color: "#555", marginTop: 2 }}>{cellInlineBreakdown(cell.breakdown)}</div>
+                              )}
                               {c.key === "other" && cell.variety && cell.variety.length > 0 && (
                                 <div style={{ fontSize: 8.5, color: "#555", marginTop: 2 }}>{cell.variety.join(", ")}</div>
                               )}
@@ -269,7 +286,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                       );
                     })}
                     <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{ev.pax || ""}</td>
-                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{ev.type || ""}</td>
+                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{pkgNameFor(ev)}</td>
                   </tr>
                 );
               })}
