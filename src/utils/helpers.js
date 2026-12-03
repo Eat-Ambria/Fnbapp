@@ -197,12 +197,18 @@ function detectPackageDiet(name){
   return null;
 }
 
+// Sanscript's itrans->devanagari transliteration also converts plain ASCII
+// digits into Devanagari numerals (e.g. "10" -> "१०"), which is wrong for
+// dish names like "10 Indian & 10 Imported Fruits" — menu/count numbers
+// should stay as English digits in the Hindi name. Map any Devanagari digit
+// in the transliterated output back to its ASCII equivalent.
+const _DEVANAGARI_DIGITS = '०१२३४५६७८९';
 function transliterateName(txt){
   if (!txt || typeof txt !== 'string' || !_sanscript) return '';
   try {
     return txt.trim().split(/\s+/).map(function(w){
       return _sanscript.t(w.toLowerCase(), 'itrans', 'devanagari');
-    }).join(' ');
+    }).join(' ').replace(/[०-९]/g, function(d){ return String(_DEVANAGARI_DIGITS.indexOf(d)); });
   } catch(e) { return ''; }
 }
 

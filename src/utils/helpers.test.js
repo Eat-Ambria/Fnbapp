@@ -5,7 +5,21 @@
 // by a stale copy. Every case below is one of the ways that happened.
 
 import { describe, it, expect } from 'vitest';
-import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet } from './helpers.js';
+import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName } from './helpers.js';
+
+// transliterateName loads the Sanscript library via a module-level async
+// import, so it may not be ready on the very first call in a fresh test
+// process — poll briefly instead of asserting immediately.
+async function waitForTransliteration(txt, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 2000);
+  let out = '';
+  while (Date.now() < deadline) {
+    out = transliterateName(txt);
+    if (out) return out;
+    await new Promise(function (r) { setTimeout(r, 20); });
+  }
+  return out;
+}
 
 describe('detectPackageDiet', () => {
   it('detects a plain hyphenated non-veg name', () => {
@@ -36,6 +50,25 @@ describe('detectPackageDiet', () => {
   it('detects non-veg with no separator at all', () => {
     expect(detectPackageDiet('Nonveg Deluxe')).toBe('nonveg');
   });
+});
+
+describe('transliterateName', () => {
+  // Sanscript's itrans->devanagari transliteration converts plain ASCII
+  // digits into Devanagari numerals too (e.g. "10" -> "१०"). For dish names
+  // like "10 Indian & 10 Imported Fruits" the numbers are counts, not words,
+  // and must stay as English digits in the generated Hindi name — reported
+  // against real "Unmapped" dish rows in the Hindi dish-mapping screen.
+  it('keeps English digits in a dish name with numbers, not Devanagari numerals', async () => {
+    const out = await waitForTransliteration('10 Indian & 10 Imported Fruits');
+    expect(out).not.toMatch(/[०-९]/);
+    expect(out).toMatch(/10/);
+  }, 5000);
+
+  it('still transliterates non-numeric words into Devanagari script', async () => {
+    const out = await waitForTransliteration('Ram');
+    expect(out).not.toBe('');
+    expect(out).toMatch(/[ऀ-ॿ]/);
+  }, 5000);
 });
 
 describe('mergeDishState', () => {
