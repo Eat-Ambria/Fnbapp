@@ -10,6 +10,7 @@ import { Avatar, Card, Btn, Chip } from './SharedUI.jsx';
 import { logActivity } from './ActivityLog.jsx';
 import { supabase } from '../lib/supabase.js';
 import { APP_SETTINGS, setAppSetting } from '../data/appSettings.js';
+import { ManpowerRulesConfig } from './ManpowerRulesConfig.jsx';
 
 // ── Shared modal backdrop ──
 function Modal({open, onClose, wide, children}) {
@@ -183,6 +184,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     {item_key:"vip_table",label_en:"VIP / Host Table Ready",label_hi:"VIP / होस्ट टेबल तैयार",icon:"⭐"},
     {item_key:"final_walkthrough",label_en:"Final Walkthrough Done",label_hi:"अंतिम निरीक्षण पूर्ण",icon:"✅"},
   ];
+  const [showManpowerRules, setShowManpowerRules] = useState(false);
   const [showChecklistManager, setShowChecklistManager] = useState(false);
   const [checklistItems, setChecklistItems] = useState([]);
   const [checklistSaving, setChecklistSaving] = useState(false);
@@ -768,6 +770,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           {canAdd&&<button onClick={()=>{setShowRoleManager(true);setRoleEditKey(null);}} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🧩 {T2("Manage Roles")}</button>}
           {canAdd&&<button onClick={openScreenManager} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🧭 {T2("Manage Screens")}</button>}
           {canAdd&&<button onClick={openChecklistManager} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>📋 {T2("Manage Service Checklist")}</button>}
+          {canAdd&&<button onClick={()=>setShowManpowerRules(true)} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🍽 {T2("Manpower Plan Rules")}</button>}
           {canAdd&&<button onClick={openAdd} style={{padding:"10px 20px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer"}}>+ {T2("Add Staff")}</button>}
         </div>
       </div>
@@ -1406,6 +1409,9 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           </div>
         </div>
       </Modal>
+
+      {/* ══════ MANPOWER PLAN RULES ══════ */}
+      <ManpowerRulesConfig open={showManpowerRules} onClose={()=>setShowManpowerRules(false)} lang={lang} />
 
       {/* ══════ STAFF LIST ══════ */}
       {staff.map(s=>{
