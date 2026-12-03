@@ -199,8 +199,8 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {PT("Close")}
         </button>
-        <button onClick={function () { if (!loading) window.print(); }} disabled={!!loading}
-          style={{ padding: "8px 16px", borderRadius: 8, background: loading ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}>
+        <button onClick={function () { if (!loading && !loadError) window.print(); }} disabled={!!loading || !!loadError}
+          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || loadError) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || loadError) ? "not-allowed" : "pointer" }}>
           🖨 {PT("Print")}
         </button>
       </div>
