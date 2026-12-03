@@ -208,6 +208,7 @@ function DishLibrary(props) {
   var [view, setView]         = useState('library'); // 'library' | 'sections'
   var [q, setQ]               = useState('');
   var [filter, setFilter]     = useState('all'); // all | sop | inv | unmapped | unused
+  var [dietFilter, setDietFilter] = useState('all'); // all | veg | nonveg | egg | none (dot-colour legend)
   var [showRetired, setShowRetired] = useState(false);
   var [localBump, setLocalBump]     = useState(0);
   var [selected, setSelected]       = useState({}); // { [dishName]: true }
@@ -351,6 +352,10 @@ function DishLibrary(props) {
       if (filter === 'inv' && d.type !== 'inv') return false;
       if (filter === 'unmapped' && d.type !== 'unmapped') return false;
       if (filter === 'unused' && !d.isUnused) return false;
+      if (dietFilter !== 'all') {
+        if (dietFilter === 'none') { if (d.diet) return false; }
+        else if (d.diet !== dietFilter) return false;
+      }
       if (qL) {
         var nameHit = d.dish_name.toLowerCase().indexOf(qL) !== -1;
         var hindiHit = d.hindi && d.hindi.toLowerCase().indexOf(qL) !== -1;
@@ -358,7 +363,7 @@ function DishLibrary(props) {
       }
       return true;
     }).sort(function(a, b) { return a.dish_name.localeCompare(b.dish_name); });
-  }, [enriched, q, filter]);
+  }, [enriched, q, filter, dietFilter]);
 
   var selectedNames = Object.keys(selected).filter(function(k) { return selected[k]; });
   var selectedCount = selectedNames.length;
@@ -938,8 +943,8 @@ function DishLibrary(props) {
     setDedupClusters(clusters);
     // Skipped/resolved decisions are deliberately NOT reset here — they're
     // keyed by cluster content and should keep holding across reopens of
-    // this same modal. resetDedupSkipped() is the one explicit way to bring
-    // skipped groups back.
+    // this same modal. Skipping a group is a final "these are not
+    // duplicates" call, not a snooze — there's no way back to it.
     setDedupOpen(true);
   }
   function closeDedup() {
@@ -951,9 +956,6 @@ function DishLibrary(props) {
   }
   function skipDedupCluster(key) {
     setDedupSkipped(function(prev) { var next = { ...prev }; next[key] = true; return next; });
-  }
-  function resetDedupSkipped() {
-    setDedupSkipped({});
   }
   async function mergeDedupCluster(idx) {
     if (!isAdmin) return;
@@ -1274,13 +1276,33 @@ function DishLibrary(props) {
       </div>
       {/* /sticky toolbar wrapper */}
 
-      {/* LEGEND — explains the coloured dot before each dish name (visual aid only) */}
+      {/* LEGEND — explains the coloured dot before each dish name, and doubles as a
+          diet filter: click a dot to show only that diet, click it again (or click
+          "Dot colour") to clear it back to all diets. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', margin: '0 0 12px', padding: '11px 18px', fontSize: 14, color: K.text, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rPill, boxShadow: '0 1px 3px rgba(17,28,51,.10)', width: 'fit-content', maxWidth: '100%' }}>
-        <span style={{ fontWeight: 700, color: K.text }}>{T2('Dot colour')}:</span>
-        {[[C.green, T2('Veg')], [C.red, T2('Non-veg')], [C.egg, T2('Egg')]].map(function(it) {
-          return <span key={it[1]} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />{it[1]}</span>;
+        <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
+          style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
+        {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
+          var active = dietFilter === it[2];
+          return (
+            <span key={it[2]} onClick={function() { setDietFilter(active ? 'all' : it[2]); }}
+              title={T2('Show only') + ' ' + it[1]}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: active ? it[0] : K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? it[0] + '14' : 'transparent' }}>
+              <span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: active ? '0 0 0 3px #FFFFFF, 0 0 0 5px ' + it[0] : '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />
+              {it[1]}
+            </span>
+          );
         })}
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}><span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block' }} />{T2('Unclassified')}</span>
+        {(function() {
+          var active = dietFilter === 'none';
+          return (
+            <span onClick={function() { setDietFilter(active ? 'all' : 'none'); }} title={T2('Show only') + ' ' + T2('Unclassified')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? K.textFaint + '22' : 'transparent' }}>
+              <span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block', boxShadow: active ? '0 0 0 3px ' + K.textFaint : 'none' }} />
+              {T2('Unclassified')}
+            </span>
+          );
+        })()}
       </div>
 
       {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 320px ≈ toolbar + tabs + shellscroll padding on a standard desktop; using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
@@ -1563,14 +1585,8 @@ function DishLibrary(props) {
                     </div>
                     <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text, marginBottom: 6 }}>{T2('All done')}</div>
                     <div style={{ fontSize: 14, color: K.textMuted }}>
-                      {resolvedCount} {T2('merged')} · {skippedCount} {T2('skipped')}
+                      {resolvedCount} {T2('merged')} · {skippedCount} {T2('skipped (not duplicates)')}
                     </div>
-                    {skippedCount > 0 && (
-                      <button onClick={resetDedupSkipped} className="dl-btn"
-                        style={{ ...btnGhost, marginTop: 16, padding: '11px 20px', fontSize: 13.5, cursor: 'pointer' }}>
-                        {T2('Review skipped')}
-                      </button>
-                    )}
                   </div>
                 )}
                 {!allDone && highIdx.length > 0 && (
@@ -1588,15 +1604,7 @@ function DishLibrary(props) {
               </div>
 
               {/* Footer */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '16px 30px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
-                <div>
-                  {skippedCount > 0 && !allDone && (
-                    <button onClick={resetDedupSkipped} className="dl-btn"
-                      style={{ ...btnGhost, padding: '11px 18px', fontSize: 13.5, cursor: 'pointer' }}>
-                      {T2('Reset skipped')} ({skippedCount})
-                    </button>
-                  )}
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '16px 30px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
                 <button onClick={closeDedup} disabled={dedupSavingIdx != null} className="dl-btn dl-btn-brand"
                   style={{ ...btnGhost, padding: '12px 26px', fontSize: 14, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer' }}>
                   {T2('Close')}
