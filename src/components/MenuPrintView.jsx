@@ -24,6 +24,8 @@ import { createPortal } from "react-dom";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { resolveDishHindi, getCatForDish, RECIPE_DB } from '../data/recipeData.js';
+import { isIOSPrintBlocked } from '../utils/helpers.js';
+import { exportPrintNodesToPdf } from '../utils/pdfExport.js';
 
 export function MenuPrintView({ event, dishItems, onClose }) {
   // The sheet's own language is asked explicitly every time it's opened,
@@ -91,6 +93,21 @@ export function MenuPrintView({ event, dishItems, onClose }) {
 
   var totalDishes = groups.reduce(function(n, g){ return n + g.dishes.length; }, 0);
 
+  // iOS running the app as an installed Home Screen app can't use
+  // window.print() at all — falls back to generating a PDF client-side and
+  // handing it to the user instead (see isIOSPrintBlocked's own comment).
+  var [pdfBusy, setPdfBusy] = useState(false);
+  function handlePrintClick() {
+    if (!isIOSPrintBlocked()) { window.print(); return; }
+    var node = document.querySelector('.menu-print-root .menu-pdf-content');
+    if (!node) return;
+    setPdfBusy(true);
+    var filename = ['menu', event && event.guest, event && event.date].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '-').trim() || 'menu-print';
+    exportPrintNodesToPdf([node], { filename: filename + '.pdf', orientation: 'portrait' })
+      .catch(function () { alert(T2("Couldn't generate the PDF. Please try again.")); })
+      .then(function () { setPdfBusy(false); });
+  }
+
   if (!printLang) {
     return createPortal(
       <div className="menu-no-print" style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}>
@@ -140,13 +157,13 @@ export function MenuPrintView({ event, dishItems, onClose }) {
           style={{ padding: "8px 16px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function(){ window.print(); }}
-          style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-          🖨 {T2("Print")}
+        <button onClick={handlePrintClick} disabled={!!pdfBusy}
+          style={{ padding: "8px 16px", borderRadius: 8, background: pdfBusy ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: pdfBusy ? "not-allowed" : "pointer" }}>
+          {pdfBusy ? T2("Generating PDF…") : "🖨 " + T2("Print")}
         </button>
       </div>
 
-      <div style={{ padding: "14px 18px", fontFamily: "Arial, Helvetica, sans-serif", color: "#000" }}>
+      <div className="menu-pdf-content" style={{ padding: "14px 18px", fontFamily: "Arial, Helvetica, sans-serif", color: "#000" }}>
         <div style={{ marginBottom: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: "1.5px solid #000", paddingBottom: 6, marginBottom: 8 }}>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{(event && event.guest) || T2("Function")}</div>
