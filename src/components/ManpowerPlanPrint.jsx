@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
-import { computeManpowerRow, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { computeManpowerRow, setLabelFor, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { resolvePkgName } from "../lib/eventItems.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
@@ -59,7 +59,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   var [baseRules, setBaseRules] = React.useState({});
   var [triggerRules, setTriggerRules] = React.useState([]);
   var [planByEvent, setPlanByEvent] = React.useState({}); // { [event_id]: { overrides, notes } }
-  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, value, startValue }
+  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry
   var [loadError, setLoadError] = React.useState(null);
   var cancelEditRef = React.useRef(false);
 
@@ -158,6 +158,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     return names;
   }
 
+  // `overrides` shape: { [counterKey]: number } for a whole-cell manual
+  // total (legacy, still supported for a counter whose formula missed
+  // something entirely), PLUS `overrides.lines: { [counterKey]: {
+  // [breakdownEntryKey]: number } }` for overriding one contributing entry
+  // at a time -- the two are mutually exclusive per counter (see
+  // saveOverride/saveLineOverride below): whichever was edited most
+  // recently wins and clears the other for that counter.
   function rowFor(ev) {
     var base = computeManpowerRow({
       dishNames: dishNamesFor(ev),
@@ -167,24 +174,37 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       pax: ev.pax,
     });
     var overrides = (planByEvent[ev.id] && planByEvent[ev.id].overrides) || {};
-    Object.keys(overrides).forEach(function (k) {
-      if (!base[k]) return;
-      // Keep the auto-computed breakdown visible even once the total is
-      // manually overridden -- a manual edit means "the formula's answer is
-      // wrong," not "forget how it was computed." (Per-line editing of each
-      // breakdown entry, so overriding one contributor doesn't erase the
-      // rest, is the planned next step.)
-      base[k] = Object.assign({}, base[k], { total: +overrides[k], overridden: true });
+    var lineOverrides = overrides.lines || {};
+    Object.keys(base).forEach(function (counterKey) {
+      var cell = base[counterKey];
+      var wholeOverride = overrides[counterKey];
+      var counterLines = lineOverrides[counterKey];
+      if (wholeOverride != null) {
+        // Keep the auto-computed breakdown visible even once the total is
+        // manually overridden -- a manual edit means "the formula's answer
+        // is wrong," not "forget how it was computed."
+        base[counterKey] = Object.assign({}, cell, { total: +wholeOverride, overridden: true });
+      } else if (counterLines && Object.keys(counterLines).length > 0) {
+        var anyOverridden = false;
+        var newBreakdown = cell.breakdown.map(function (b) {
+          if (b.key == null || !Object.prototype.hasOwnProperty.call(counterLines, b.key)) return b;
+          anyOverridden = true;
+          var headcount = +counterLines[b.key];
+          return Object.assign({}, b, {
+            headcount: headcount,
+            display: b.kind === "base" ? setLabelFor(b.key, headcount) : b.display,
+            overridden: true,
+          });
+        });
+        var newTotal = newBreakdown.reduce(function (sum, b) { return sum + (+b.headcount || 0); }, 0);
+        base[counterKey] = Object.assign({}, cell, { breakdown: newBreakdown, total: newTotal, overridden: anyOverridden });
+      }
     });
     return base;
   }
 
-  async function saveOverride(eventId, counterKey, value) {
+  async function persistOverrides(eventId, nextOverrides) {
     var previous = planByEvent[eventId];
-    var existing = (previous && previous.overrides) || {};
-    var nextOverrides = Object.assign({}, existing);
-    if (value === "" || value == null) delete nextOverrides[counterKey];
-    else nextOverrides[counterKey] = +value;
     setPlanByEvent(function (p) {
       var next = Object.assign({}, p);
       next[eventId] = { overrides: nextOverrides, notes: (p[eventId] && p[eventId].notes) || "" };
@@ -205,6 +225,41 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     }
   }
 
+  function saveOverride(eventId, counterKey, value) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var nextOverrides = Object.assign({}, existing);
+    if (value === "" || value == null) delete nextOverrides[counterKey];
+    else nextOverrides[counterKey] = +value;
+    // A freshly-typed whole-cell total replaces whatever line-level edits
+    // were underneath it -- there's no "the lines summed this way" story
+    // left once the user's just typed a number for the counter.
+    if (nextOverrides.lines && nextOverrides.lines[counterKey]) {
+      nextOverrides.lines = Object.assign({}, nextOverrides.lines);
+      delete nextOverrides.lines[counterKey];
+      if (Object.keys(nextOverrides.lines).length === 0) delete nextOverrides.lines;
+    }
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  function saveLineOverride(eventId, counterKey, lineKey, value) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var nextOverrides = Object.assign({}, existing);
+    // Editing one line means trusting the formula's bifurcation again, just
+    // correcting a single contributor -- drop any earlier whole-cell
+    // override for this counter so the breakdown's own sum drives the total.
+    delete nextOverrides[counterKey];
+    var existingLines = existing.lines || {};
+    var counterLines = Object.assign({}, existingLines[counterKey]);
+    if (value === "" || value == null) delete counterLines[lineKey];
+    else counterLines[lineKey] = +value;
+    var nextLines = Object.assign({}, existingLines);
+    if (Object.keys(counterLines).length === 0) delete nextLines[counterKey];
+    else nextLines[counterKey] = counterLines;
+    if (Object.keys(nextLines).length === 0) delete nextOverrides.lines;
+    else nextOverrides.lines = nextLines;
+    return persistOverrides(eventId, nextOverrides);
+  }
+
   function prettyDate(d) {
     try {
       var dp = String(d).split("-");
@@ -221,9 +276,6 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   }
   function cellTitle(breakdown) {
     return (breakdown || []).map(breakdownText).join("\n");
-  }
-  function cellInlineBreakdown(breakdown) {
-    return (breakdown || []).filter(function (b) { return b.kind !== "override"; }).map(breakdownText).join(", ");
   }
 
   // iOS running the app as an installed Home Screen app can't use
@@ -314,35 +366,76 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
-                      var isEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key;
+                      var isEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey == null;
                       return (
                         <td key={c.key} title={cellTitle(cell.breakdown)}
-                          onClick={function () { if (!isEditing) { cancelEditRef.current = false; setEditing({ eventId: ev.id, counterKey: c.key, value: String(cell.total), startValue: String(cell.total) }); } }}
-                          style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top", cursor: "pointer", background: cell.overridden ? "#FFF6D9" : "transparent" }}>
-                          {isEditing ? (
-                            <input autoFocus type="number" value={editing.value}
-                              onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
-                              onBlur={function () {
-                                if (!cancelEditRef.current && editing.value !== editing.startValue) saveOverride(ev.id, c.key, editing.value);
-                                setEditing(null);
-                              }}
-                              onKeyDown={function (e) {
-                                if (e.key === "Enter") e.target.blur();
-                                if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
-                              }}
-                              className="mpp-no-print"
-                              style={{ width: 44, fontSize: 11, padding: "2px 4px" }} />
-                          ) : (
-                            <span>
-                              {cell.total}
-                              {cell.overridden && <span className="mpp-no-print" style={{ fontSize: 8, color: "#A07A00", marginLeft: 4 }}>({PT("manual")})</span>}
-                              {c.key !== "other" && cell.breakdown && cell.breakdown.length > 0 && (
-                                <div style={{ fontSize: 8.5, color: "#555", marginTop: 2 }}>{cellInlineBreakdown(cell.breakdown)}</div>
-                              )}
-                              {c.key === "other" && cell.variety && cell.variety.length > 0 && (
-                                <div style={{ fontSize: 8.5, color: "#555", marginTop: 2 }}>{cell.variety.join(", ")}</div>
-                              )}
-                            </span>
+                          onClick={function () { if (!editing) { cancelEditRef.current = false; setEditing({ eventId: ev.id, counterKey: c.key, lineKey: null, value: String(cell.total), startValue: String(cell.total) }); } }}
+                          style={{ border: "1px solid #000", padding: "6px 26px 6px 8px", verticalAlign: "top", cursor: "pointer", background: cell.overridden ? "#FFF6D9" : "transparent", position: "relative" }}>
+                          {/* The total is a reference number once the breakdown is the primary,
+                              bigger-font content of the cell -- pinned to the corner instead of
+                              leading the cell. Still clickable/editable, still printed. */}
+                          <span style={{ position: "absolute", top: 4, right: 6, fontSize: 9.5, fontWeight: 700, color: cell.overridden ? "#A07A00" : "#888" }}>
+                            {isEditing ? (
+                              <input autoFocus type="number" value={editing.value}
+                                onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
+                                onBlur={function () {
+                                  if (!cancelEditRef.current && editing.value !== editing.startValue) saveOverride(ev.id, c.key, editing.value);
+                                  setEditing(null);
+                                }}
+                                onKeyDown={function (e) {
+                                  if (e.key === "Enter") e.target.blur();
+                                  if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
+                                }}
+                                className="mpp-no-print"
+                                style={{ width: 34, fontSize: 10, padding: "1px 3px" }} />
+                            ) : (
+                              <span>{cell.total}{cell.overridden && <span className="mpp-no-print">*</span>}</span>
+                            )}
+                          </span>
+                          {cell.breakdown && cell.breakdown.length > 0 && (
+                            <div style={{ fontSize: 11.5, color: "#222", lineHeight: 1.5 }}>
+                              {cell.breakdown.map(function (b, bi) {
+                                var isLineEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey === b.key;
+                                return (
+                                  <span key={b.key != null ? b.key : bi}>
+                                    {bi > 0 && ", "}
+                                    {isLineEditing ? (
+                                      <input autoFocus type="number" value={editing.value}
+                                        onClick={function (e) { e.stopPropagation(); }}
+                                        onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
+                                        onBlur={function () {
+                                          if (!cancelEditRef.current && editing.value !== editing.startValue) saveLineOverride(ev.id, c.key, b.key, editing.value);
+                                          setEditing(null);
+                                        }}
+                                        onKeyDown={function (e) {
+                                          if (e.key === "Enter") e.target.blur();
+                                          if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
+                                        }}
+                                        className="mpp-no-print"
+                                        style={{ width: 36, fontSize: 11, padding: "1px 3px" }} />
+                                    ) : (
+                                      <span
+                                        onClick={b.key == null ? undefined : function (e) {
+                                          e.stopPropagation();
+                                          cancelEditRef.current = false;
+                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: String(b.headcount), startValue: String(b.headcount) });
+                                        }}
+                                        style={b.key == null ? undefined : {
+                                          cursor: "pointer",
+                                          textDecoration: b.overridden ? "underline" : "none",
+                                          fontWeight: b.overridden ? 700 : 400,
+                                          color: b.overridden ? "#A07A00" : "inherit",
+                                        }}>
+                                        {breakdownText(b)}
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {c.key === "other" && cell.variety && cell.variety.length > 0 && (
+                            <div style={{ fontSize: 10, color: "#555", marginTop: 4, fontStyle: "italic" }}>{cell.variety.join(", ")}</div>
                           )}
                         </td>
                       );
@@ -356,7 +449,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           </table>
         )}
         <div className="mpp-no-print" style={{ fontSize: 10, color: "#999", marginTop: 10, fontStyle: "italic" }}>
-          {PT("Click any number to override it for this function. Hover a number to see how it was computed.")}
+          {PT("Click a total to override the whole cell, or click a line underneath it to override just that contributor. Hover a number to see how it was computed.")}
         </div>
       </div>
     </div>,

@@ -52,6 +52,14 @@ var SET_LABEL = {
   tandoor_fulka: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set fulka') : (staff + ' fulka crew'); },
 };
 
+// Recomputes a base-rule breakdown entry's "N set" display text for a
+// manually-overridden headcount (see ManpowerPlanPrint.jsx's per-line
+// override) -- without this, overriding e.g. "1 set fulka" to 4 people
+// would keep showing the stale "1 set fulka" label underneath it.
+export function setLabelFor(ruleKey, headcount) {
+  return SET_LABEL[ruleKey] ? SET_LABEL[ruleKey](headcount) : null;
+}
+
 function norm(s) { return String(s || '').trim().toLowerCase(); }
 
 function dishMatchesRule(dishNames, sectionsForDish, rule) {
@@ -99,7 +107,10 @@ export function computeManpowerRow(opts) {
     var counterKey = BASE_RULE_TO_COUNTER[ruleKey];
     result[counterKey].total += staff;
     var display = SET_LABEL[ruleKey] ? SET_LABEL[ruleKey](staff) : null;
-    result[counterKey].breakdown.push({ label: BASE_RULE_LABEL[ruleKey], display: display, headcount: staff, kind: 'base' });
+    // `key` is what a per-line manual override targets (see
+    // ManpowerPlanPrint.jsx's saveLineOverride) -- stable across renders
+    // since it's the rule's own identity, not its position in the array.
+    result[counterKey].breakdown.push({ key: ruleKey, label: BASE_RULE_LABEL[ruleKey], display: display, headcount: staff, kind: 'base' });
   });
 
   // 2. Dish/section-triggered add-ons, share_group rules fire at most once.
@@ -114,7 +125,9 @@ export function computeManpowerRow(opts) {
       if (!result[counterKey]) return; // unknown counter_key — ignore rather than throw
       var hc = +rule.headcount || 0;
       result[counterKey].total += hc;
-      result[counterKey].breakdown.push({ label: rule.label, headcount: hc, kind: 'trigger' });
+      // rule.id is the DB row's uuid; fall back to the label for callers
+      // (e.g. unit tests) that construct rule objects without one.
+      result[counterKey].breakdown.push({ key: rule.id != null ? rule.id : rule.label, label: rule.label, headcount: hc, kind: 'trigger' });
       if (rule.share_group) firedGroups[rule.share_group] = true;
     });
 
@@ -123,7 +136,7 @@ export function computeManpowerRow(opts) {
     return (sectionsForDish(d) || []).some(function (s) { return norm(s) === norm(chaatSection); });
   });
   result.chaat.total += chaatDishes.length;
-  result.chaat.breakdown.push({ label: chaatDishes.length + ' chaat dish(es)', headcount: chaatDishes.length, kind: 'count' });
+  result.chaat.breakdown.push({ key: 'chaat_count', label: chaatDishes.length + ' chaat dish(es)', headcount: chaatDishes.length, kind: 'count' });
 
   // 4. Fruit variety — informational only, never added to "other"'s total.
   var fruitDishes = dishNames.filter(function (d) {

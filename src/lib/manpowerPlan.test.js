@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeManpowerRow } from './manpowerPlan.js';
+import { computeManpowerRow, setLabelFor } from './manpowerPlan.js';
 
 // A tiny fake catalogue: dish name -> section names (ANY membership, same
 // shape sectionIdsFor would resolve in the real app, just pre-baked here so
@@ -101,6 +101,41 @@ describe('computeManpowerRow', () => {
     });
     expect(r.other.total).toBe(3); // fruit_base(325) only
     expect(r.other.variety).toEqual(['6 Indian + 6 Imported Fruits']);
+  });
+
+  it('gives every breakdown entry a stable key, so a per-line manual override can target one contributor without position-matching', () => {
+    const rules = [
+      rule('tandoor', 'Meerut', 'dish_pattern', 'meerut', 1, { id: 'rule-meerut', sort_order: 10 }),
+      rule('tandoor', 'Muradabadi Dal', 'dish_pattern', 'muradabadi', 1, { id: 'rule-muradabadi', sort_order: 20 }),
+    ];
+    const r = computeManpowerRow({
+      dishNames: ['Meerut Ka Seekh Kebab', 'Muradabadi Dal'],
+      sectionsForDish, baseRules: BASE_RULES, triggerRules: rules, pax: 325,
+    });
+    const keys = r.tandoor.breakdown.map(b => b.key);
+    expect(keys).toContain('tandoor_base');
+    expect(keys).toContain('tandoor_fulka');
+    expect(keys).toContain('rule-meerut');
+    expect(keys).toContain('rule-muradabadi');
+    expect(new Set(keys).size).toBe(keys.length); // all unique within the counter
+  });
+
+  it('falls back to the rule label as its key when a trigger rule has no id (e.g. a hand-built test fixture)', () => {
+    const rules = [rule('chinese', 'Sushi', 'dish_pattern', 'sushi', 2)];
+    const r = computeManpowerRow({ dishNames: ['Sushi Platter'], sectionsForDish, baseRules: {}, triggerRules: rules, pax: 0 });
+    expect(r.chinese.breakdown[0].key).toBe('Sushi');
+  });
+
+  it('gives the Chaat count entry a fixed key since it is not a rule row', () => {
+    const r = computeManpowerRow({ dishNames: ['Pani Puri'], sectionsForDish, baseRules: {}, triggerRules: [], pax: 0 });
+    expect(r.chaat.breakdown[0].key).toBe('chaat_count');
+  });
+
+  it('setLabelFor recomputes the "N set" display text for an overridden headcount', () => {
+    expect(setLabelFor('tandoor_base', 8)).toBe('4 set');
+    expect(setLabelFor('tandoor_fulka', 4)).toBe('2 set fulka');
+    expect(setLabelFor('tandoor_base', 5)).toBe('5 tandoor crew'); // odd headcount, no clean set
+    expect(setLabelFor('snacks_base', 6)).toBeNull(); // snacks has no set concept
   });
 
   it('ignores an inactive rule', () => {
