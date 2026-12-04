@@ -13,7 +13,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { C } from '../data/constants.js';
-import { localDateStr } from '../utils/helpers.js';
+import { localDateStr, isIOSPrintBlocked } from '../utils/helpers.js';
+import { exportPrintNodesToPdf } from '../utils/pdfExport.js';
 import { SALES_DEPTS, DEPT_CONFIGS, isDefaultConfigValue } from '../data/salesConfig.js';
 import { TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
 import { resolveDishDiet, getAllDishes } from '../data/recipeData.js';
@@ -226,19 +227,40 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     var snapshot = { fp: fpSnapshotMap, dishNames: Array.from(currentDishNames), dishPlacement: currentDishPlacement };
     Promise.resolve(onAckChef(snapshot)).finally(function(){ setAcking(false); });
   }
+  // Shared with both "Print → Save as PDF"'s filename suggestion (via
+  // document.title, below) and the iOS PDF-download fallback's own filename
+  // — the fallback below only matters for that second use (a download needs
+  // SOME filename; document.title is left alone when this is empty, same as
+  // before).
+  var pdfNameParts = [event && event.guest, event && event.date, event && event.type,
+    (event && event.pax != null) ? (event.pax + 'pax') : null, 'FP'].filter(Boolean)
+    .join('_').replace(/[\\/:*?"<>|]/g, '-').trim();
+  var pdfFileBase = pdfNameParts || 'function-plan';
+
   // Browsers suggest document.title as the filename for "Print → Save as PDF",
   // so this is the one lever that controls what the chef/sales actually sees
   // in that Save dialog — set it for as long as this view is on screen, then
   // put the tab's real title back.
   useEffect(function(){
     var prevTitle = document.title;
-    var parts = [event && event.guest, event && event.date, event && event.type,
-      (event && event.pax != null) ? (event.pax + 'pax') : null, 'FP'].filter(Boolean);
-    var name = parts.join('_').replace(/[\\/:*?"<>|]/g, '-').trim();
-    if (name) document.title = name;
+    if (pdfNameParts) document.title = pdfNameParts;
     return function(){ document.title = prevTitle; };
   // eslint-disable-next-line
   }, []);
+
+  // iOS running the app as an installed Home Screen app can't use
+  // window.print() at all — falls back to generating a PDF client-side and
+  // handing it to the user instead (see isIOSPrintBlocked's own comment).
+  var [pdfBusy, setPdfBusy] = useState(false);
+  function handlePrintClick() {
+    if (!isIOSPrintBlocked()) { window.print(); return; }
+    var node = document.querySelector('.fp-print-root .fp-pdf-content');
+    if (!node) return;
+    setPdfBusy(true);
+    exportPrintNodesToPdf([node], { filename: pdfFileBase + '.pdf', orientation: 'portrait' })
+      .catch(function () { alert(T2("Couldn't generate the PDF. Please try again.")); })
+      .then(function () { setPdfBusy(false); });
+  }
 
   // ── Right-column bullets, grouped the same way FunctionPlanTab.jsx's own
   // panels group these fields (Food Preference, Timings, Room Info, Equipment
@@ -734,13 +756,13 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
           style={{ padding: "8px 16px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function(){ window.print(); }}
-          style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-          🖨 {T2("Print")}
+        <button onClick={handlePrintClick} disabled={!!pdfBusy}
+          style={{ padding: "8px 16px", borderRadius: 8, background: pdfBusy ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: pdfBusy ? "not-allowed" : "pointer" }}>
+          {pdfBusy ? T2("Generating PDF…") : "🖨 " + T2("Print")}
         </button>
       </div>
 
-      <div style={{ maxWidth: 820, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
+      <div className="fp-pdf-content" style={{ maxWidth: 820, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
         <div style={{ textAlign: "center", marginBottom: 18 }}>
           <div style={{ fontSize: 18, fontWeight: 700 }}>Ambria Cuisines</div>
           <div style={{ fontSize: 8, color: "#555" }}>{T2("Function Plan")}</div>

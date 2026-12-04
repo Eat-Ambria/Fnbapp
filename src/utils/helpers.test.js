@@ -4,8 +4,8 @@
 // step and watch it undo itself. Nothing undid it — the write was overwritten
 // by a stale copy. Every case below is one of the ways that happened.
 
-import { describe, it, expect } from 'vitest';
-import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName } from './helpers.js';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName, isIOSPrintBlocked } from './helpers.js';
 
 // transliterateName loads the Sanscript library via a module-level async
 // import, so it may not be ready on the very first call in a fresh test
@@ -252,6 +252,62 @@ describe('isSessionAuthError', () => {
   it('is false for null/undefined', () => {
     expect(isSessionAuthError(null)).toBe(false);
     expect(isSessionAuthError(undefined)).toBe(false);
+  });
+});
+
+// isIOSPrintBlocked — gates window.print() (which silently no-ops on iOS
+// when the app is installed to the Home Screen) in favor of a PDF-download
+// fallback. This suite runs under vitest's default Node environment (no
+// `window` global — isIOSPrintBlocked's own `typeof window !== 'undefined'`
+// guard handles that in production under a real browser), so every case
+// here is driven through navigator.standalone, the primary iOS-specific
+// signal, rather than the window.matchMedia fallback.
+describe('isIOSPrintBlocked', () => {
+  var origUA, origPlatform, origMaxTouch, origStandalone;
+  beforeEach(() => {
+    origUA = navigator.userAgent;
+    origPlatform = navigator.platform;
+    origMaxTouch = navigator.maxTouchPoints;
+    origStandalone = navigator.standalone;
+  });
+  afterEach(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
+    Object.defineProperty(navigator, 'platform', { value: origPlatform, configurable: true });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: origMaxTouch, configurable: true });
+    if (origStandalone === undefined) { delete navigator.standalone; }
+    else { Object.defineProperty(navigator, 'standalone', { value: origStandalone, configurable: true }); }
+  });
+  function stubNav({ ua, platform, maxTouchPoints, standalone }) {
+    Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
+    Object.defineProperty(navigator, 'platform', { value: platform, configurable: true });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: maxTouchPoints || 0, configurable: true });
+    if (standalone === undefined) { delete navigator.standalone; }
+    else { Object.defineProperty(navigator, 'standalone', { value: standalone, configurable: true }); }
+  }
+
+  it('is true for an iPhone installed to the Home Screen', () => {
+    stubNav({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit', platform: 'iPhone', standalone: true });
+    expect(isIOSPrintBlocked()).toBe(true);
+  });
+
+  it('is true for an iPad reporting as "MacIntel" (real iPadOS UA quirk), detected via maxTouchPoints', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit', platform: 'MacIntel', maxTouchPoints: 5, standalone: true });
+    expect(isIOSPrintBlocked()).toBe(true);
+  });
+
+  it('is false for the same iPhone in a normal Safari tab (not installed)', () => {
+    stubNav({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit', platform: 'iPhone', standalone: false });
+    expect(isIOSPrintBlocked()).toBe(false);
+  });
+
+  it('is false for a real Mac desktop (MacIntel with no touch points), even if standalone-like state leaked in', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit', platform: 'MacIntel', maxTouchPoints: 0, standalone: true });
+    expect(isIOSPrintBlocked()).toBe(false);
+  });
+
+  it('is false for an installed Android PWA — only iOS is affected by this WebKit limitation', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit Chrome Mobile', platform: 'Linux armv8l', standalone: true });
+    expect(isIOSPrintBlocked()).toBe(false);
   });
 });
 

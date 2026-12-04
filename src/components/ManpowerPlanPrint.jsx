@@ -22,6 +22,8 @@ import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
 import { computeManpowerRow, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { resolvePkgName } from "../lib/eventItems.js";
+import { isIOSPrintBlocked } from "../utils/helpers.js";
+import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 
 function pkgNameFor(ev) {
   var raw = ev.menu_package || ev.menuPackage || "";
@@ -212,6 +214,21 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     return (breakdown || []).filter(function (b) { return b.kind !== "override"; }).map(breakdownText).join(", ");
   }
 
+  // iOS running the app as an installed Home Screen app can't use
+  // window.print() at all — falls back to generating a PDF client-side and
+  // handing it to the user instead (see isIOSPrintBlocked's own comment).
+  var [pdfBusy, setPdfBusy] = React.useState(false);
+  function handlePrintClick() {
+    if (loading || loadError) return;
+    if (!isIOSPrintBlocked()) { window.print(); return; }
+    var node = document.querySelector('.mpp-print-root .mpp-pdf-content');
+    if (!node) return;
+    setPdfBusy(true);
+    exportPrintNodesToPdf([node], { filename: 'manpower-plan-' + date + '.pdf', orientation: 'landscape' })
+      .catch(function () { alert(PT("Couldn't generate the PDF. Please try again.")); })
+      .then(function () { setPdfBusy(false); });
+  }
+
   return createPortal(
     <div className="mpp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
       <style>{"@page { size: A4 landscape; margin: 10mm; } @media print { body * { visibility: hidden !important; } .mpp-print-root, .mpp-print-root * { visibility: visible !important; } .mpp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mpp-no-print { display: none !important; } table.mpp-table { page-break-inside: auto; } table.mpp-table thead { display: table-header-group; } table.mpp-table tr { page-break-inside: avoid; } }"}</style>
@@ -221,13 +238,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {PT("Close")}
         </button>
-        <button onClick={function () { if (!loading && !loadError) window.print(); }} disabled={!!loading || !!loadError}
-          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || loadError) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || loadError) ? "not-allowed" : "pointer" }}>
-          🖨 {PT("Print")}
+        <button onClick={handlePrintClick} disabled={!!loading || !!loadError || !!pdfBusy}
+          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || loadError || pdfBusy) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || loadError || pdfBusy) ? "not-allowed" : "pointer" }}>
+          {pdfBusy ? PT("Generating PDF…") : "🖨 " + PT("Print")}
         </button>
       </div>
 
-      <div style={{ padding: "22px 20px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
+      <div className="mpp-pdf-content" style={{ padding: "22px 20px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
         <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
         <div style={{ fontSize: 11, color: "#555", marginBottom: 14 }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
 

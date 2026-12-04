@@ -41,6 +41,7 @@ const HI = {
   "Scope":"कार्यक्षेत्र","Combined":"संयुक्त","Day":"दिन","Functions":"फंक्शन",
   "No SOP-mapped dishes on this day's menus yet.":"इस दिन के मेनू में अभी तक कोई SOP-मैप्ड व्यंजन नहीं है।",
   "Loading this day's dish list…":"इस दिन की डिश सूची लोड हो रही है…","contd.":"जारी","Page":"पेज",
+  "Generating PDF…":"पीडीएफ़ बन रही है…","Nothing to print yet.":"अभी प्रिंट करने के लिए कुछ नहीं है।","Couldn't generate the PDF. Please try again.":"पीडीएफ़ नहीं बन पाई। कृपया फिर से कोशिश करें।",
   "Still loading this day's dish list":"इस दिन की डिश सूची अभी भी लोड हो रही है",
   "Special:":"विशेष:","Extras from Sales:":"सेल्स एक्सट्रा:","Extras:":"एक्सट्रा:",
   "veg":"वेज","non-veg":"नॉन-वेज","prep done":"तैयारी हुई",

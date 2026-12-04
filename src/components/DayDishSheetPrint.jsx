@@ -13,6 +13,8 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
 import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
+import { isIOSPrintBlocked } from "../utils/helpers.js";
+import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -56,6 +58,20 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // be set to) — defaults to English, chef picks Hindi per print.
   var [printLang, setPrintLang] = React.useState("en");
   var PT = function (s) { return T(s, printLang); };
+  // iOS running the app as an installed Home Screen app can't use
+  // window.print() at all (see isIOSPrintBlocked's own comment) — falls back
+  // to generating a PDF client-side and handing it to the user instead.
+  var [pdfBusy, setPdfBusy] = React.useState(false);
+  function handlePrintClick() {
+    if (loading) return;
+    if (!isIOSPrintBlocked()) { window.print(); return; }
+    var pages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page'));
+    if (pages.length === 0) { alert(T2("Nothing to print yet.")); return; }
+    setPdfBusy(true);
+    exportPrintNodesToPdf(pages, { filename: 'day-sheet-' + date + '.pdf', orientation: 'portrait' })
+      .catch(function () { alert(T2("Couldn't generate the PDF. Please try again.")); })
+      .then(function () { setPdfBusy(false); });
+  }
   // Session (Lunch/Dinner/Sundowner/...) comes off the raw LMS import, same
   // fiscd_session/chcd_session fields + fallback order FunctionPlanPrintView.jsx
   // already reads for its own SESSION cell — a venue contract names it
@@ -128,10 +144,10 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function () { if (!loading) window.print(); }} disabled={!!loading}
+        <button onClick={handlePrintClick} disabled={!!loading || !!pdfBusy}
           title={loading ? T2("Still loading this day's dish list") : undefined}
-          style={{ padding: "8px 16px", borderRadius: 8, background: loading ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}>
-          🖨 {T2("Print")}
+          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || pdfBusy) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || pdfBusy) ? "not-allowed" : "pointer" }}>
+          {pdfBusy ? T2("Generating PDF…") : "🖨 " + T2("Print")}
         </button>
       </div>
 
@@ -350,7 +366,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   // is always orderedGroups[0]'s own first chunk.
                   var isVeryFirstChunk = gi === 0 && ci === 0;
                   return (
-                <div key={g.cat.id + '-' + ci} style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
+                <div key={g.cat.id + '-' + ci} className="dds-pdf-page" style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
                   {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("Page") + " " + (ci + 1) + ")" : ""))}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
                     {chunk.map(function (entry) {
