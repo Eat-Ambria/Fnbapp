@@ -12,7 +12,16 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
-import { dishLabel } from "../data/recipeData.js";
+import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
+
+// Veg first, then egg, then unclassified, then non-veg — same convention
+// FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
+// never guesses from the name, so an unclassified dish sits in its own
+// bucket rather than being silently called veg or non-veg.
+function dietRank(name) {
+  var v = resolveDishDiet(name);
+  return v === 'veg' ? 0 : v === 'egg' ? 1 : v === 'nonveg' ? 3 : 2;
+}
 
 function FCell({ value, label, last, wide }) {
   return (
@@ -276,7 +285,11 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             // to be filtered into g.items first.
             groups.sort(function (a, b) { return a.order - b.order || String(a.key).localeCompare(String(b.key)); });
             groups.forEach(function (g) {
-              g.items.sort(function (a, b) { return a.subOrder !== b.subOrder ? a.subOrder - b.subOrder : a.name.localeCompare(b.name); });
+              g.items.sort(function (a, b) {
+                if (a.subOrder !== b.subOrder) return a.subOrder - b.subOrder;
+                var dr = dietRank(a.name) - dietRank(b.name);
+                return dr !== 0 ? dr : a.name.localeCompare(b.name);
+              });
             });
             return groups;
           }
@@ -338,7 +351,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   var isVeryFirstChunk = gi === 0 && ci === 0;
                   return (
                 <div key={g.cat.id + '-' + ci} style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
-                  {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("contd.") + ")" : ""))}
+                  {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("Page") + " " + (ci + 1) + ")" : ""))}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
                     {chunk.map(function (entry) {
                       var ev = entry.ev, groups = entry.groups;
