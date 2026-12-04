@@ -3,7 +3,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { C, OPS_IMG_BASE } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, safeArr, safeNum, TOMORROW, categorizeIngredientWithOverride, INGR_CATEGORY_ORDER, normIngName, isIOSPrintBlocked } from '../utils/helpers.js';
+import { TODAY, safeArr, safeNum, TOMORROW, categorizeIngredientWithOverride, INGR_CATEGORY_ORDER, normIngName } from '../utils/helpers.js';
 import { MENU_PACKAGES } from '../data/menuPackages.js';
 import { Card, Btn, Chip, SectionHeader } from './SharedUI.jsx';
 import { dbLoad, dbUpsert, dbDelete, dbRpc } from '../lib/db.js';
@@ -4009,7 +4009,7 @@ function StoreModule({events, lang="en", currentUser=null}) {
           <div style={{position:"fixed",inset:0,zIndex:9999,background:"#fff",overflow:"auto"}}>
             <style>{"@media print { .ol-print-toolbar{display:none !important;} .ol-print-page{page-break-after:always;} .ol-print-page:last-child{page-break-after:auto;} }"}</style>
             <div className="ol-print-toolbar" style={{position:"sticky",top:0,background:"#fff",borderBottom:"1px solid #ddd",padding:"10px 16px",display:"flex",justifyContent:"flex-end",gap:8,zIndex:1}}>
-              <button onClick={()=>{ if (isIOSPrintBlocked()) { alert(T2("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }} style={{padding:"8px 16px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
+              <button onClick={()=>window.print()} style={{padding:"8px 16px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
               <button onClick={()=>setPrintReq(null)} style={{padding:"8px 16px",borderRadius:8,background:"#eee",border:"none",fontSize:13,fontWeight:700,cursor:"pointer",color:"#333"}}>{T2("Close")}</button>
             </div>
             {toPrint.length===0&&<div style={{padding:40,textAlign:"center",color:"#888"}}>{T2("Nothing to print.")}</div>}

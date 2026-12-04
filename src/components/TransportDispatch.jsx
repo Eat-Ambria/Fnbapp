@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { C, VEHICLES, COLD_ITEMS, AMBRIA_VENUES } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, TOMORROW, DAY_AFTER, safeArr, safePct, calcDispatch, localDateStr, isIOSPrintBlocked } from '../utils/helpers.js';
+import { TODAY, TOMORROW, DAY_AFTER, safeArr, safePct, calcDispatch, localDateStr } from '../utils/helpers.js';
 import { Card, Btn, Chip } from './SharedUI.jsx';
 import { dbLoad, dbUpsert, dbDelete, dbSubscribe } from '../lib/db.js';
 import { getCatIdForDish, RECIPE_DB } from '../data/recipeData.js';
@@ -996,7 +996,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
               </div>
 
               <div className="td-challan-hide" style={{display:"flex",gap:8,marginTop:20}}>
-                <button onClick={()=>{ if (isIOSPrintBlocked()) { alert(T2("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }} style={{flex:1,padding:"10px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
+                <button onClick={()=>window.print()} style={{flex:1,padding:"10px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
                 <button onClick={()=>setChallanFor(null)} style={{flex:1,padding:"10px",borderRadius:8,background:"#eee",border:"none",fontWeight:700,cursor:"pointer",color:"#333"}}>{T2("Close")}</button>
               </div>
             </div>

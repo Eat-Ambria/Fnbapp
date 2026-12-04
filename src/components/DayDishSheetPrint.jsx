@@ -13,7 +13,6 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
 import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
-import { isIOSPrintBlocked } from "../utils/helpers.js";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -129,7 +128,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function () { if (loading) return; if (isIOSPrintBlocked()) { alert(PT("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }} disabled={!!loading}
+        <button onClick={function () { if (!loading) window.print(); }} disabled={!!loading}
           title={loading ? T2("Still loading this day's dish list") : undefined}
           style={{ padding: "8px 16px", borderRadius: 8, background: loading ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer" }}>
           🖨 {T2("Print")}

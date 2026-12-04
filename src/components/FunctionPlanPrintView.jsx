@@ -13,7 +13,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { C } from '../data/constants.js';
-import { localDateStr, isIOSPrintBlocked } from '../utils/helpers.js';
+import { localDateStr } from '../utils/helpers.js';
 import { SALES_DEPTS, DEPT_CONFIGS, isDefaultConfigValue } from '../data/salesConfig.js';
 import { TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
 import { resolveDishDiet, getAllDishes } from '../data/recipeData.js';
@@ -734,7 +734,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
           style={{ padding: "8px 16px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function(){ if (isIOSPrintBlocked()) { alert(T2("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }}
+        <button onClick={function(){ window.print(); }}
           style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
           🖨 {T2("Print")}
         </button>

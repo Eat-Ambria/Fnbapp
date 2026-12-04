@@ -4,8 +4,8 @@
 // step and watch it undo itself. Nothing undid it — the write was overwritten
 // by a stale copy. Every case below is one of the ways that happened.
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName, isIOSPrintBlocked } from './helpers.js';
+import { describe, it, expect } from 'vitest';
+import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName } from './helpers.js';
 
 // transliterateName loads the Sanscript library via a module-level async
 // import, so it may not be ready on the very first call in a fresh test
@@ -419,52 +419,5 @@ describe('stepDone', () => {
 
   it('an empty subs array is treated the same as no subs at all', () => {
     expect(stepDone({ manual: { 0: true } }, 0, { subs: [] })).toBe(true);
-  });
-});
-
-// isIOSPrintBlocked — window.print() is a silent no-op on iOS when the app
-// is running standalone (added to the Home Screen), since there is no Safari
-// chrome left to host the print sheet. Reported as "can't print any sheet on
-// iOS." Must fire for an installed iOS home-screen app, and must NOT fire for
-// ordinary mobile Safari (not installed) or an installed Android/desktop PWA,
-// which both go through a real print pipeline.
-describe('isIOSPrintBlocked', () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
-
-  function stubEnv({ ua, platform, maxTouchPoints, standalone, displayModeStandalone }) {
-    vi.stubGlobal('navigator', {
-      userAgent: ua || '',
-      platform: platform || '',
-      maxTouchPoints: maxTouchPoints || 0,
-      standalone: standalone,
-    });
-    vi.stubGlobal('window', {
-      matchMedia: function (q) { return { matches: q === '(display-mode: standalone)' && !!displayModeStandalone }; },
-    });
-  }
-
-  it('iPhone, added to Home Screen (navigator.standalone true) — blocked', () => {
-    stubEnv({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', standalone: true });
-    expect(isIOSPrintBlocked()).toBe(true);
-  });
-
-  it('iPhone, opened as a normal Safari tab (standalone false) — not blocked', () => {
-    stubEnv({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', standalone: false });
-    expect(isIOSPrintBlocked()).toBe(false);
-  });
-
-  it('iPadOS reporting as MacIntel with touch points — blocked when standalone', () => {
-    stubEnv({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6)', platform: 'MacIntel', maxTouchPoints: 5, displayModeStandalone: true });
-    expect(isIOSPrintBlocked()).toBe(true);
-  });
-
-  it('a real Mac (MacIntel, no touch points) is never treated as iOS', () => {
-    stubEnv({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6)', platform: 'MacIntel', maxTouchPoints: 0, displayModeStandalone: true });
-    expect(isIOSPrintBlocked()).toBe(false);
-  });
-
-  it('an installed Android PWA is never treated as iOS, even in standalone mode', () => {
-    stubEnv({ ua: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l', displayModeStandalone: true });
-    expect(isIOSPrintBlocked()).toBe(false);
   });
 });

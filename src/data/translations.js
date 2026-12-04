@@ -41,7 +41,6 @@ const HI = {
   "Scope":"कार्यक्षेत्र","Combined":"संयुक्त","Day":"दिन","Functions":"फंक्शन",
   "No SOP-mapped dishes on this day's menus yet.":"इस दिन के मेनू में अभी तक कोई SOP-मैप्ड व्यंजन नहीं है।",
   "Loading this day's dish list…":"इस दिन की डिश सूची लोड हो रही है…","contd.":"जारी","Page":"पेज",
-  "Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.":"iOS पर यहाँ प्रिंटिंग काम नहीं करती। इस शीट को प्रिंट करने के लिए ऐप को Safari में खोलें (होम स्क्रीन आइकन से नहीं)।",
   "Still loading this day's dish list":"इस दिन की डिश सूची अभी भी लोड हो रही है",
   "Special:":"विशेष:","Extras from Sales:":"सेल्स एक्सट्रा:","Extras:":"एक्सट्रा:",
   "veg":"वेज","non-veg":"नॉन-वेज","prep done":"तैयारी हुई",

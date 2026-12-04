@@ -15,7 +15,6 @@ import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
 import { K } from '../utils/theme.js';
 import { Icon } from './KitchenUI.jsx';
-import { isIOSPrintBlocked } from '../utils/helpers.js';
 
 // ── Palette ───────────────────────────────────────────────────────────────
 // Sampled from the printed menu rather than matched by eye: the cream is the
@@ -548,10 +547,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   }
   var showMarkSent = currentStatus === 'draft' && !sentJust;
 
-  function handlePrint() {
-    if (isIOSPrintBlocked()) { alert(T2("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; }
-    window.print();
-  }
+  function handlePrint() { window.print(); }
 
   var barBtn = {
     display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 15px",

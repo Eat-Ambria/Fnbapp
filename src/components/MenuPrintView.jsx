@@ -24,7 +24,6 @@ import { createPortal } from "react-dom";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { resolveDishHindi, getCatForDish, RECIPE_DB } from '../data/recipeData.js';
-import { isIOSPrintBlocked } from '../utils/helpers.js';
 
 export function MenuPrintView({ event, dishItems, onClose }) {
   // The sheet's own language is asked explicitly every time it's opened,
@@ -141,7 +140,7 @@ export function MenuPrintView({ event, dishItems, onClose }) {
           style={{ padding: "8px 16px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={function(){ if (isIOSPrintBlocked()) { alert(T2("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }}
+        <button onClick={function(){ window.print(); }}
           style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
           🖨 {T2("Print")}
         </button>
