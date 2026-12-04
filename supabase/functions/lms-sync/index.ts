@@ -725,6 +725,15 @@ Deno.serve(async (req) => {
 
     const finalEvents = Array.from(deduped.values()).filter((ev) => !deletedIds.has(ev.id));
 
+    // Every event in this run's fetch is, by definition, confirmed present in
+    // LMS right now -- clear any earlier "missing from a fetch" flag (see the
+    // cleanup pass below) so a transient truncation/visibility blip doesn't
+    // leave a function stuck looking possibly-cancelled forever once it comes
+    // back. Set on every row here (not just previously-flagged ones) so it
+    // rides along through whichever of the three write paths below each row
+    // takes (insert / safe update / customized-preserve update).
+    finalEvents.forEach((ev) => { ev.lms_missing_since = null; });
+
     console.log(`Events to upsert: ${finalEvents.length} (skipped: ${skipped}, tombstoned: ${deduped.size - finalEvents.length})`);
 
     // ── Upsert in batches of 50, never clobbering an admin-customized menu ──
@@ -961,6 +970,32 @@ Deno.serve(async (req) => {
     const deleted = 0;
     if (toDelete.length > 0) {
       console.warn(`${toDelete.length} previously-synced event(s) were NOT in this run's LMS fetch -- NOT auto-deleting (disabled, see comment above). Review manually if any are genuinely cancelled: ${toDelete.join(", ")}`);
+      // Persist this as a "possibly cancelled, review and delete" signal
+      // Booked Functions can actually show a human (see lms_missing_since's
+      // own migration comment) -- but ONLY on a non-truncated run. A
+      // truncated fetch's "missing" list is exactly the kind of false
+      // positive this whole safeguard exists to protect against (see
+      // MAX_PAGES's comment up top): flagging real, non-cancelled events
+      // here would turn a silently-wrong signal into a human confidently
+      // deleting live data. First-detected time is preserved across runs
+      // (only rows not already flagged get written) so the badge says how
+      // long this has actually been missing, not just "as of the last run".
+      if (!fetchTruncated) {
+        const { data: alreadyFlagged } = await sb
+          .from("events")
+          .select("id")
+          .in("id", toDelete)
+          .not("lms_missing_since", "is", null);
+        const alreadyFlaggedIds = new Set((alreadyFlagged || []).map((r: any) => r.id));
+        const toFlag = toDelete.filter((id) => !alreadyFlaggedIds.has(id));
+        if (toFlag.length > 0) {
+          const { error: flagErr } = await sb.from("events").update({ lms_missing_since: new Date().toISOString() }).in("id", toFlag);
+          if (flagErr) console.error("Flag missing-from-LMS error:", flagErr);
+          else console.log(`Flagged ${toFlag.length} event(s) as missing-from-LMS (possibly cancelled): ${toFlag.join(", ")}`);
+        }
+      } else {
+        console.warn("Fetch was truncated this run -- skipping missing-from-LMS flagging entirely (see comment above).");
+      }
     }
 
     // ── Update sync log ──

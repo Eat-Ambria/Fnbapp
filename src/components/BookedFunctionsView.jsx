@@ -175,6 +175,16 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
     return { by: row.chef_ack_by, at: row.chef_ack_at };
   }
 
+  // lms-sync flags an LMS-sourced event here (events.lms_missing_since) when
+  // it's been missing from the LMS fetch -- auto-delete on that signal is
+  // permanently disabled (see lms-sync's own comment: wrong three times in
+  // one day, each time destroying real data with no recovery), so this is
+  // only ever a "go check LMS, then delete from Dashboard yourself if it's
+  // really gone" flag for a human, never a claim that it's confirmed cancelled.
+  function lmsMissingSince(ev) {
+    return ev.lms_missing_since || null;
+  }
+
   function openMenuBuilder(ev, tab) {
     if (tab !== 'fp' && !isAdmin) return; // menu edits are admin-only from this list
     setMenuBuilderTab(tab || 'items');
@@ -404,6 +414,12 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 14.5, color: C.text }}>{ev.guest || T2("Function")}</div>
                     <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{ev.type || '—'}</div>
+                    {lmsMissingSince(ev) && (
+                      <div title={T2("Missing from LMS since") + ' ' + new Date(lmsMissingSince(ev)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + '. ' + T2("Confirm in LMS, then delete from the Dashboard if it's really cancelled.")}
+                        style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 5, padding: "2px 9px", borderRadius: 20, fontSize: 10.5, fontWeight: 700, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, whiteSpace: "nowrap" }}>
+                        ⚠ {T2("Possibly cancelled (LMS)")}
+                      </div>
+                    )}
                   </div>
                   <span style={{ fontSize: 10.5, fontWeight: 700, padding: "3px 9px", borderRadius: 20, color: fpSt.color, background: fpSt.bg, border: "1px solid " + fpSt.border, whiteSpace: "nowrap" }}>
                     {T2("FP")}: {fpSt.label}
@@ -504,6 +520,12 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                 <div>
                   <div style={{ fontWeight: 700 }}>{ev.guest || T2("Function")}</div>
                   <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{ev.type || '—'}</div>
+                  {lmsMissingSince(ev) && (
+                    <div title={T2("Missing from LMS since") + ' ' + new Date(lmsMissingSince(ev)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + '. ' + T2("Confirm in LMS, then delete from the Dashboard if it's really cancelled.")}
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, padding: "2px 8px", borderRadius: 20, fontSize: 10.5, fontWeight: 700, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, whiteSpace: "nowrap" }}>
+                      ⚠ {T2("Possibly cancelled (LMS)")}
+                    </div>
+                  )}
                 </div>
                 <div style={{ fontSize: 12 }}>{ev.venue || '—'}</div>
                 <div style={{ fontSize: 12 }}>{ev.date || <span style={{color:C.muted}}>—</span>}</div>
