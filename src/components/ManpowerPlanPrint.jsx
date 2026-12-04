@@ -30,6 +30,16 @@ function pkgNameFor(ev) {
   return resolvePkgName(raw) || raw;
 }
 
+// The specific lawn/hall within the venue property (e.g. "EMERALD LAWN +
+// GLASS HOUSE" at "Manaktala Farm") -- only carried on events.lms_raw.address1,
+// with events.odc_location as the ODC-contract equivalent (see
+// FunctionPlanPrintView.jsx's own subVenue/addressValue split).
+function subVenueFor(ev) {
+  var raw = ev.lms_raw || {};
+  function clean(v) { return (v && String(v).trim()) || ""; }
+  return clean(raw.address1) || clean(ev.odc_location);
+}
+
 function parseBaseRules(rows) {
   var map = {};
   (rows || []).forEach(function (r) {
@@ -272,9 +282,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
             <tbody>
               {(dateEvs || []).map(function (ev) {
                 var row = rowFor(ev);
+                var subVenue = subVenueFor(ev);
                 return (
                   <tr key={ev.id}>
-                    <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, verticalAlign: "top" }}>{ev.venue || ""}</td>
+                    <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, verticalAlign: "top" }}>
+                      {ev.venue || ""}
+                      {subVenue && <div style={{ fontSize: 8.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{subVenue}</div>}
+                    </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
                       var isEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key;
