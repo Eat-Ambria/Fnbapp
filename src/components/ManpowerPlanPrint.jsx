@@ -169,10 +169,12 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     var overrides = (planByEvent[ev.id] && planByEvent[ev.id].overrides) || {};
     Object.keys(overrides).forEach(function (k) {
       if (!base[k]) return;
-      base[k] = Object.assign({}, base[k], {
-        total: +overrides[k], overridden: true,
-        breakdown: [{ label: "Manual override", kind: "override", headcount: +overrides[k] }],
-      });
+      // Keep the auto-computed breakdown visible even once the total is
+      // manually overridden -- a manual edit means "the formula's answer is
+      // wrong," not "forget how it was computed." (Per-line editing of each
+      // breakdown entry, so overriding one contributor doesn't erase the
+      // rest, is the planned next step.)
+      base[k] = Object.assign({}, base[k], { total: +overrides[k], overridden: true });
     });
     return base;
   }
@@ -239,6 +241,17 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       .then(function () { setPdfBusy(false); });
   }
 
+  // Computed once per render and reused by both the header's day-total and
+  // the table body, so the two never disagree.
+  var rowsByEvent = {};
+  if (!loading && !loadError) {
+    (dateEvs || []).forEach(function (ev) { rowsByEvent[ev.id] = rowFor(ev); });
+  }
+  var dayTotal = Object.keys(rowsByEvent).reduce(function (sum, id) {
+    var row = rowsByEvent[id];
+    return sum + MANPOWER_COUNTERS.reduce(function (s, c) { return s + ((row[c.key] && row[c.key].total) || 0); }, 0);
+  }, 0);
+
   return createPortal(
     <div className="mpp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
       <style>{"@page { size: A4 landscape; margin: 10mm; } @media print { body * { visibility: hidden !important; } .mpp-print-root, .mpp-print-root * { visibility: visible !important; } .mpp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mpp-no-print { display: none !important; } table.mpp-table { page-break-inside: auto; } table.mpp-table thead { display: table-header-group; } table.mpp-table tr { page-break-inside: avoid; } }"}</style>
@@ -255,8 +268,18 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       </div>
 
       <div className="mpp-pdf-content" style={{ padding: "22px 20px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
-        <div style={{ fontSize: 11, color: "#555", marginBottom: 14 }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
+            <div style={{ fontSize: 11, color: "#555" }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
+          </div>
+          {!loading && !loadError && (dateEvs || []).length > 0 && (
+            <div style={{ textAlign: "right" }}>
+              <div style={{ fontSize: 9.5, color: "#777", textTransform: "uppercase", letterSpacing: ".3px" }}>{PT("Total manpower (day)")}</div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>{dayTotal}</div>
+            </div>
+          )}
+        </div>
 
         {loading && <div style={{ fontSize: 11, color: "#777", fontStyle: "italic" }}>{PT("Loading…")}</div>}
 
@@ -281,7 +304,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
             </thead>
             <tbody>
               {(dateEvs || []).map(function (ev) {
-                var row = rowFor(ev);
+                var row = rowsByEvent[ev.id] || { };
                 var subVenue = subVenueFor(ev);
                 return (
                   <tr key={ev.id}>
