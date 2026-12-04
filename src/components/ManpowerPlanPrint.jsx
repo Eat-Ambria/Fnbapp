@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
-import { computeManpowerRow, setLabelFor, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { computeManpowerRow, setLabelFor, unitSizeFor, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { resolvePkgName } from "../lib/eventItems.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
@@ -59,7 +59,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   var [baseRules, setBaseRules] = React.useState({});
   var [triggerRules, setTriggerRules] = React.useState([]);
   var [planByEvent, setPlanByEvent] = React.useState({}); // { [event_id]: { overrides, notes } }
-  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry
+  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue, unit } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry. `unit` is the people-per-edited-unit factor (2 for Tandoor's "set" entries, 1 for everything else) -- the input shows/accepts the entry's own unit (sets), and we convert to headcount (people) before saving.
   var [loadError, setLoadError] = React.useState(null);
   var cancelEditRef = React.useRef(false);
 
@@ -404,7 +404,11 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={function (e) { e.stopPropagation(); }}
                                         onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
                                         onBlur={function () {
-                                          if (!cancelEditRef.current && editing.value !== editing.startValue) saveLineOverride(ev.id, c.key, b.key, editing.value);
+                                          if (!cancelEditRef.current && editing.value !== editing.startValue) {
+                                            var unit = editing.unit || 1;
+                                            var raw = editing.value === "" ? "" : (+editing.value * unit);
+                                            saveLineOverride(ev.id, c.key, b.key, raw);
+                                          }
                                           setEditing(null);
                                         }}
                                         onKeyDown={function (e) {
@@ -418,7 +422,9 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={b.key == null ? undefined : function (e) {
                                           e.stopPropagation();
                                           cancelEditRef.current = false;
-                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: String(b.headcount), startValue: String(b.headcount) });
+                                          var unit = b.kind === "base" ? unitSizeFor(b.key) : 1;
+                                          var editVal = String(b.headcount / unit);
+                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: editVal, startValue: editVal, unit: unit });
                                         }}
                                         style={b.key == null ? undefined : {
                                           cursor: "pointer",

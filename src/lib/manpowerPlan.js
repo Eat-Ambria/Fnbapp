@@ -46,18 +46,30 @@ var BASE_RULE_LABEL = {
 // Tandoor is the one counter whose base crew is actually counted/written in
 // "sets" on the paper sheet (1 set = 2 people) rather than a flat headcount
 // — e.g. "2 set" / "1 set fulka". Every other counter's base is a flat
-// number on the sheet, so only these two get the set-style display label.
+// headcount on the sheet, so they just show "N <label>" (e.g. "2 Snacks
+// crew") — still a count, just not in set units.
 var SET_LABEL = {
   tandoor_base: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set') : (staff + ' tandoor crew'); },
   tandoor_fulka: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set fulka') : (staff + ' fulka crew'); },
 };
+// The unit a breakdown entry is edited/displayed in, as a multiple of actual
+// headcount (people) -- only Tandoor's two base rules are written in "sets"
+// (1 set = 2 people) on the paper sheet; every other rule is edited directly
+// in people. Used by ManpowerPlanPrint.jsx's per-line override so typing "3"
+// against "3 set" means 3 sets (6 people), not 3 people.
+export function unitSizeFor(ruleKey) {
+  return SET_LABEL[ruleKey] ? 2 : 1;
+}
 
-// Recomputes a base-rule breakdown entry's "N set" display text for a
-// manually-overridden headcount (see ManpowerPlanPrint.jsx's per-line
-// override) -- without this, overriding e.g. "1 set fulka" to 4 people
-// would keep showing the stale "1 set fulka" label underneath it.
+// Recomputes a base-rule breakdown entry's display text ("N set" for Tandoor,
+// "N <label>" for every other base rule) for a manually-overridden headcount
+// (see ManpowerPlanPrint.jsx's per-line override) -- without this, overriding
+// e.g. "1 set fulka" or "2 Snacks crew" would keep showing the stale label
+// underneath it.
 export function setLabelFor(ruleKey, headcount) {
-  return SET_LABEL[ruleKey] ? SET_LABEL[ruleKey](headcount) : null;
+  if (SET_LABEL[ruleKey]) return SET_LABEL[ruleKey](headcount);
+  var label = BASE_RULE_LABEL[ruleKey];
+  return label ? (headcount + ' ' + label) : null;
 }
 
 function norm(s) { return String(s || '').trim().toLowerCase(); }
@@ -106,7 +118,7 @@ export function computeManpowerRow(opts) {
     if (!staff) return;
     var counterKey = BASE_RULE_TO_COUNTER[ruleKey];
     result[counterKey].total += staff;
-    var display = SET_LABEL[ruleKey] ? SET_LABEL[ruleKey](staff) : null;
+    var display = setLabelFor(ruleKey, staff);
     // `key` is what a per-line manual override targets (see
     // ManpowerPlanPrint.jsx's saveLineOverride) -- stable across renders
     // since it's the rule's own identity, not its position in the array.
