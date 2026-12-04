@@ -207,7 +207,12 @@ function DishLibrary(props) {
   // ── State ────────────────────────────────────────────────────────
   var [view, setView]         = useState('library'); // 'library' | 'sections'
   var [q, setQ]               = useState('');
-  var [filter, setFilter]     = useState('all'); // all | sop | inv | unmapped | unused
+  var [filter, setFilter]     = useState('all'); // all | sop | inv | unmapped — a dish's own TYPE bucket, mutually exclusive by construction
+  // Independent of `filter` (and ANDed with it, same as dietFilter already is below)
+  // so "unused dishes that are unmapped" or "used dishes that are mapped" can both
+  // be expressed — unused/used is an orthogonal property of a dish (is it in any
+  // package?), not another value of its type bucket.
+  var [usageFilter, setUsageFilter] = useState('all'); // all | used | unused
   var [dietFilter, setDietFilter] = useState('all'); // all | veg | nonveg | egg | none (dot-colour legend)
   var [showRetired, setShowRetired] = useState(false);
   var [localBump, setLocalBump]     = useState(0);
@@ -335,12 +340,12 @@ function DishLibrary(props) {
   }, [props.refreshKey, showRetired, localBump, view, sectionNameById]);
 
   var totals = useMemo(function() {
-    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0 };
+    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0, used: 0 };
     enriched.forEach(function(d) {
       if (d.type === 'sop') t.sop++;
       else if (d.type === 'inv') t.inv++;
       else if (d.type === 'unmapped') t.unmapped++;
-      if (d.isUnused) t.unused++;
+      if (d.isUnused) t.unused++; else t.used++;
     });
     return t;
   }, [enriched]);
@@ -351,7 +356,8 @@ function DishLibrary(props) {
       if (filter === 'sop' && d.type !== 'sop') return false;
       if (filter === 'inv' && d.type !== 'inv') return false;
       if (filter === 'unmapped' && d.type !== 'unmapped') return false;
-      if (filter === 'unused' && !d.isUnused) return false;
+      if (usageFilter === 'unused' && !d.isUnused) return false;
+      if (usageFilter === 'used' && d.isUnused) return false;
       if (dietFilter !== 'all') {
         if (dietFilter === 'none') { if (d.diet) return false; }
         else if (d.diet !== dietFilter) return false;
@@ -363,7 +369,7 @@ function DishLibrary(props) {
       }
       return true;
     }).sort(function(a, b) { return a.dish_name.localeCompare(b.dish_name); });
-  }, [enriched, q, filter, dietFilter]);
+  }, [enriched, q, filter, usageFilter, dietFilter]);
 
   var selectedNames = Object.keys(selected).filter(function(k) { return selected[k]; });
   var selectedCount = selectedNames.length;
@@ -1085,11 +1091,14 @@ function DishLibrary(props) {
     danger:   { fg: K.danger,   bg: K.dangerBg, border: K.dangerBorder, idleFg: K.danger,   idleBg: K.dangerBg, idleBorder: K.dangerBorder },
     idle:     { fg: K.textBody, bg: K.idleBg,   border: K.idleBorder,   idleFg: K.textMuted, idleBg: '#FFFFFF', idleBorder: K.line },
   };
-  function chip(v, label, count, toneKey, tip) {
-    var active = filter === v;
+  // active/onClick are passed explicitly so this same chip anatomy can back
+  // two INDEPENDENT (ANDed) radio groups — the dish's type bucket (filter)
+  // and its usage (usageFilter) — rather than one group that forces a choice
+  // between "unmapped" and "unused" when a chef wants both at once.
+  function chipBtn(key, active, label, count, toneKey, tip, onClick) {
     var t = DL_TONE[toneKey] || DL_TONE.idle;
     return (
-      <button key={v} onClick={function() { setFilter(v); }} className="dl-chip" title={tip}
+      <button key={key} onClick={onClick} className="dl-chip" title={tip}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 7,
           height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5,
@@ -1103,6 +1112,12 @@ function DishLibrary(props) {
         {count != null && <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, opacity: active ? 1 : 0.8 }}>{count}</span>}
       </button>
     );
+  }
+  function chip(v, label, count, toneKey, tip) {
+    return chipBtn(v, filter === v, label, count, toneKey, tip, function() { setFilter(v); });
+  }
+  function usageChip(v, label, count, toneKey, tip) {
+    return chipBtn('usage-' + v, usageFilter === v, label, count, toneKey, tip, function() { setUsageFilter(v); });
   }
 
   function typeBadge(type) {
@@ -1210,7 +1225,10 @@ function DishLibrary(props) {
         {chip('sop',      T2('SOP'),        totals.sop,      'ok', T2('Dishes that already have a kitchen recipe'))}
         {chip('inv',      T2('Inventory'),  totals.inv,      'teal', T2('Dishes linked to a store item'))}
         {chip('unmapped', T2('Unmapped'),   totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'))}
-        {chip('unused',   T2('Unused'),     totals.unused,   'idle', T2('Dishes that are not in any menu package'))}
+        <span style={{ width: 1, height: 24, background: K.line, margin: '0 2px' }} />
+        {usageChip('all',    T2('Any usage'), null,           'all',  T2('Show dishes whether used in a package or not'))}
+        {usageChip('used',   T2('Used'),      totals.used,    'ok',   T2('Dishes that appear in at least one menu package'))}
+        {usageChip('unused', T2('Unused'),    totals.unused,  'idle', T2('Dishes that are not in any menu package'))}
         <button onClick={function() { setShowRetired(!showRetired); }}
           title={T2('Toggle retired dishes')} className="dl-chip"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, lineHeight: 1,
