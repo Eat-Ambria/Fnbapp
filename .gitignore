@@ -18,6 +18,9 @@ dist-ssr
 # Supabase CLI local link metadata (machine-specific, not project source)
 supabase/.temp/
 
+# Output of scripts/dev verification scripts (generated PDFs/PNGs/screenshots)
+scripts/dev/.out/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
