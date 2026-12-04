@@ -189,24 +189,47 @@ function isDishNoSopMarked(dishName) {
   return lookupDishNameMap(dishName) === '__none__';
 }
 
-function findRecipeForDish(dishName) {
+// Tier 0 (explicit dish_name_map link) + Tier 1 (exact name match) ONLY — the
+// same two tiers getAllDishes's own hasRecipe trusts for the Dish Library
+// "Unmapped" badge. Split out of findRecipeForDish so a caller that needs to
+// show whether a dish REALLY has a recipe (not just "something fuzzy-
+// matched") doesn't have to re-derive this logic — see DishMappingModal.jsx's
+// "Currently linked to" display, which used to show findRecipeForDish's
+// looser Tier 2 (substring) result as if it were a real saved link: a dish
+// like "Afghani Malai Soya Chaap" with NO dish_name_map row at all still read
+// "Currently linked to: Malai Soya Chaap" purely because that shorter
+// recipe's name happens to be a text substring of its own — exactly the
+// false-match risk findRecipeForDish's own Tier 2 comment already warns
+// about, just surfaced as a misleading UI label instead of a bad Kitchen
+// pipeline entry.
+function findExplicitRecipeForDish(dishName) {
   if(!dishName || typeof RECIPE_DB === "undefined") return null;
   try {
     const all = RECIPE_DB.cats.flatMap(cat => (RECIPE_DB.recipes[cat.id]||[]).map(r=>({...r,cat})));
-    // Tier 0: explicit mapping from dish_name_map table
     const mapped = lookupDishNameMap(dishName);
-    // Explicitly marked "no SOP" — authoritative, must not fall through to the
-    // fuzzy tiers below (which can false-match short names as substrings of
-    // unrelated recipes, e.g. "Tea" ⊂ "S-tea-med Chicken Dimsum").
     if (mapped === '__none__') return null;
     if (mapped) {
       const mapMatch = all.find(r => r.n === mapped || r.n.toLowerCase().trim() === mapped.toLowerCase().trim());
       if (mapMatch) return mapMatch;
     }
-    const n   = dishName.toLowerCase().trim();
-    // Tier 1: exact match
+    const n = dishName.toLowerCase().trim();
     const exact = all.find(r=>r.n.toLowerCase()===n);
     if (exact) return exact;
+    return null;
+  } catch(e) { return null; }
+}
+
+function findRecipeForDish(dishName) {
+  if(!dishName || typeof RECIPE_DB === "undefined") return null;
+  try {
+    const explicit = findExplicitRecipeForDish(dishName);
+    if (explicit) return explicit;
+    // Explicitly marked "no SOP" — authoritative, must not fall through to the
+    // fuzzy tiers below (which can false-match short names as substrings of
+    // unrelated recipes, e.g. "Tea" ⊂ "S-tea-med Chicken Dimsum").
+    if (lookupDishNameMap(dishName) === '__none__') return null;
+    const all = RECIPE_DB.cats.flatMap(cat => (RECIPE_DB.recipes[cat.id]||[]).map(r=>({...r,cat})));
+    const n   = dishName.toLowerCase().trim();
     // Tier 2: substring match
     const sub = all.find(r=>n.includes(r.n.toLowerCase())||r.n.toLowerCase().includes(n));
     if (sub) return sub;
@@ -1138,4 +1161,4 @@ async function createCustomDishInLibrary(supabase, name, catId, catalogueSection
   return result;
 }
 
-export { guessSectionForDish, getSectionForDish, getCatIdForDish, getExplicitCatIdForDish, getCatForDish, catIdToSection, parseFruitSpec, isFruitSelectionDish, GENERIC_STEPS, RECIPE_INGREDIENTS, RECIPE_DB, DISH_NAME_MAP, DISH_HINDI_MAP, findRecipeForDish, isDishNoSopMarked, getStepsForDish, fmtT, BEV_RE, getFullSteps, getDishImageUrl, hydrateRecipeData, subscribeRecipeRealtime, subscribeDishMetaRealtime, onDishDataChange, normDish, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, interpolatePax, hasIngredients, dishLabel, resolveDishHindi, setDishHindiMap, upsertDishHindi, upsertDishCat, DISH_MASTER, setDishMaster, upsertDishMaster, resolveDishDiet, deactivateDish, getAllDishes, packagesContainingDish, DISH_STORE_MAP, setDishStoreMap, upsertDishStoreMap, resolveDishStore, getSectionsForPackage, flattenSectionsToDishes, setPackageSections, createCustomDishInLibrary };
+export { guessSectionForDish, getSectionForDish, getCatIdForDish, getExplicitCatIdForDish, getCatForDish, catIdToSection, parseFruitSpec, isFruitSelectionDish, GENERIC_STEPS, RECIPE_INGREDIENTS, RECIPE_DB, DISH_NAME_MAP, DISH_HINDI_MAP, findRecipeForDish, findExplicitRecipeForDish, isDishNoSopMarked, getStepsForDish, fmtT, BEV_RE, getFullSteps, getDishImageUrl, hydrateRecipeData, subscribeRecipeRealtime, subscribeDishMetaRealtime, onDishDataChange, normDish, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, interpolatePax, hasIngredients, dishLabel, resolveDishHindi, setDishHindiMap, upsertDishHindi, upsertDishCat, DISH_MASTER, setDishMaster, upsertDishMaster, resolveDishDiet, deactivateDish, getAllDishes, packagesContainingDish, DISH_STORE_MAP, setDishStoreMap, upsertDishStoreMap, resolveDishStore, getSectionsForPackage, flattenSectionsToDishes, setPackageSections, createCustomDishInLibrary };

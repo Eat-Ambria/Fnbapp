@@ -6,7 +6,7 @@
 // them away and the panel showed one flat list with "Water" in it five times.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getIngrForDish, getIngrForYield, RECIPE_DB, createCustomDishInLibrary, setDishMaster, getAllDishes, hydrateRecipeData } from './recipeData.js';
+import { getIngrForDish, getIngrForYield, RECIPE_DB, createCustomDishInLibrary, setDishMaster, getAllDishes, hydrateRecipeData, findRecipeForDish, findExplicitRecipeForDish } from './recipeData.js';
 
 // A miniature two-section recipe in the post-V48 schema.
 const REC = {
@@ -273,5 +273,31 @@ describe('getAllDishes hasRecipe', () => {
   it('a substring-only match does NOT resolve (Tier 2 deliberately excluded)', () => {
     setDishMaster({ 'Tikka __t': { is_active: true } }); // substring of 'Paneer Tikka __t', not an exact ci match
     expect(dishByName('Tikka __t').hasRecipe).toBe(false);
+  });
+});
+
+// Reported live bug: "Afghani Malai Soya Chaap" showed "Currently linked to:
+// Malai Soya Chaap" in DishMappingModal even though it had NO dish_name_map
+// row at all — findRecipeForDish's Tier 2 substring fallback matched the
+// shorter "Paneer Tikka __t"-style recipe purely because its name is literal
+// text inside the longer dish name, and the modal displayed that fuzzy match
+// as if it were a real saved link. findExplicitRecipeForDish (Tier 0+1 only)
+// is what the modal should show as "linked" — it must return null for this
+// exact shape of false match, while findRecipeForDish still returns the
+// fuzzy hit (used elsewhere for a best-effort steps lookup).
+describe('findExplicitRecipeForDish vs findRecipeForDish (substring false-match)', () => {
+  afterEach(() => { hydrateRecipeData({ dishNameMap: {} }); });
+
+  it('a longer dish name containing a real recipe name as a substring fuzzy-matches via findRecipeForDish but not findExplicitRecipeForDish', () => {
+    const dishName = 'Afghani Paneer Tikka __t Special';
+    expect(findRecipeForDish(dishName).n).toBe('Paneer Tikka __t');
+    expect(findExplicitRecipeForDish(dishName)).toBeNull();
+  });
+
+  it('a real dish_name_map link to that same recipe resolves via both', () => {
+    const dishName = '__test_explicit_link_dish__';
+    hydrateRecipeData({ dishNameMap: { [dishName]: 'Paneer Tikka __t' } });
+    expect(findRecipeForDish(dishName).n).toBe('Paneer Tikka __t');
+    expect(findExplicitRecipeForDish(dishName).n).toBe('Paneer Tikka __t');
   });
 });

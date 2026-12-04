@@ -20,7 +20,7 @@ import {
   RECIPE_DB,
   upsertDishHindi, DISH_HINDI_MAP,
   resolveDishStore, upsertDishStoreMap,
-  DISH_NAME_MAP, packagesContainingDish, findRecipeForDish,
+  DISH_NAME_MAP, packagesContainingDish, findRecipeForDish, findExplicitRecipeForDish,
   setPackageSections, getCatIdForDish, getExplicitCatIdForDish, deactivateDish, upsertDishCat,
   DISH_MASTER, upsertDishMaster,
 } from '../data/recipeData.js';
@@ -102,6 +102,13 @@ function DishMappingModal(props) {
 
   var detailStore = dishName ? resolveDishStore(dishName) : null;
   var detailSop   = dishName ? findRecipeForDish(dishName) : null;
+  // Explicit link only (dish_name_map row, or an exact name match) — the same
+  // two tiers Dish Library's "Unmapped" badge trusts. detailSop alone can be
+  // a Tier 2/3 FUZZY fallback match (e.g. "Malai Soya Chaap" matching inside
+  // "Afghani Malai Soya Chaap" as a plain substring) with no real saved link
+  // behind it at all — showing that as "Currently linked to" read as an
+  // actual mapping when Dish Library correctly still called it Unmapped.
+  var detailSopExplicit = dishName ? findExplicitRecipeForDish(dishName) : null;
   var detailPkgs  = dishName ? packagesContainingDish(dishName) : [];
   var detailCatId = dishName ? getCatIdForDish(dishName) : null;
   // Explicit tag only (no fuzzy fallback) — drives which pill shows as
@@ -969,16 +976,20 @@ function DishMappingModal(props) {
 
           {/* SOP picker */}
           {type === 'sop' && (
-          <div style={{ marginTop: 16, padding: 16, background: K.okBg, border: '1px solid ' + K.okBorder, borderRadius: K.rMd }}>
-            <div style={{ fontSize: 13.5, color: K.ok, marginBottom: 10, fontWeight: 700 }}>
-              {detailSop ? T2('Currently linked to: ') + detailSop.n : T2('No SOP recipe linked yet.')}
+          <div style={{ marginTop: 16, padding: 16, background: detailSopExplicit ? K.okBg : (detailSop ? K.idleBg : K.okBg), border: '1px solid ' + (detailSopExplicit ? K.okBorder : (detailSop ? K.lineStrong : K.okBorder)), borderRadius: K.rMd }}>
+            <div style={{ fontSize: 13.5, color: detailSopExplicit ? K.ok : (detailSop ? K.textMuted : K.ok), marginBottom: 10, fontWeight: 700 }}>
+              {detailSopExplicit
+                ? T2('Currently linked to: ') + detailSopExplicit.n
+                : detailSop
+                  ? T2('Not linked yet — only looks similar to: ') + detailSop.n + T2(' (pick a recipe below to actually link it)')
+                  : T2('No SOP recipe linked yet.')}
             </div>
             <input value={sopSearch} onChange={function(e) { setSopSearch(e.target.value); }} className="dm-in"
               placeholder={T2('Search recipes to link…')} disabled={!isAdmin}
               style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
             <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface }}>
               {recipesFiltered.map(function(r) {
-                var linked = detailSop && detailSop.n === r.n;
+                var linked = detailSopExplicit && detailSopExplicit.n === r.n;
                 return (
                   <div key={r.n} className="dm-row" onClick={function() { if (isAdmin && !saving) saveSop(r.n); }}
                     style={{ padding: '11px 14px', fontSize: 13.5, cursor: isAdmin ? 'pointer' : 'default', borderBottom: '1px solid ' + K.lineSoft, ...(linked ? { background: K.okBg } : null), color: linked ? K.ok : K.text, fontWeight: linked ? 700 : 400, display: 'flex', justifyContent: 'space-between', gap: 10 }}>
