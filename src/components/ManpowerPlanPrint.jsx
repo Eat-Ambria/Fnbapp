@@ -64,7 +64,15 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       fetchAllRows(function () { return supabase.from("dish_section_links").select("dish_name, section_id, sort_order, created_at"); }),
       supabase.from("kitchen_manpower_base_rules").select("*"),
       supabase.from("kitchen_manpower_trigger_rules").select("*").eq("is_active", true),
-      fetchAllRows(function () { return supabase.from("event_items").select("event_id, dish_name").in("event_id", evIds); }),
+      // .order('ordering') is required, not optional — fetchAllRows pages
+      // through .range() in a loop, and without a stable sort Postgres can
+      // return a different row order on every call, silently dropping rows
+      // that fall in the gap between two differently-ordered paginated
+      // requests once a day's combined event_items passes 1000 rows. This
+      // exact bug (same table, same per-day batching) silently dropped 2 of
+      // 11 functions from the sibling Day Sheet feature — see
+      // KitchenHub.jsx's own event_items fetch for the full writeup.
+      fetchAllRows(function () { return supabase.from("event_items").select("event_id, dish_name").in("event_id", evIds).order("ordering", { ascending: true }); }),
       supabase.from("event_manpower_plan").select("*").in("event_id", evIds),
     ]).then(function (res) {
       if (cancelled) return;

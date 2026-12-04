@@ -1424,7 +1424,22 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // 1000-row cap (confirmed live: 6 functions on one real day already
         // totalled 1007 rows), which a plain .in() query silently truncates
         // rather than erroring on.
-        const rows = await fetchAllRows(()=>supabase.from('event_items').select('event_id, dish_name').in('event_id', ids));
+        //
+        // .order('ordering', {ascending:true}) is NOT optional here — without
+        // it, Postgres is free to return these rows in a different order on
+        // every call (same root cause eventItems.js's own loadEventMenuArr
+        // already documents and fixes for this exact table). fetchAllRows
+        // pages through .range() in a loop, and with no stable sort across
+        // the two paginated requests a >1000-row day's result can silently
+        // DROP whichever rows land in the gap between the two differently-
+        // ordered scans — reproduced live: a 2026-12-05 day with ~1466 total
+        // event_items rows across 11 functions silently lost every dish for
+        // 2 of them (Himanshu, Vivek) from the Day Sheet, with no error
+        // anywhere, while those same functions' dishes resolved completely
+        // normally via dishStatus() in the Planning tab's own per-event view
+        // (which doesn't go through this fetch). `ordering` is the column
+        // every other event_items query in this codebase already sorts by.
+        const rows = await fetchAllRows(()=>supabase.from('event_items').select('event_id, dish_name').in('event_id', ids).order('ordering', { ascending: true }));
         const byEvent = {};
         rows.forEach(r=>{ (byEvent[r.event_id] = byEvent[r.event_id] || new Set()).add(r.dish_name); });
         if(!cancelled) setDaySheetDishesByEvent(byEvent);
