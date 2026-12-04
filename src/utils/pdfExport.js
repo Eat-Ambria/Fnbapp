@@ -20,17 +20,40 @@ var PAGE_MM = {
   a4: { portrait: [210, 297], landscape: [297, 210] },
 };
 
-function nodeToCanvas(node) {
-  return html2canvas(node, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+// The browser's print engine maps CSS px to physical paper 1:1 at 96 CSS px
+// per inch (this is what every one of this app's own @page-based page-
+// budget comments — e.g. DayDishSheetPrint.jsx's "A4 (297mm) minus 2x10mm
+// margin = ~1047px usable height" — already assumes). A FIRST version of
+// this file instead derived px-per-mm from the captured canvas's own width
+// divided by the full page width, which silently re-scaled the content to
+// fill the page — decoupling the PDF's per-page pixel budget from the exact
+// 96dpi budget the source view's own JS pagination was computed against,
+// so a chunk already sized to fit one real printed page could overflow the
+// PDF page and get hard-sliced mid-row (the bug this comment replaced).
+// Fixed by using this SAME fixed conversion everywhere instead, and by
+// forcing html2canvas's own layout width (windowWidth) to the exact
+// printable width in CSS px, so a view's grid/column layout renders
+// identically to a real print regardless of the phone's actual screen
+// width when this capture happens.
+var CSS_PX_PER_MM = 96 / 25.4;
+
+function mmToPx(mm) { return Math.round(mm * CSS_PX_PER_MM); }
+
+function nodeToCanvas(node, windowWidthPx) {
+  return html2canvas(node, { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: windowWidthPx });
 }
 
 // Splits one tall canvas into same-width slices at most maxPxHeight tall —
 // for a single "page" node whose real content runs taller than one physical
-// page (e.g. the Manpower Plan's one growing table on a busy day). Slices at
-// a fixed pixel height rather than at a row boundary, so a row can in rare
-// cases print split across two PDF pages — an acceptable trade for staying
-// generic across very different print layouts, rather than reimplementing
-// each view's own pagination a second time just for PDF export.
+// page (e.g. the Manpower Plan's one growing table on a busy day, or Day
+// Sheet's own per-chunk budget occasionally running a little long). Slices
+// at a fixed pixel height rather than at a row boundary, so a row can in
+// rare cases print split across two PDF pages — an acceptable trade for
+// staying generic across very different print layouts, rather than
+// reimplementing each view's own pagination a second time just for PDF
+// export. Should now trigger far less often than before this file's own
+// px-per-mm fix, since a chunk's real height finally matches the budget it
+// was computed against.
 function sliceCanvas(canvas, maxPxHeight) {
   if (canvas.height <= maxPxHeight) return [canvas];
   var slices = [];
@@ -50,23 +73,28 @@ function sliceCanvas(canvas, maxPxHeight) {
 // pageNodes: DOM elements, each ALREADY laid out as one physical page's
 // worth of content (e.g. Day Sheet's own per-chunk divs) — or a single
 // element whose content may run longer than one page, sliced automatically.
-async function buildPdf(pageNodes, orientation, pageSize) {
+async function buildPdf(pageNodes, orientation, pageSize, marginMm) {
   var dims = PAGE_MM[pageSize][orientation];
   var pageWmm = dims[0], pageHmm = dims[1];
+  var printableWmm = pageWmm - 2 * marginMm;
+  var printableHmm = pageHmm - 2 * marginMm;
+  var windowWidthPx = mmToPx(printableWmm);
   var doc = new jsPDF({ orientation: orientation, unit: 'mm', format: pageSize });
   var first = true;
   for (var i = 0; i < pageNodes.length; i++) {
-    var canvas = await nodeToCanvas(pageNodes[i]);
-    var pxPerMm = canvas.width / pageWmm;
-    var maxPagePxHeight = Math.floor(pxPerMm * pageHmm);
+    var canvas = await nodeToCanvas(pageNodes[i], windowWidthPx);
+    // scale:2 above, so 2 canvas px == 1 CSS px == 1/CSS_PX_PER_MM mm.
+    var mmPerPx = 1 / (CSS_PX_PER_MM * 2);
+    var maxPagePxHeight = Math.floor(printableHmm / mmPerPx);
     var slices = sliceCanvas(canvas, maxPagePxHeight);
     for (var s = 0; s < slices.length; s++) {
       var slice = slices[s];
       if (!first) doc.addPage(pageSize, orientation);
       first = false;
       var imgData = slice.toDataURL('image/jpeg', 0.92);
-      var hMm = slice.height / pxPerMm;
-      doc.addImage(imgData, 'JPEG', 0, 0, pageWmm, hMm);
+      var wMm = slice.width * mmPerPx;
+      var hMm = slice.height * mmPerPx;
+      doc.addImage(imgData, 'JPEG', marginMm, marginMm, wMm, hMm);
     }
   }
   return doc;
@@ -101,10 +129,11 @@ async function exportPrintNodesToPdf(pageNodes, opts) {
   opts = opts || {};
   var orientation = opts.orientation || 'portrait';
   var pageSize = opts.pageSize || 'a4';
+  var marginMm = opts.marginMm != null ? opts.marginMm : 10;
   var filename = opts.filename || 'print.pdf';
   var nodes = (pageNodes || []).filter(Boolean);
   if (nodes.length === 0) throw new Error('Nothing to export — no content node found.');
-  var doc = await buildPdf(nodes, orientation, pageSize);
+  var doc = await buildPdf(nodes, orientation, pageSize, marginMm);
   await deliverPdf(doc, filename);
 }
 
