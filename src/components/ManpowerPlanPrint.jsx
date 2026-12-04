@@ -22,6 +22,7 @@ import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
 import { computeManpowerRow, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { resolvePkgName } from "../lib/eventItems.js";
+import { isIOSPrintBlocked } from "../utils/helpers.js";
 
 function pkgNameFor(ev) {
   var raw = ev.menu_package || ev.menuPackage || "";
@@ -221,7 +222,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {PT("Close")}
         </button>
-        <button onClick={function () { if (!loading && !loadError) window.print(); }} disabled={!!loading || !!loadError}
+        <button onClick={function () { if (loading || loadError) return; if (isIOSPrintBlocked()) { alert(PT("Printing doesn't work here on iOS. Open this app in Safari (not the Home Screen icon) to print this sheet.")); return; } window.print(); }} disabled={!!loading || !!loadError}
           style={{ padding: "8px 16px", borderRadius: 8, background: (loading || loadError) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || loadError) ? "not-allowed" : "pointer" }}>
           🖨 {PT("Print")}
         </button>
