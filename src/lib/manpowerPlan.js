@@ -43,31 +43,20 @@ var BASE_RULE_LABEL = {
   chinese_conti_base: 'Chinese & Conti snacks crew',
   fruit_base: 'Fruit crew',
 };
-// Tandoor is the one counter whose base crew is actually counted/written in
-// "sets" on the paper sheet (1 set = 2 people) rather than a flat headcount
-// — e.g. "2 set" / "1 set fulka". Every other counter's base is a flat
-// headcount on the sheet, so they just show "N <label>" (e.g. "2 Snacks
-// crew") — still a count, just not in set units.
-var SET_LABEL = {
-  tandoor_base: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set') : (staff + ' tandoor crew'); },
-  tandoor_fulka: function (staff) { return Number.isInteger(staff / 2) ? ((staff / 2) + ' set fulka') : (staff + ' fulka crew'); },
-};
-// The unit a breakdown entry is edited/displayed in, as a multiple of actual
-// headcount (people) -- only Tandoor's two base rules are written in "sets"
-// (1 set = 2 people) on the paper sheet; every other rule is edited directly
-// in people. Used by ManpowerPlanPrint.jsx's per-line override so typing "3"
-// against "3 set" means 3 sets (6 people), not 3 people.
-export function unitSizeFor(ruleKey) {
-  return SET_LABEL[ruleKey] ? 2 : 1;
-}
+// Every base rule shows/edits as a plain flat headcount -- "N <label>" (e.g.
+// "6 Tandoor sets", "2 Fulka crew", "2 Snacks crew") -- no "set" unit
+// conversion in the UI. Tandoor's own pax-tier rule is still internally
+// defined in twos (1 set = 2 people, via kitchen_manpower_base_rules'
+// ref_data) and an admin can still reason about it in sets when editing that
+// rule in ManpowerRulesConfig.jsx -- but a per-function manual override is
+// always a straight headcount, same as every other counter, so typing "3"
+// against Tandoor means 3 people, not 3 sets.
 
-// Recomputes a base-rule breakdown entry's display text ("N set" for Tandoor,
-// "N <label>" for every other base rule) for a manually-overridden headcount
-// (see ManpowerPlanPrint.jsx's per-line override) -- without this, overriding
-// e.g. "1 set fulka" or "2 Snacks crew" would keep showing the stale label
-// underneath it.
+// Recomputes a base-rule breakdown entry's "N <label>" display text for a
+// manually-overridden headcount (see ManpowerPlanPrint.jsx's per-line
+// override) -- without this, overriding e.g. "2 Snacks crew" would keep
+// showing the stale label underneath it.
 export function setLabelFor(ruleKey, headcount) {
-  if (SET_LABEL[ruleKey]) return SET_LABEL[ruleKey](headcount);
   var label = BASE_RULE_LABEL[ruleKey];
   return label ? (headcount + ' ' + label) : null;
 }

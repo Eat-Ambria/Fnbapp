@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeManpowerRow, setLabelFor, unitSizeFor } from './manpowerPlan.js';
+import { computeManpowerRow, setLabelFor } from './manpowerPlan.js';
 
 // A tiny fake catalogue: dish name -> section names (ANY membership, same
 // shape sectionIdsFor would resolve in the real app, just pre-baked here so
@@ -42,22 +42,14 @@ describe('computeManpowerRow', () => {
     expect(r.other.variety).toEqual([]);
   });
 
-  it('gives Tandoor base/fulka breakdown entries a "set" display label (1 set = 2 people), and every other base rule a plain "N <label>" count', () => {
+  it('gives every base-rule breakdown entry a plain flat "N <label>" count -- no "set" unit conversion for Tandoor', () => {
     const r = computeManpowerRow({ dishNames: [], sectionsForDish, baseRules: BASE_RULES, triggerRules: [], pax: 325 });
     const base = r.tandoor.breakdown.find(b => b.label === 'Tandoor sets');
     const fulka = r.tandoor.breakdown.find(b => b.label === 'Fulka crew');
-    expect(base.display).toBe('2 set'); // 325 pax -> 4 people -> 2 sets
-    expect(fulka.display).toBe('1 set fulka'); // flat 2 people -> 1 set
+    expect(base.display).toBe('4 Tandoor sets'); // 325 pax -> 4 people, shown flat
+    expect(fulka.display).toBe('2 Fulka crew'); // flat 2 people
     const snacksBase = r.snacks.breakdown.find(b => b.label === 'Snacks crew');
-    expect(snacksBase.display).toBe('2 Snacks crew'); // flat headcount, shown as a plain count, not sets
-  });
-
-  it('unitSizeFor reports 2 (sets) only for Tandoor\'s two base rules, 1 (plain headcount) for everything else', () => {
-    expect(unitSizeFor('tandoor_base')).toBe(2);
-    expect(unitSizeFor('tandoor_fulka')).toBe(2);
-    expect(unitSizeFor('snacks_base')).toBe(1);
-    expect(unitSizeFor('chinese_conti_base')).toBe(1);
-    expect(unitSizeFor('fruit_base')).toBe(1);
+    expect(snacksBase.display).toBe('2 Snacks crew');
   });
 
   it('matches an exact dish (match_type "dish")', () => {
@@ -139,10 +131,9 @@ describe('computeManpowerRow', () => {
     expect(r.chaat.breakdown[0].key).toBe('chaat_count');
   });
 
-  it('setLabelFor recomputes the display text for an overridden headcount -- "N set" for Tandoor, "N <label>" for every other base rule', () => {
-    expect(setLabelFor('tandoor_base', 8)).toBe('4 set');
-    expect(setLabelFor('tandoor_fulka', 4)).toBe('2 set fulka');
-    expect(setLabelFor('tandoor_base', 5)).toBe('5 tandoor crew'); // odd headcount, no clean set
+  it('setLabelFor recomputes the plain "N <label>" display text for an overridden headcount, same format for every base rule', () => {
+    expect(setLabelFor('tandoor_base', 8)).toBe('8 Tandoor sets');
+    expect(setLabelFor('tandoor_fulka', 4)).toBe('4 Fulka crew');
     expect(setLabelFor('snacks_base', 6)).toBe('6 Snacks crew');
     expect(setLabelFor('fruit_base', 5)).toBe('5 Fruit crew');
     expect(setLabelFor('not_a_real_rule', 6)).toBeNull(); // unknown rule key, no label to attach a count to

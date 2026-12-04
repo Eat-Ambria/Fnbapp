@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
 import { buildDishSectionsMap, sectionIdsFor } from "../lib/dishSections.js";
-import { computeManpowerRow, setLabelFor, unitSizeFor, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { computeManpowerRow, setLabelFor, MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { resolvePkgName } from "../lib/eventItems.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
@@ -50,6 +50,11 @@ function parseBaseRules(rows) {
   return map;
 }
 
+// Sentinel eventId for the day-level footer rows (Others/Salaried Staff) --
+// shares the same `editing` single-input-at-a-time state as every per-
+// function cell/line edit above, just keyed by this instead of a real event id.
+var DAY_ADJ_ID = "__day_adjustments__";
+
 export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2 }) {
   var PT = T2 || function (s) { return s; };
   var [loading, setLoading] = React.useState(true);
@@ -59,12 +64,17 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   var [baseRules, setBaseRules] = React.useState({});
   var [triggerRules, setTriggerRules] = React.useState([]);
   var [planByEvent, setPlanByEvent] = React.useState({}); // { [event_id]: { overrides, notes } }
-  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue, unit } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry. `unit` is the people-per-edited-unit factor (2 for Tandoor's "set" entries, 1 for everything else) -- the input shows/accepts the entry's own unit (sets), and we convert to headcount (people) before saving.
+  var [dayAdjustments, setDayAdjustments] = React.useState({}); // { [counterKey]: { additions, salaried } } -- day-level footer rows, keyed by planKey, not by event
+  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry. Always a plain headcount, no unit conversion. eventId === DAY_ADJ_ID means a footer-row edit (lineKey is "additions" or "salaried").
   var [loadError, setLoadError] = React.useState(null);
   var cancelEditRef = React.useRef(false);
 
   var evIds = (dateEvs || []).map(function (e) { return e.id; });
   var evIdsKey = evIds.slice().sort().join(",");
+  // Identifies this report's footer-row data (Others/Salaried Staff apply to
+  // the whole date/range being viewed, not to one function) -- a plain date,
+  // or "start..end" for a date range.
+  var planKey = isRange ? (date + ".." + rangeEnd) : date;
 
   React.useEffect(function () {
     var cancelled = false;
@@ -86,6 +96,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       // KitchenHub.jsx's own event_items fetch for the full writeup.
       fetchAllRows(function () { return supabase.from("event_items").select("event_id, dish_name").in("event_id", evIds).order("ordering", { ascending: true }); }),
       supabase.from("event_manpower_plan").select("*").in("event_id", evIds),
+      supabase.from("kitchen_manpower_day_adjustments").select("*").eq("plan_key", planKey),
     ]).then(function (res) {
       if (cancelled) return;
       var firstError = [res[0], res[2], res[3], res[5]].map(function (r) { return r && r.error; }).filter(Boolean)[0];
@@ -96,6 +107,12 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       var triggerRuleRows = (res[3] && res[3].data) || [];
       var itemRows = res[4] || [];
       var planRows = (res[5] && res[5].data) || [];
+      // The day-adjustments footer rows are a secondary add-on to the main
+      // report (Total/Others/Salaried/Casual Needed) -- a missing migration
+      // or a transient failure here degrades to "no adjustments yet" instead
+      // of blocking the whole per-function report with a loadError banner.
+      if (res[6] && res[6].error) console.warn("[ManpowerPlanPrint] failed to load day adjustments (migration not applied yet?)", res[6].error);
+      var adjRows = (res[6] && res[6].data) || [];
 
       var secNameMap = {};
       secRows.forEach(function (s) { secNameMap[s.id] = s.name; });
@@ -114,6 +131,10 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       var planMap = {};
       planRows.forEach(function (r) { planMap[r.event_id] = { overrides: r.overrides || {}, notes: r.notes || "" }; });
       setPlanByEvent(planMap);
+
+      var adjMap = {};
+      adjRows.forEach(function (r) { adjMap[r.counter_key] = { additions: +r.additions || 0, salaried: +r.salaried || 0 }; });
+      setDayAdjustments(adjMap);
       setLoading(false);
     }).catch(function (e) {
       console.error("[ManpowerPlanPrint] failed to load", e);
@@ -121,7 +142,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     });
     return function () { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [evIdsKey]);
+  }, [evIdsKey, planKey]);
 
   // Realtime: an override saved from another device/tab shows here live,
   // same expectation as every other planning screen in this app.
@@ -141,6 +162,25 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     return function () { supabase.removeChannel(ch); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evIdsKey]);
+
+  // Realtime for the day-level footer rows (Others/Salaried Staff) -- same
+  // reasoning as the subscription above, just a different table/key.
+  React.useEffect(function () {
+    if (!supabase || evIds.length === 0) return;
+    var ch = supabase.channel("manpower_day_adj_rt_" + Date.now())
+      .on("postgres_changes", { event: "*", schema: "public", table: "kitchen_manpower_day_adjustments" }, function (payload) {
+        var row = (payload.new && Object.keys(payload.new).length) ? payload.new : payload.old;
+        if (!row || row.plan_key !== planKey) return;
+        setDayAdjustments(function (p) {
+          var next = Object.assign({}, p);
+          if (payload.eventType === "DELETE") { delete next[row.counter_key]; return next; }
+          next[row.counter_key] = { additions: +payload.new.additions || 0, salaried: +payload.new.salaried || 0 };
+          return next;
+        });
+      }).subscribe();
+    return function () { supabase.removeChannel(ch); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evIdsKey, planKey]);
 
   function sectionsForDish(name) {
     return sectionIdsFor(name, dishSectionsMap).map(function (id) { return sectionNameById[id]; }).filter(Boolean);
@@ -260,6 +300,38 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     return persistOverrides(eventId, nextOverrides);
   }
 
+  // Day-level footer rows (Others/Salaried Staff) -- one row per plan_key +
+  // counter_key, independent of any single function.
+  async function persistAdjustment(counterKey, nextRow) {
+    var previous = dayAdjustments[counterKey];
+    setDayAdjustments(function (p) {
+      var next = Object.assign({}, p);
+      next[counterKey] = nextRow;
+      return next;
+    });
+    try {
+      var res = await supabase.from("kitchen_manpower_day_adjustments")
+        .upsert({ plan_key: planKey, counter_key: counterKey, additions: nextRow.additions || 0, salaried: nextRow.salaried || 0, updated_at: new Date().toISOString() }, { onConflict: "plan_key,counter_key" });
+      if (res.error) throw res.error;
+    } catch (e) {
+      console.error("[ManpowerPlanPrint] failed to save day adjustment", e);
+      alert(PT("Could not save that change: ") + e.message);
+      setDayAdjustments(function (p) {
+        var next = Object.assign({}, p);
+        if (previous) next[counterKey] = previous; else delete next[counterKey];
+        return next;
+      });
+    }
+  }
+
+  function saveAdjustment(counterKey, field, value) {
+    var current = dayAdjustments[counterKey] || { additions: 0, salaried: 0 };
+    var nextVal = (value === "" || value == null) ? 0 : +value;
+    var nextRow = Object.assign({}, current);
+    nextRow[field] = nextVal;
+    return persistAdjustment(counterKey, nextRow);
+  }
+
   function prettyDate(d) {
     try {
       var dp = String(d).split("-");
@@ -276,6 +348,36 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   }
   function cellTitle(breakdown) {
     return (breakdown || []).map(breakdownText).join("\n");
+  }
+
+  // A footer-row editable cell (Others/Salaried Staff) -- same click-to-edit
+  // pattern as a per-function cell's whole total, just keyed by DAY_ADJ_ID
+  // instead of a real event id.
+  function adjCell(counterKey, field) {
+    var val = (dayAdjustments[counterKey] && dayAdjustments[counterKey][field]) || 0;
+    var isEditingThis = editing && editing.eventId === DAY_ADJ_ID && editing.counterKey === counterKey && editing.lineKey === field;
+    return (
+      <td key={counterKey}
+        onClick={function () { if (!editing) { cancelEditRef.current = false; setEditing({ eventId: DAY_ADJ_ID, counterKey: counterKey, lineKey: field, value: String(val), startValue: String(val) }); } }}
+        style={{ border: "1px solid #000", padding: "6px 8px", textAlign: "center", cursor: "pointer" }}>
+        {isEditingThis ? (
+          <input autoFocus type="number" value={editing.value}
+            onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
+            onBlur={function () {
+              if (!cancelEditRef.current && editing.value !== editing.startValue) saveAdjustment(counterKey, field, editing.value);
+              setEditing(null);
+            }}
+            onKeyDown={function (e) {
+              if (e.key === "Enter") e.target.blur();
+              if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
+            }}
+            className="mpp-no-print"
+            style={{ width: 40, fontSize: 11, padding: "1px 3px", textAlign: "center" }} />
+        ) : (
+          <span>{val}</span>
+        )}
+      </td>
+    );
   }
 
   // iOS running the app as an installed Home Screen app can't use
@@ -303,6 +405,24 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     var row = rowsByEvent[id];
     return sum + MANPOWER_COUNTERS.reduce(function (s, c) { return s + ((row[c.key] && row[c.key].total) || 0); }, 0);
   }, 0);
+
+  // Footer rows: per-column total (sum of every function's cell in that
+  // column), a last-minute "Others" addition and a "Salaried Staff" count
+  // (both manually entered, day-level, not tied to any one function), and
+  // the computed "Casual Needed" = Total + Others - Salaried Staff.
+  var columnTotals = {};
+  MANPOWER_COUNTERS.forEach(function (c) {
+    columnTotals[c.key] = Object.keys(rowsByEvent).reduce(function (sum, id) {
+      return sum + ((rowsByEvent[id][c.key] && rowsByEvent[id][c.key].total) || 0);
+    }, 0);
+  });
+  var paxTotal = (dateEvs || []).reduce(function (sum, ev) { return sum + (+ev.pax || 0); }, 0);
+  function casualNeeded(counterKey) {
+    var adj = dayAdjustments[counterKey] || { additions: 0, salaried: 0 };
+    var need = columnTotals[counterKey] + (+adj.additions || 0) - (+adj.salaried || 0);
+    return need > 0 ? need : 0;
+  }
+  var totalCasualNeeded = MANPOWER_COUNTERS.reduce(function (sum, c) { return sum + casualNeeded(c.key); }, 0);
 
   return createPortal(
     <div className="mpp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
@@ -404,11 +524,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={function (e) { e.stopPropagation(); }}
                                         onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
                                         onBlur={function () {
-                                          if (!cancelEditRef.current && editing.value !== editing.startValue) {
-                                            var unit = editing.unit || 1;
-                                            var raw = editing.value === "" ? "" : (+editing.value * unit);
-                                            saveLineOverride(ev.id, c.key, b.key, raw);
-                                          }
+                                          if (!cancelEditRef.current && editing.value !== editing.startValue) saveLineOverride(ev.id, c.key, b.key, editing.value);
                                           setEditing(null);
                                         }}
                                         onKeyDown={function (e) {
@@ -422,9 +538,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={b.key == null ? undefined : function (e) {
                                           e.stopPropagation();
                                           cancelEditRef.current = false;
-                                          var unit = b.kind === "base" ? unitSizeFor(b.key) : 1;
-                                          var editVal = String(b.headcount / unit);
-                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: editVal, startValue: editVal, unit: unit });
+                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: String(b.headcount), startValue: String(b.headcount) });
                                         }}
                                         style={b.key == null ? undefined : {
                                           cursor: "pointer",
@@ -451,11 +565,38 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                   </tr>
                 );
               })}
+              <tr style={{ background: "#F0EEE7" }}>
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700 }}>{PT("Total")}</td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  return <td key={c.key} style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{columnTotals[c.key]}</td>;
+                })}
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{paxTotal}</td>
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px" }}></td>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid #000", padding: "6px 8px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
+                {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "additions"); })}
+                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid #000", padding: "6px 8px" }}>{PT("Salaried Staff")}</td>
+                {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "salaried"); })}
+                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
+              </tr>
+              <tr style={{ background: "#FFF6D9" }}>
+                <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700 }}>
+                  {PT("Casual Needed")} <span style={{ fontWeight: 700 }}>({totalCasualNeeded})</span>
+                </td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  return <td key={c.key} style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{casualNeeded(c.key)}</td>;
+                })}
+                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
+              </tr>
             </tbody>
           </table>
         )}
         <div className="mpp-no-print" style={{ fontSize: 10, color: "#999", marginTop: 10, fontStyle: "italic" }}>
-          {PT("Click a total to override the whole cell, or click a line underneath it to override just that contributor. Hover a number to see how it was computed.")}
+          {PT("Click a total to override the whole cell, or click a line underneath it to override just that contributor. Hover a number to see how it was computed. Click Others or Salaried Staff in the footer to edit — Casual Needed = Total + Others − Salaried Staff.")}
         </div>
       </div>
     </div>,
