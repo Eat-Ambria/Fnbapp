@@ -27,7 +27,7 @@ import { hasPermission } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
 import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
-import { ManpowerPlanPrint } from './ManpowerPlanPrint.jsx';
+import { ManpowerPlanEdit } from './ManpowerPlanEdit.jsx';
 
 // Function Planning's auto yield-adjust default, before anyone has touched
 // the slider for that event (events.yield_multiplier_auto) — bigger
@@ -1251,7 +1251,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const [planUnmappedOpen, setPlanUnmappedOpen] = useState(false); // Planning: the "Unmapped" list starts folded
   const [planSecModal, setPlanSecModal] = useState(null); // Planning: the section (cat id) whose dish table is open in a modal
   const [showDaySheet, setShowDaySheet] = useState(false); // Planning: the combined "Download Day Sheet" print overlay
-  const [showManpowerPlan, setShowManpowerPlan] = useState(false); // Planning: the "Manpower Plan" print overlay, beside Day Sheet
+  const [showManpowerPlan, setShowManpowerPlan] = useState(false); // Planning: the "Manpower Plan" editable screen, beside Day Sheet -- its own "Print" button opens ManpowerPlanPrint on top
   const [daySheetBreadDishes, setDaySheetBreadDishes] = useState(null); // Day Sheet: dish names tagged to the "Assorted Indian Breads"/"Meerut Ka Tandoor" dish_catalogue_sections — null until fetched once, then a Set (lazy, only on first open per session)
   const [daySheetCatSectionsById, setDaySheetCatSectionsById] = useState(null); // Day Sheet: every dish_catalogue_sections row, keyed by id ({name, sort_order, parent_section_id}) — the catalogue-section FALLBACK for a dish not found in its own function's package section list. Same lazy-once-per-session fetch as daySheetBreadDishes (and the same underlying query, extended with the extra columns), not re-fetched per event.
   const [planCalYr, setPlanCalYr] = useState(()=>new Date().getFullYear());
@@ -7369,7 +7369,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}
             {showManpowerPlan && planSelDate && (
-              <ManpowerPlanPrint dateEvs={dateEvs}
+              <ManpowerPlanEdit dateEvs={dateEvs}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 onClose={()=>setShowManpowerPlan(false)} T2={T2} />
             )}

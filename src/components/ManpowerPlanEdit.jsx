@@ -1,0 +1,272 @@
+// Ambria FnB — Kitchen Manpower Plan (editable screen)
+// The default view the "Manpower Plan" button opens: a table-oriented,
+// always-labeled-field editing screen built for actually correcting numbers
+// (unlike ManpowerPlanPrint.jsx's print-table, where clicking a cell swaps
+// its label out for a bare input — so mid-edit you can't tell what you're
+// editing anymore). Same orientation as the print view (one row per
+// function, one column per counter) so the two feel like the same report,
+// just two different jobs: this one for editing, Print for a clean A4 sheet.
+// Shares all data/save/realtime logic with ManpowerPlanPrint via
+// useManpowerPlanData — an edit here and an edit there can never disagree.
+//
+// Deliberately laid out with `table-layout:fixed` + percentage column widths
+// (never nowrap/min-width) so it never needs horizontal scrolling, per
+// explicit instruction — see useManpowerPlanData.js for the shared logic
+// this builds on.
+//
+// Field/CounterCell/AdjCell are module-level, not nested inside
+// ManpowerPlanEdit -- a component defined inside another component's render
+// body gets a fresh function identity every render, so React treats it as a
+// different component type at that JSX position and unmounts+remounts it
+// instead of just re-rendering, which would blow away focus/cursor position
+// in the input on every keystroke. Module scope + explicit props avoids that.
+import React from "react";
+import { createPortal } from "react-dom";
+import { K } from "../utils/theme.js";
+import { Icon } from "./KitchenUI.jsx";
+import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import {
+  useManpowerPlanData, subVenueFor, DAY_ADJ_ID,
+} from "../utils/useManpowerPlanData.js";
+import { ManpowerPlanPrint } from "./ManpowerPlanPrint.jsx";
+
+// Outlet gets the most room (venue name + sub-venue can run long); Pax is
+// just a number. The remaining width splits evenly across the 8 counters —
+// this is the one thing that keeps the table from ever needing to scroll.
+var OUTLET_PCT = 16;
+var PAX_PCT = 6;
+var COUNTER_PCT = (100 - OUTLET_PCT - PAX_PCT) / MANPOWER_COUNTERS.length;
+
+// A boxed, always-labeled field -- the label is a sibling of the value,
+// never swapped out for the input, so what's being edited is never
+// ambiguous mid-edit (the exact problem with the print view's cells).
+function Field({ label, value, isEditing, overridden, editingValue, onChangeValue, onCommit, onCancelKey, onStart }) {
+  return (
+    <div
+      onClick={isEditing ? undefined : onStart}
+      style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6,
+        background: overridden ? K.warnBg : K.surfaceAlt,
+        border: "1px solid " + (overridden ? K.warnBorder : K.lineSoft),
+        borderRadius: K.rSm, padding: "4px 8px", cursor: isEditing ? "default" : "pointer",
+      }}>
+      <span style={{ fontFamily: K.fontBody, fontSize: 10.5, color: overridden ? K.warn : K.textMuted, fontWeight: 600, whiteSpace: "normal", lineHeight: 1.25 }}>
+        {label}
+      </span>
+      {isEditing ? (
+        <input autoFocus type="number" value={editingValue}
+          onClick={function (e) { e.stopPropagation(); }}
+          onChange={function (e) { onChangeValue(e.target.value); }}
+          onBlur={onCommit}
+          onKeyDown={function (e) {
+            if (e.key === "Enter") e.target.blur();
+            if (e.key === "Escape") { onCancelKey(); e.target.blur(); }
+          }}
+          style={{ width: 40, fontSize: 13, fontWeight: 700, padding: "2px 4px", borderRadius: 6, border: "1px solid " + K.accentBorder, textAlign: "center", fontFamily: K.fontBody }} />
+      ) : (
+        <span style={{ fontFamily: K.fontBody, fontSize: 13, fontWeight: 700, color: overridden ? K.warn : K.text }}>
+          {value}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// `editing`/editing-callbacks are threaded down as plain props (not closures
+// over component state) so Field/CounterCell/AdjCell can live at module
+// scope -- see the file header for why that matters.
+function CounterCell({ ev, c, cell, totalLabel, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey }) {
+  var isTotalEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey == null;
+  return (
+    <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <Field label={totalLabel} value={cell.total} isEditing={isTotalEditing} overridden={cell.overridden}
+          editingValue={isTotalEditing ? editing.value : null} onChangeValue={onChangeValue} onCommit={onCommit} onCancelKey={onCancelKey}
+          onStart={function () { if (isCellEditable) onStart(ev.id, c.key, null, cell.total); }} />
+        {(cell.breakdown || []).filter(function (b) { return b.key != null; }).map(function (b, bi) {
+          var isLineEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey === b.key;
+          return (
+            <Field key={b.key != null ? b.key : bi} label={b.label} value={b.headcount} isEditing={isLineEditing} overridden={b.overridden}
+              editingValue={isLineEditing ? editing.value : null} onChangeValue={onChangeValue} onCommit={onCommit} onCancelKey={onCancelKey}
+              onStart={function () { if (isCellEditable) onStart(ev.id, c.key, b.key, b.headcount); }} />
+          );
+        })}
+        {c.key === "other" && cell.variety && cell.variety.length > 0 && (
+          <div style={{ fontFamily: K.fontBody, fontSize: 10, color: K.textFaint, fontStyle: "italic", padding: "0 2px" }}>{cell.variety.join(", ")}</div>
+        )}
+      </div>
+    </td>
+  );
+}
+
+function AdjCell({ counterKey, field, label, val, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey }) {
+  var isEditingThis = editing && editing.eventId === DAY_ADJ_ID && editing.counterKey === counterKey && editing.lineKey === field;
+  return (
+    <td style={{ border: "1px solid " + K.line, padding: 5, background: K.surfaceAlt }}>
+      <Field label={label} value={val} isEditing={isEditingThis}
+        editingValue={isEditingThis ? editing.value : null} onChangeValue={onChangeValue} onCommit={onCommit} onCancelKey={onCancelKey}
+        onStart={function () { if (isCellEditable) onStart(DAY_ADJ_ID, counterKey, field, val); }} />
+    </td>
+  );
+}
+
+export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2 }) {
+  var PT = T2 || function (s) { return s; };
+  var {
+    loading, loadError, rowsByEvent, dayTotal, columnTotals, paxTotal,
+    casualNeeded, totalCasualNeeded, dayAdjustments,
+    saveOverride, saveLineOverride, saveAdjustment, dateLabel,
+  } = useManpowerPlanData({ dateEvs: dateEvs, date: date, rangeEnd: rangeEnd, isRange: isRange });
+  var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue }
+  var [showPrint, setShowPrint] = React.useState(false);
+  var cancelEditRef = React.useRef(false);
+  var isCellEditable = !editing;
+
+  function startEdit(eventId, counterKey, lineKey, headcount) {
+    cancelEditRef.current = false;
+    setEditing({ eventId: eventId, counterKey: counterKey, lineKey: lineKey, value: String(headcount), startValue: String(headcount) });
+  }
+  function changeEditValue(value) {
+    setEditing(function (e) { return e ? Object.assign({}, e, { value: value }) : e; });
+  }
+  function markCancel() { cancelEditRef.current = true; }
+  function commitEdit() {
+    setEditing(function (e) {
+      if (!e) return null;
+      if (!cancelEditRef.current && e.value !== e.startValue) {
+        if (e.eventId === DAY_ADJ_ID) saveAdjustment(e.counterKey, e.lineKey, e.value);
+        else if (e.lineKey == null) saveOverride(e.eventId, e.counterKey, e.value);
+        else saveLineOverride(e.eventId, e.counterKey, e.lineKey, e.value);
+      }
+      return null;
+    });
+  }
+
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: 200, background: K.canvas, overflowY: "auto", fontFamily: K.fontBody }}>
+      <div style={{ position: "sticky", top: 0, zIndex: 2, background: K.surface, borderBottom: "1px solid " + K.line, padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ marginRight: "auto" }}>
+          <div style={{ fontFamily: K.fontDisplay, fontSize: 20, fontWeight: 600, color: K.text }}>{PT("Manpower Plan")}</div>
+          <div style={{ fontSize: 12, color: K.textMuted }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}{!loading && !loadError && <> · {PT("Total manpower")}: <strong style={{ color: K.text }}>{dayTotal}</strong></>}</div>
+        </div>
+        <button onClick={function () { setShowPrint(true); }} className="kh-rip"
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 16px", borderRadius: K.rPill, background: K.surface, color: K.brand, border: "1px solid " + K.brandBorder, cursor: "pointer", fontSize: 12.5, fontWeight: 700 }}>
+          <Icon name="fileText" size={14} strokeWidth={2} />{PT("Print")}
+        </button>
+        <button onClick={onClose}
+          style={{ padding: "8px 16px", borderRadius: K.rPill, background: K.brand, color: "#fff", border: "none", cursor: "pointer", fontSize: 12.5, fontWeight: 700 }}>
+          {PT("Close")}
+        </button>
+      </div>
+
+      <div style={{ padding: "16px 20px 40px" }}>
+        {loading && <div style={{ fontSize: 12, color: K.textMuted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
+
+        {!loading && loadError && (
+          <div style={{ fontSize: 12.5, color: K.danger, background: K.dangerBg, border: "1px solid " + K.dangerBorder, borderRadius: K.rMd, padding: "10px 14px" }}>
+            {PT("Could not load the manpower plan data: ")}{loadError}
+          </div>
+        )}
+
+        {!loading && !loadError && (dateEvs || []).length === 0 && (
+          <div style={{ fontSize: 12.5, fontStyle: "italic", color: K.textMuted }}>{PT("No functions on this day.")}</div>
+        )}
+
+        {!loading && !loadError && (dateEvs || []).length > 0 && (
+          <table style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
+            <colgroup>
+              <col style={{ width: OUTLET_PCT + "%" }} />
+              {MANPOWER_COUNTERS.map(function (c) { return <col key={c.key} style={{ width: COUNTER_PCT + "%" }} />; })}
+              <col style={{ width: PAX_PCT + "%" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th style={{ border: "1px solid " + K.line, padding: "8px 10px", background: K.surfaceAlt, textAlign: "left", fontSize: 11, textTransform: "uppercase", letterSpacing: ".3px", color: K.textMuted }}>{PT("Outlet")}</th>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  return (
+                    <th key={c.key} style={{ border: "1px solid " + K.brand, padding: "8px 6px", background: K.brand, color: "#fff", textAlign: "center", fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".3px", lineHeight: 1.25 }}>
+                      {PT(c.label)}
+                    </th>
+                  );
+                })}
+                <th style={{ border: "1px solid " + K.line, padding: "8px 10px", background: K.surfaceAlt, textAlign: "center", fontSize: 11, textTransform: "uppercase", letterSpacing: ".3px", color: K.textMuted }}>{PT("Pax")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(dateEvs || []).map(function (ev) {
+                var subVenue = subVenueFor(ev);
+                var row = rowsByEvent[ev.id] || {};
+                return (
+                  <tr key={ev.id}>
+                    <td style={{ border: "1px solid " + K.line, padding: "8px 10px", verticalAlign: "top", background: K.surface }}>
+                      <div style={{ fontWeight: 700, fontSize: 13, color: K.text }}>{ev.venue || ""}</div>
+                      {subVenue && <div style={{ fontSize: 10.5, color: K.textMuted, marginTop: 2 }}>{subVenue}</div>}
+                    </td>
+                    {MANPOWER_COUNTERS.map(function (c) {
+                      var cell = row[c.key] || { total: 0, breakdown: [] };
+                      return (
+                        <CounterCell key={c.key} ev={ev} c={c} cell={cell} totalLabel={PT("Total")} editing={editing} isCellEditable={isCellEditable}
+                          onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel} />
+                      );
+                    })}
+                    <td style={{ border: "1px solid " + K.line, padding: "8px 10px", verticalAlign: "top", textAlign: "center", color: K.text, fontWeight: 600, background: K.surface }}>{ev.pax || ""}</td>
+                  </tr>
+                );
+              })}
+              <tr>
+                <td style={{ border: "1px solid " + K.line, padding: "8px 10px", fontWeight: 700, color: K.text, background: K.surfaceAlt }}>{PT("Total")}</td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  return <td key={c.key} style={{ border: "1px solid " + K.line, padding: "8px 6px", fontWeight: 700, textAlign: "center", color: K.text, background: K.surfaceAlt }}>{columnTotals[c.key]}</td>;
+                })}
+                <td style={{ border: "1px solid " + K.line, padding: "8px 10px", fontWeight: 700, textAlign: "center", color: K.text, background: K.surfaceAlt }}>{paxTotal}</td>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid " + K.line, padding: "8px 10px", fontStyle: "italic", color: K.textMuted, background: K.surfaceAlt }}>{PT("Others (last-minute)")}</td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  var val = (dayAdjustments[c.key] && dayAdjustments[c.key].additions) || 0;
+                  return (
+                    <AdjCell key={c.key} counterKey={c.key} field="additions" label={PT("Others")} val={val} editing={editing} isCellEditable={isCellEditable}
+                      onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel} />
+                  );
+                })}
+                <td style={{ border: "1px solid " + K.line, background: K.surfaceAlt }}></td>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid " + K.line, padding: "8px 10px", color: K.text, background: K.surfaceAlt }}>{PT("Salaried Staff")}</td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  var val = (dayAdjustments[c.key] && dayAdjustments[c.key].salaried) || 0;
+                  return (
+                    <AdjCell key={c.key} counterKey={c.key} field="salaried" label={PT("Salaried")} val={val} editing={editing} isCellEditable={isCellEditable}
+                      onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel} />
+                  );
+                })}
+                <td style={{ border: "1px solid " + K.line, background: K.surfaceAlt }}></td>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid " + K.line, padding: "8px 10px", fontWeight: 700, color: K.warn, background: K.warnBg }}>
+                  {PT("Casual Needed")} <span>({totalCasualNeeded})</span>
+                </td>
+                {MANPOWER_COUNTERS.map(function (c) {
+                  return <td key={c.key} style={{ border: "1px solid " + K.line, padding: "8px 6px", fontWeight: 700, textAlign: "center", color: K.warn, background: K.warnBg }}>{casualNeeded(c.key)}</td>;
+                })}
+                <td style={{ border: "1px solid " + K.line, background: K.warnBg }}></td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+
+        <div style={{ fontSize: 11, color: K.textFaint, marginTop: 10, fontStyle: "italic" }}>
+          {PT("Click any field to edit it — the label stays put while you type. Casual Needed = Total + Others − Salaried Staff.")}
+        </div>
+      </div>
+
+      {showPrint && (
+        <ManpowerPlanPrint dateEvs={dateEvs} date={date} rangeEnd={rangeEnd} isRange={isRange}
+          onClose={function () { setShowPrint(false); }} T2={T2} />
+      )}
+    </div>,
+    document.body
+  );
+}
+
+export default ManpowerPlanEdit;
