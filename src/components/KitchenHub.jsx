@@ -1384,7 +1384,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // needing those IIFE-scoped helpers to exist outside a render.
   const daySheetEvIdsKey = useMemo(()=>{
     if(!showDaySheet || !planSelDate) return '';
-    const upcoming = evList.filter(e=>e.date>=TODAY);
+    // Must mirror the Planning tab's own upcomingEvs exactly (see its own
+    // comment) — a past-date selection needs its events found here too, or
+    // a chef opening a historical Day Sheet gets a correctly non-empty
+    // calendar day but an empty print-out.
+    const upcoming = evList;
     let ids;
     if(planEvId && typeof planEvId==='string' && planEvId.startsWith('__combined__:')){
       const raw = planEvId.slice('__combined__:'.length);
@@ -5918,8 +5922,16 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // would change a number is disabled or hidden instead of removing
         // the tab outright.
         const canEditPlanning = currentUser?.role==='admin' || currentUser?.role==='head_chef';
+        // Despite the name (kept so every downstream reader below didn't need
+        // a rename), this is no longer >=TODAY-only — the calendar's own
+        // prev/next-month nav already let a chef browse to a past month, but
+        // every past day silently showed empty because this list excluded
+        // anything before today, so there was no way to re-open a past day's
+        // Day Sheet or Manpower Plan (e.g. to reprint one or sanity-check
+        // what was actually planned). Past AND future events both belong
+        // here now.
         const upcomingEvs = evList
-          .filter(e => e.date >= TODAY)
+          .slice()
           .sort((a,b)=>{
             if(a.date!==b.date) return a.date.localeCompare(b.date);
             return (a.time||"").localeCompare(b.time||"");
