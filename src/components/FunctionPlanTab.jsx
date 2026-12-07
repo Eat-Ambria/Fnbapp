@@ -384,6 +384,7 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
   var roomOn = !!(fp && fp.room_info_enabled);
   var driversOn = !!(fp && fp.drivers_food_required);
   var afterPartyOn = !!(fp && fp.after_party_enabled);
+  var bhaatOn = !!(fp && fp.bhaat_function_enabled);
   var sentToKitchen = !!(fp && fp.sent_to_kitchen);
   var lmsPlate = getLmsPlateInfo(event);
 
@@ -749,6 +750,35 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
             </div>
           ) : (
             <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No after party for this function.")}</div>
+          )}
+        </Panel>
+
+        {/* ── Bhaat Function ── */}
+        <Panel icon="utensils" badgeBg={K.brandBg} badgeColor={K.brand} title={T2("Bhaat Function")}
+          right={<>
+            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{bhaatOn ? T2("On") : T2("Off")}</span>
+            <Switch on={bhaatOn} onChange={function(v){ onSaveField('bhaat_function_enabled', v); }} title={T2("Bhaat function for this function?")} />
+          </>}>
+          {bhaatOn ? (
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
+                <input type="number" min="0" inputMode="numeric" value={val('bhaat_function_pax')}
+                  onChange={function(e){ onChangeField('bhaat_function_pax', e.target.value); }}
+                  onBlur={function(){ commitNumber('bhaat_function_pax'); }}
+                  style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
+                <TimeInput12 value={val('bhaat_function_start_time')} onCommit={function(v){ onSaveField('bhaat_function_start_time', v); }} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("End")}</div>
+                <TimeInput12 value={val('bhaat_function_end_time')} onCommit={function(v){ onSaveField('bhaat_function_end_time', v); }} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No Bhaat function for this function.")}</div>
           )}
         </Panel>
 

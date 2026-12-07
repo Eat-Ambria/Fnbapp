@@ -28,8 +28,8 @@ function dietRank(name) {
 function FCell({ value, label, last, wide }) {
   return (
     <div style={{ flex: wide ? 1.8 : 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
-      <div style={{ fontSize: 12.5, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
-      <div style={{ fontSize: 7.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontSize: 14, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
+      <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
     </div>
   );
 }
@@ -228,17 +228,24 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // Devanagari font (~1.7 line-height, ~25.7px/dish) should the
           // viewer's own system substitute one.
           var isHindiPrint = printLang === "hi";
-          var DISH_LINE_PX = isHindiPrint ? 26 : 21; // <li>: fontSize 11, "3px 0 3px 13px" padding, 1px border
-          var GROUP_HEADER_PX = isHindiPrint ? 22 : 18; // group title div: fontSize 8.5, "4px 0 1px" margin, 1px border
-          var FN_FIXED_PX = isHindiPrint ? 36 : 30; // one function's own name+pax row + session/time/package meta row
+          // Dish-line/group-header/function-row font sizes were bumped up a
+          // notch (chefs on the floor found the original sizing too small to
+          // read at a glance) — these per-unit px budgets scale with them
+          // (same real-pixel-per-unit reasoning as the original sizing, see
+          // below), so a bigger font doesn't quietly reopen the "function
+          // spills onto an unmarked continuation page" bug this chunking
+          // exists to prevent.
+          var DISH_LINE_PX = isHindiPrint ? 32 : 24; // <li>: fontSize 13, "3px 0 3px 13px" padding, 1px border
+          var GROUP_HEADER_PX = isHindiPrint ? 26 : 20; // group title div: fontSize 10, "4px 0 1px" margin, 1px border
+          var FN_FIXED_PX = isHindiPrint ? 42 : 34; // one function's own name+pax row + session/time/package meta row
           var ROW_GAP_PX = 14; // the grid's own row gap (gap: "14px 20px") — a layout gap, not text, so language-independent
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
           // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
           // caught 100 still being short of that by ~24px, so this carries
           // real margin above the worst case actually checked, not just
-          // the common one.
-          var HEADER_PX = isRange ? 140 : 75;
+          // the common one. Bumped along with FCell's own font size above.
+          var HEADER_PX = isRange ? 155 : 85;
           var FUNCTIONS_PER_PAGE_BUDGET = 1047 - 30 - HEADER_PX; // real px of content room left on one page
           // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
           // below), so a ROW's real height is its TALLEST function, not the
@@ -385,22 +392,22 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                         // function's list from a browser-chosen break if the
                         // estimate ever runs a little over.
                         <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 10.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                             <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                             {vc.code} — {ev.guest || PT("Function")}
                             <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                           </div>
-                          {meta && <div style={{ fontSize: 8.5, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
+                          {meta && <div style={{ fontSize: 10, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
                           {groups.map(function (grp, gi2) {
                             return (
                               <div key={grp.key || 'other-' + gi2} style={{ marginBottom: 4 }}>
-                                <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5" }}>
+                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5" }}>
                                   {grp.label || PT("Other")}
                                 </div>
                                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                   {grp.items.map(function (it) {
                                     return (
-                                      <li key={it.name} style={{ fontSize: 11, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                                      <li key={it.name} style={{ fontSize: 13, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
                                         <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
                                       </li>
                                     );

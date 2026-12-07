@@ -605,6 +605,14 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     pushGroup('After Party', [plainItem('after_party', 'After party' + (apParts.length ? ' — ' + apParts.join(', ') : ''))]);
   }
 
+  if (fp && fp.bhaat_function_enabled) {
+    var bfParts = [];
+    if (fp.bhaat_function_pax != null) bfParts.push(fp.bhaat_function_pax + ' pax');
+    if (fp.bhaat_function_start_time) bfParts.push('start ' + fp.bhaat_function_start_time);
+    if (fp.bhaat_function_end_time) bfParts.push('end ' + fp.bhaat_function_end_time);
+    pushGroup('Bhaat Function', [plainItem('bhaat_function', 'Bhaat function' + (bfParts.length ? ' — ' + bfParts.join(', ') : ''))]);
+  }
+
   var lmsRaw = event.lms_raw || null;
   var functionTypeLabel = (lmsRaw && LMS_FUNCTION_TYPES[Number(lmsRaw.fiscd_function_type)]) || event.type || '';
   var mgrName = lmsRaw ? LMS_STAFF_NAMES[Number(lmsRaw.fisc_entryby)] : null;

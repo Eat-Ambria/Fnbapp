@@ -89,6 +89,8 @@ var FP_FIELD_LABELS = (function(){
     drivers_food_foc: 'Drivers food FOC',
     after_party_enabled: 'After party', after_party_pax: 'After party pax',
     after_party_start_time: 'After party start', after_party_windup_time: 'After party wind-up',
+    bhaat_function_enabled: 'Bhaat function', bhaat_function_pax: 'Bhaat function pax',
+    bhaat_function_start_time: 'Bhaat function start', bhaat_function_end_time: 'Bhaat function end',
     ops_manager_name: 'Operation Manager name', ops_manager_contact: 'Operation Manager contact',
     service_notes: 'Service style notes',
     general_notes: 'General notes', layout_info: 'Layout information', layout_image_url: 'Layout photo',
