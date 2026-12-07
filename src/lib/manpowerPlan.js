@@ -37,14 +37,14 @@ var BASE_RULE_TO_COUNTER = {
   fruit_base: 'other',
 };
 var BASE_RULE_LABEL = {
-  tandoor_base: 'Tandoor sets',
+  tandoor_base: 'Tandoor crew',
   tandoor_fulka: 'Fulka crew',
   snacks_base: 'Snacks crew',
   chinese_conti_base: 'Chinese & Conti snacks crew',
   fruit_base: 'Fruit crew',
 };
 // Every base rule shows/edits as a plain flat headcount -- "N <label>" (e.g.
-// "6 Tandoor sets", "2 Fulka crew", "2 Snacks crew") -- no "set" unit
+// "6 Tandoor crew", "2 Fulka crew", "2 Snacks crew") -- no "set" unit
 // conversion in the UI. Tandoor's own pax-tier rule is still internally
 // defined in twos (1 set = 2 people, via kitchen_manpower_base_rules'
 // ref_data) and an admin can still reason about it in sets when editing that

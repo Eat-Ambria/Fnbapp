@@ -26,7 +26,7 @@ import { K } from "../utils/theme.js";
 import { Icon } from "./KitchenUI.jsx";
 import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import {
-  useManpowerPlanData, subVenueFor, DAY_ADJ_ID,
+  useManpowerPlanData, subVenueFor, pkgNameFor, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
 import { ManpowerPlanPrint } from "./ManpowerPlanPrint.jsx";
 
@@ -75,14 +75,21 @@ function Field({ label, value, isEditing, overridden, editingValue, onChangeValu
 // `editing`/editing-callbacks are threaded down as plain props (not closures
 // over component state) so Field/CounterCell/AdjCell can live at module
 // scope -- see the file header for why that matters.
-function CounterCell({ ev, c, cell, totalLabel, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey }) {
-  var isTotalEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey == null;
+//
+// The total is a read-only reference number here, not an editable field --
+// the edit screen's job is correcting individual contributors (Tandoor
+// crew, Fulka crew, ...); the total is just their sum, pinned to the cell's
+// corner like the print view's own total badge. A whole-cell override
+// (still possible from the Print view) still shows here, just via this
+// badge turning amber -- there's no separate edit affordance for it on
+// this screen.
+function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey }) {
   return (
-    <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <Field label={totalLabel} value={cell.total} isEditing={isTotalEditing} overridden={cell.overridden}
-          editingValue={isTotalEditing ? editing.value : null} onChangeValue={onChangeValue} onCommit={onCommit} onCancelKey={onCancelKey}
-          onStart={function () { if (isCellEditable) onStart(ev.id, c.key, null, cell.total); }} />
+    <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface, position: "relative" }}>
+      <span style={{ position: "absolute", top: 4, right: 6, fontFamily: K.fontBody, fontSize: 11, fontWeight: 700, color: cell.overridden ? K.warn : K.textFaint }}>
+        {cell.total}{cell.overridden ? "*" : ""}
+      </span>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingRight: 24 }}>
         {(cell.breakdown || []).filter(function (b) { return b.key != null; }).map(function (b, bi) {
           var isLineEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey === b.key;
           return (
@@ -195,17 +202,19 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
             <tbody>
               {(dateEvs || []).map(function (ev) {
                 var subVenue = subVenueFor(ev);
+                var pkgName = pkgNameFor(ev);
                 var row = rowsByEvent[ev.id] || {};
                 return (
                   <tr key={ev.id}>
                     <td style={{ border: "1px solid " + K.line, padding: "8px 10px", verticalAlign: "top", background: K.surface }}>
                       <div style={{ fontWeight: 700, fontSize: 13, color: K.text }}>{ev.venue || ""}</div>
                       {subVenue && <div style={{ fontSize: 10.5, color: K.textMuted, marginTop: 2 }}>{subVenue}</div>}
+                      {pkgName && <div style={{ fontSize: 10.5, color: K.textFaint, marginTop: 2, fontStyle: "italic" }}>{pkgName}</div>}
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
                       return (
-                        <CounterCell key={c.key} ev={ev} c={c} cell={cell} totalLabel={PT("Total")} editing={editing} isCellEditable={isCellEditable}
+                        <CounterCell key={c.key} ev={ev} c={c} cell={cell} editing={editing} isCellEditable={isCellEditable}
                           onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel} />
                       );
                     })}
