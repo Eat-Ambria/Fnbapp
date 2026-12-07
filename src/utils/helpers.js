@@ -561,4 +561,22 @@ function isIOSPrintBlocked() {
   return !!standalone;
 }
 
-export { localDateStr, TODAY, TODAY_LABEL, CUR_YEAR, relDate, TOMORROW, DAY_AFTER, LIVE_EVENTS_INIT, safeArr, safeObj, safeStr, safeNum, safePct, safeDivide, safeJSON, safeStorage, safeStorageSet, calcDispatch, fmtStamp, compressImage, uploadStaffPhoto, transliterateName, recipeNameOf, detectPackageDiet, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, normIngName, categorizeIngredientWithOverride, mergeDishState, diffDishState, DISH_STEP_MAPS, stepDone, ktPatchPaths, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, KT_CATCHUP_MIN_INTERVAL_MS, KT_CATCHUP_MAX_FAILURES, storeItemKey, markAllCollected, uploadRecipePhoto, slugRecipeKey, uploadMenuPhoto, uploadFPLayoutPhoto, isSessionAuthError, isIOSPrintBlocked };
+// Android's print hand-off goes through the OS's own Print Service
+// Framework once a printer is actually picked -- unlike isIOSPrintBlocked's
+// case, window.print() does still work here, but on an installed/standalone
+// PWA that handoff has been observed (kitchen tablets) to ignore this
+// screen's `@page { size: A4 landscape }` and fall back to portrait, leaving
+// the user to flip it by hand every time. Only used by a print view that
+// actually requests landscape (ManpowerPlanPrint today) -- every other
+// print view in this app prints portrait, which is already the OS default,
+// so they never hit this.
+function isLandscapePrintUnreliable() {
+  if (isIOSPrintBlocked()) return true;
+  if (typeof navigator === 'undefined') return false;
+  if (!/Android/.test(navigator.userAgent || '')) return false;
+  var standalone = navigator.standalone === true ||
+    (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  return !!standalone;
+}
+
+export { localDateStr, TODAY, TODAY_LABEL, CUR_YEAR, relDate, TOMORROW, DAY_AFTER, LIVE_EVENTS_INIT, safeArr, safeObj, safeStr, safeNum, safePct, safeDivide, safeJSON, safeStorage, safeStorageSet, calcDispatch, fmtStamp, compressImage, uploadStaffPhoto, transliterateName, recipeNameOf, detectPackageDiet, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, normIngName, categorizeIngredientWithOverride, mergeDishState, diffDishState, DISH_STEP_MAPS, stepDone, ktPatchPaths, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, KT_CATCHUP_MIN_INTERVAL_MS, KT_CATCHUP_MAX_FAILURES, storeItemKey, markAllCollected, uploadRecipePhoto, slugRecipeKey, uploadMenuPhoto, uploadFPLayoutPhoto, isSessionAuthError, isIOSPrintBlocked, isLandscapePrintUnreliable };

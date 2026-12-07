@@ -5,7 +5,7 @@
 // by a stale copy. Every case below is one of the ways that happened.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName, isIOSPrintBlocked } from './helpers.js';
+import { mergeDishState, storeItemKey, markAllCollected, isSessionAuthError, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, stepDone, detectPackageDiet, transliterateName, isIOSPrintBlocked, isLandscapePrintUnreliable } from './helpers.js';
 
 // transliterateName loads the Sanscript library via a module-level async
 // import, so it may not be ready on the very first call in a fresh test
@@ -308,6 +308,55 @@ describe('isIOSPrintBlocked', () => {
   it('is false for an installed Android PWA — only iOS is affected by this WebKit limitation', () => {
     stubNav({ ua: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit Chrome Mobile', platform: 'Linux armv8l', standalone: true });
     expect(isIOSPrintBlocked()).toBe(false);
+  });
+});
+
+// isLandscapePrintUnreliable — a superset of isIOSPrintBlocked: also true for
+// an installed Android PWA, whose OS print handoff has been observed to drop
+// a landscape @page hint back to portrait. Reuses the same stubNav helper
+// pattern (navigator.standalone as the "installed" signal, since this suite
+// runs under vitest's Node environment with no window.matchMedia).
+describe('isLandscapePrintUnreliable', () => {
+  var origUA, origPlatform, origMaxTouch, origStandalone;
+  beforeEach(() => {
+    origUA = navigator.userAgent;
+    origPlatform = navigator.platform;
+    origMaxTouch = navigator.maxTouchPoints;
+    origStandalone = navigator.standalone;
+  });
+  afterEach(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: origUA, configurable: true });
+    Object.defineProperty(navigator, 'platform', { value: origPlatform, configurable: true });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: origMaxTouch, configurable: true });
+    if (origStandalone === undefined) { delete navigator.standalone; }
+    else { Object.defineProperty(navigator, 'standalone', { value: origStandalone, configurable: true }); }
+  });
+  function stubNav({ ua, platform, maxTouchPoints, standalone }) {
+    Object.defineProperty(navigator, 'userAgent', { value: ua, configurable: true });
+    Object.defineProperty(navigator, 'platform', { value: platform, configurable: true });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: maxTouchPoints || 0, configurable: true });
+    if (standalone === undefined) { delete navigator.standalone; }
+    else { Object.defineProperty(navigator, 'standalone', { value: standalone, configurable: true }); }
+  }
+
+  it('is true for an installed Android PWA (the case isIOSPrintBlocked deliberately excludes)', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit Chrome Mobile', platform: 'Linux armv8l', standalone: true });
+    expect(isLandscapePrintUnreliable()).toBe(true);
+  });
+
+  it('is false for the same Android tablet in a normal Chrome tab (not installed)', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit Chrome Mobile', platform: 'Linux armv8l', standalone: false });
+    expect(isLandscapePrintUnreliable()).toBe(false);
+  });
+
+  it('is still true for an installed iPhone — falls through to isIOSPrintBlocked', () => {
+    stubNav({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit', platform: 'iPhone', standalone: true });
+    expect(isLandscapePrintUnreliable()).toBe(true);
+  });
+
+  it('is false for a desktop Chrome/Windows installed PWA — not Android, not iOS', () => {
+    stubNav({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit Chrome', platform: 'Win32', standalone: true });
+    expect(isLandscapePrintUnreliable()).toBe(false);
   });
 });
 

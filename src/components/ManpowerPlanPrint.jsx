@@ -18,7 +18,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
-import { isIOSPrintBlocked } from "../utils/helpers.js";
+import { isLandscapePrintUnreliable } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import {
   useManpowerPlanData, pkgNameFor, subVenueFor, breakdownText, cellTitle, DAY_ADJ_ID,
@@ -43,7 +43,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     return (
       <td key={counterKey}
         onClick={function () { if (!editing) { cancelEditRef.current = false; setEditing({ eventId: DAY_ADJ_ID, counterKey: counterKey, lineKey: field, value: String(val), startValue: String(val) }); } }}
-        style={{ border: "1px solid #000", padding: "6px 8px", textAlign: "center", cursor: "pointer" }}>
+        style={{ border: "1px solid #000", padding: "8px 10px", textAlign: "center", cursor: "pointer" }}>
         {isEditingThis ? (
           <input autoFocus type="number" value={editing.value}
             onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
@@ -56,7 +56,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
               if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
             }}
             className="mpp-no-print"
-            style={{ width: 40, fontSize: 11, padding: "1px 3px", textAlign: "center" }} />
+            style={{ width: 44, fontSize: 15, padding: "1px 3px", textAlign: "center" }} />
         ) : (
           <span>{val}</span>
         )}
@@ -65,12 +65,15 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
   }
 
   // iOS running the app as an installed Home Screen app can't use
-  // window.print() at all — falls back to generating a PDF client-side and
-  // handing it to the user instead (see isIOSPrintBlocked's own comment).
+  // window.print() at all, and an installed Android PWA's print handoff has
+  // been observed to drop this screen's forced landscape orientation back
+  // to portrait -- both fall back to generating the PDF client-side
+  // ourselves (which bakes the orientation in) instead of window.print()
+  // (see isLandscapePrintUnreliable's own comment).
   var [pdfBusy, setPdfBusy] = React.useState(false);
   function handlePrintClick() {
     if (loading || loadError) return;
-    if (!isIOSPrintBlocked()) { window.print(); return; }
+    if (!isLandscapePrintUnreliable()) { window.print(); return; }
     var node = document.querySelector('.mpp-print-root .mpp-pdf-content');
     if (!node) return;
     setPdfBusy(true);
@@ -109,13 +112,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       <div className="mpp-pdf-content" style={{ padding: "22px 20px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
           <div>
-            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
-            <div style={{ fontSize: 11, color: "#555" }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
+            <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 4 }}>{PT("Kitchen Manpower Plan")}</div>
+            <div style={{ fontSize: 14, color: "#555" }}>{dateLabel} · {(dateEvs || []).length} {PT("function(s)")}</div>
           </div>
           {!loading && !loadError && (dateEvs || []).length > 0 && (
             <div style={{ textAlign: "right" }}>
-              <div style={{ fontSize: 9.5, color: "#777", textTransform: "uppercase", letterSpacing: ".3px" }}>{PT("Total manpower (day)")}</div>
-              <div style={{ fontSize: 20, fontWeight: 700 }}>{dayTotal}</div>
+              <div style={{ fontSize: 12, color: "#777", textTransform: "uppercase", letterSpacing: ".3px" }}>{PT("Total manpower (day)")}</div>
+              <div style={{ fontSize: 28, fontWeight: 700 }}>{dayTotal}</div>
             </div>
           )}
         </div>
@@ -133,11 +136,11 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
         )}
 
         {!loading && !loadError && (dateEvs || []).length > 0 && (
-          <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 10.5 }}>
+          <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 15 }}>
             <thead>
               <tr>
                 {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).concat(["Pax", "Menu Package"]).map(function (h, i) {
-                  return <th key={i} style={{ border: "1px solid #000", padding: "6px 8px", background: "#F0EEE7", textAlign: "left", fontSize: 9.5, textTransform: "uppercase", letterSpacing: ".3px" }}>{PT(h)}</th>;
+                  return <th key={i} style={{ border: "1px solid #000", padding: "8px 10px", background: "#F0EEE7", textAlign: "left", fontSize: 13, textTransform: "uppercase", letterSpacing: ".3px" }}>{PT(h)}</th>;
                 })}
               </tr>
             </thead>
@@ -147,9 +150,9 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                 var subVenue = subVenueFor(ev);
                 return (
                   <tr key={ev.id}>
-                    <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, verticalAlign: "top" }}>
+                    <td style={{ border: "1px solid #000", padding: "8px 10px", fontWeight: 700, verticalAlign: "top" }}>
                       {ev.venue || ""}
-                      {subVenue && <div style={{ fontSize: 8.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{subVenue}</div>}
+                      {subVenue && <div style={{ fontSize: 11.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{subVenue}</div>}
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
@@ -157,11 +160,11 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                       return (
                         <td key={c.key} title={cellTitle(cell.breakdown)}
                           onClick={function () { if (!editing) { cancelEditRef.current = false; setEditing({ eventId: ev.id, counterKey: c.key, lineKey: null, value: String(cell.total), startValue: String(cell.total) }); } }}
-                          style={{ border: "1px solid #000", padding: "6px 26px 6px 8px", verticalAlign: "top", cursor: "pointer", background: cell.overridden ? "#FFF6D9" : "transparent", position: "relative" }}>
+                          style={{ border: "1px solid #000", padding: "8px 30px 8px 10px", verticalAlign: "top", cursor: "pointer", background: cell.overridden ? "#FFF6D9" : "transparent", position: "relative" }}>
                           {/* The total is a reference number once the breakdown is the primary,
                               bigger-font content of the cell -- pinned to the corner instead of
                               leading the cell. Still clickable/editable, still printed. */}
-                          <span style={{ position: "absolute", top: 4, right: 6, fontSize: 9.5, fontWeight: 700, color: cell.overridden ? "#A07A00" : "#888" }}>
+                          <span style={{ position: "absolute", top: 6, right: 8, fontSize: 13, fontWeight: 700, color: cell.overridden ? "#A07A00" : "#888" }}>
                             {isEditing ? (
                               <input autoFocus type="number" value={editing.value}
                                 onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
@@ -174,13 +177,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                   if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
                                 }}
                                 className="mpp-no-print"
-                                style={{ width: 34, fontSize: 10, padding: "1px 3px" }} />
+                                style={{ width: 38, fontSize: 13, padding: "1px 3px" }} />
                             ) : (
                               <span>{cell.total}{cell.overridden && <span className="mpp-no-print">*</span>}</span>
                             )}
                           </span>
                           {cell.breakdown && cell.breakdown.length > 0 && (
-                            <div style={{ fontSize: 11.5, color: "#222", lineHeight: 1.5 }}>
+                            <div style={{ fontSize: 16, color: "#222", lineHeight: 1.45 }}>
                               {cell.breakdown.map(function (b, bi) {
                                 var isLineEditing = editing && editing.eventId === ev.id && editing.counterKey === c.key && editing.lineKey === b.key;
                                 return (
@@ -199,7 +202,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                           if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
                                         }}
                                         className="mpp-no-print"
-                                        style={{ width: 36, fontSize: 11, padding: "1px 3px" }} />
+                                        style={{ width: 40, fontSize: 15, padding: "1px 3px" }} />
                                     ) : (
                                       <span
                                         onClick={b.key == null ? undefined : function (e) {
@@ -222,40 +225,40 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                             </div>
                           )}
                           {c.key === "other" && cell.variety && cell.variety.length > 0 && (
-                            <div style={{ fontSize: 10, color: "#555", marginTop: 4, fontStyle: "italic" }}>{cell.variety.join(", ")}</div>
+                            <div style={{ fontSize: 13, color: "#555", marginTop: 4, fontStyle: "italic" }}>{cell.variety.join(", ")}</div>
                           )}
                         </td>
                       );
                     })}
-                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{ev.pax || ""}</td>
-                    <td style={{ border: "1px solid #000", padding: "6px 8px", verticalAlign: "top" }}>{pkgNameFor(ev)}</td>
+                    <td style={{ border: "1px solid #000", padding: "8px 10px", verticalAlign: "top" }}>{ev.pax || ""}</td>
+                    <td style={{ border: "1px solid #000", padding: "8px 10px", verticalAlign: "top" }}>{pkgNameFor(ev)}</td>
                   </tr>
                 );
               })}
               <tr style={{ background: "#F0EEE7" }}>
-                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700 }}>{PT("Total")}</td>
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "8px 10px", fontWeight: 700 }}>{PT("Total")}</td>
                 {MANPOWER_COUNTERS.map(function (c) {
-                  return <td key={c.key} style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{columnTotals[c.key]}</td>;
+                  return <td key={c.key} style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "8px 10px", fontWeight: 700, textAlign: "center" }}>{columnTotals[c.key]}</td>;
                 })}
-                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{paxTotal}</td>
-                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 8px" }}></td>
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "8px 10px", fontWeight: 700, textAlign: "center" }}>{paxTotal}</td>
+                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "8px 10px" }}></td>
               </tr>
               <tr>
-                <td style={{ border: "1px solid #000", padding: "6px 8px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
+                <td style={{ border: "1px solid #000", padding: "8px 10px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
                 {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "additions"); })}
                 <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
               <tr>
-                <td style={{ border: "1px solid #000", padding: "6px 8px" }}>{PT("Salaried Staff")}</td>
+                <td style={{ border: "1px solid #000", padding: "8px 10px" }}>{PT("Salaried Staff")}</td>
                 {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "salaried"); })}
                 <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
               <tr style={{ background: "#FFF6D9" }}>
-                <td style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700 }}>
+                <td style={{ border: "1px solid #000", padding: "8px 10px", fontWeight: 700 }}>
                   {PT("Casual Needed")} <span style={{ fontWeight: 700 }}>({totalCasualNeeded})</span>
                 </td>
                 {MANPOWER_COUNTERS.map(function (c) {
-                  return <td key={c.key} style={{ border: "1px solid #000", padding: "6px 8px", fontWeight: 700, textAlign: "center" }}>{casualNeeded(c.key)}</td>;
+                  return <td key={c.key} style={{ border: "1px solid #000", padding: "8px 10px", fontWeight: 700, textAlign: "center" }}>{casualNeeded(c.key)}</td>;
                 })}
                 <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
