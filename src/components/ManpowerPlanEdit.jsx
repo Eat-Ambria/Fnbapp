@@ -271,7 +271,7 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
 
       {showPrint && (
         <ManpowerPlanPrint dateEvs={dateEvs} date={date} rangeEnd={rangeEnd} isRange={isRange}
-          onClose={function () { setShowPrint(false); }} T2={T2} />
+          onClose={function () { setShowPrint(false); }} T2={T2} autoPrint />
       )}
     </div>,
     document.body

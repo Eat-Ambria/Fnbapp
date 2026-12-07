@@ -24,7 +24,7 @@ import {
   useManpowerPlanData, pkgNameFor, subVenueFor, breakdownText, cellTitle, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
 
-export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2 }) {
+export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2, autoPrint }) {
   var PT = T2 || function (s) { return s; };
   var {
     loading, loadError, rowsByEvent, dayTotal, columnTotals, paxTotal,
@@ -78,6 +78,18 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
       .catch(function () { alert(PT("Couldn't generate the PDF. Please try again.")); })
       .then(function () { setPdfBusy(false); });
   }
+
+  // Opened from ManpowerPlanEdit's own "Print" button: the user already
+  // asked to print on that first click, so this overlay fires the print
+  // action itself as soon as the data is ready instead of making them find
+  // and click a second "Print" button here too.
+  var autoPrintedRef = React.useRef(false);
+  React.useEffect(function () {
+    if (!autoPrint || loading || loadError || autoPrintedRef.current) return;
+    autoPrintedRef.current = true;
+    handlePrintClick();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPrint, loading, loadError]);
 
   return createPortal(
     <div className="mpp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
