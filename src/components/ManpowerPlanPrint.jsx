@@ -77,7 +77,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
     var node = document.querySelector('.mpp-print-root .mpp-pdf-content');
     if (!node) return;
     setPdfBusy(true);
-    exportPrintNodesToPdf([node], { filename: 'manpower-plan-' + date + '.pdf', orientation: 'landscape' })
+    exportPrintNodesToPdf([node], { filename: 'manpower-plan-' + date + '.pdf', orientation: 'landscape', fitToOnePage: true })
       .catch(function () { alert(PT("Couldn't generate the PDF. Please try again.")); })
       .then(function () { setPdfBusy(false); });
   }

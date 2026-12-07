@@ -72,8 +72,9 @@ function sliceCanvas(canvas, maxPxHeight) {
 
 // pageNodes: DOM elements, each ALREADY laid out as one physical page's
 // worth of content (e.g. Day Sheet's own per-chunk divs) — or a single
-// element whose content may run longer than one page, sliced automatically.
-async function buildPdf(pageNodes, orientation, pageSize, marginMm) {
+// element whose content may run longer than one page, sliced automatically
+// (unless `fitToOnePage` says otherwise — see its own comment below).
+async function buildPdf(pageNodes, orientation, pageSize, marginMm, fitToOnePage) {
   var dims = PAGE_MM[pageSize][orientation];
   var pageWmm = dims[0], pageHmm = dims[1];
   var printableWmm = pageWmm - 2 * marginMm;
@@ -86,15 +87,32 @@ async function buildPdf(pageNodes, orientation, pageSize, marginMm) {
     // scale:2 above, so 2 canvas px == 1 CSS px == 1/CSS_PX_PER_MM mm.
     var mmPerPx = 1 / (CSS_PX_PER_MM * 2);
     var maxPagePxHeight = Math.floor(printableHmm / mmPerPx);
+    if (fitToOnePage && canvas.height > maxPagePxHeight) {
+      // For a report that's meant to be one at-a-glance sheet (unlike Day
+      // Sheet's own per-chunk pagination, which can legitimately span
+      // several real pages), slicing mid-row onto a second page — just to
+      // carry over one footer row — is worse than shrinking the whole page
+      // slightly to keep it in one piece. Scales both dimensions by the
+      // same factor (never stretches) and centers the result horizontally.
+      if (!first) doc.addPage(pageSize, orientation);
+      first = false;
+      var shrink = maxPagePxHeight / canvas.height;
+      var wMm = canvas.width * mmPerPx * shrink;
+      var hMm = canvas.height * mmPerPx * shrink;
+      var xMm = marginMm + (printableWmm - wMm) / 2;
+      var imgData = canvas.toDataURL('image/jpeg', 0.92);
+      doc.addImage(imgData, 'JPEG', xMm, marginMm, wMm, hMm);
+      continue;
+    }
     var slices = sliceCanvas(canvas, maxPagePxHeight);
     for (var s = 0; s < slices.length; s++) {
       var slice = slices[s];
       if (!first) doc.addPage(pageSize, orientation);
       first = false;
-      var imgData = slice.toDataURL('image/jpeg', 0.92);
-      var wMm = slice.width * mmPerPx;
-      var hMm = slice.height * mmPerPx;
-      doc.addImage(imgData, 'JPEG', marginMm, marginMm, wMm, hMm);
+      var sliceImgData = slice.toDataURL('image/jpeg', 0.92);
+      var sliceWMm = slice.width * mmPerPx;
+      var sliceHMm = slice.height * mmPerPx;
+      doc.addImage(sliceImgData, 'JPEG', marginMm, marginMm, sliceWMm, sliceHMm);
     }
   }
   return doc;
@@ -133,7 +151,7 @@ async function exportPrintNodesToPdf(pageNodes, opts) {
   var filename = opts.filename || 'print.pdf';
   var nodes = (pageNodes || []).filter(Boolean);
   if (nodes.length === 0) throw new Error('Nothing to export — no content node found.');
-  var doc = await buildPdf(nodes, orientation, pageSize, marginMm);
+  var doc = await buildPdf(nodes, orientation, pageSize, marginMm, !!opts.fitToOnePage);
   await deliverPdf(doc, filename);
 }
 
