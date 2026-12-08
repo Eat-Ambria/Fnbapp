@@ -1,0 +1,125 @@
+import { describe, it, expect } from 'vitest';
+import { salesPersonBucket, computeEventReport, quickClassifyEvent } from './menuReportData.js';
+import { hydrateMenuPackages, hydrateMenuPackageSections } from '../data/menuPackages.js';
+import { setDishMaster } from '../data/recipeData.js';
+
+var catalogueSections = [
+  { id: 'soup', name: 'Soup Station' },
+  { id: 'mains', name: 'Indian Main Course' },
+];
+
+hydrateMenuPackages({ 'Test Package': ['Tomato Soup', 'Dal Makhani'] });
+hydrateMenuPackageSections({
+  'Test Package': [
+    { name: 'Soup Station', catalogue_section_id: 'soup', dishes: ['Tomato Soup'] },
+    { name: 'Indian Main Course', catalogue_section_id: 'mains', dishes: ['Dal Makhani'] },
+  ],
+});
+setDishMaster({
+  'Tomato Soup': { is_active: true },
+  'Minestrone Soup': { is_active: true },
+  'Dal Makhani': { is_active: true },
+});
+
+describe('computeEventReport', function () {
+  it('classifies an event with no package as no_package, with no diff', function () {
+    var r = computeEventReport({ id: 'E0', menu_package: '' }, { items: [], placements: [], catalogueSections: catalogueSections });
+    expect(r.classification.tier).toBe('no_package');
+    expect(r.diff).toBeNull();
+  });
+
+  it('classifies a package event whose Items tab was never opened as default/legacy, with no diff', function () {
+    var r = computeEventReport(
+      { id: 'E1', menu_package: 'Test Package', event_items_initialized: false, menu: ['Tomato Soup', 'Dal Makhani'] },
+      { items: [], placements: [], catalogueSections: catalogueSections }
+    );
+    expect(r.classification.tier).toBe('default');
+    expect(r.diff).toBeNull();
+  });
+
+  it('diffs an initialized event per package section: an added dish in one section, a removed dish in another', function () {
+    var event = { id: 'E2', menu_package: 'Test Package', event_items_initialized: true };
+    var items = [{ event_id: 'E2', dish_name: 'Tomato Soup' }, { event_id: 'E2', dish_name: 'Minestrone Soup' }];
+    var placements = [
+      { event_id: 'E2', dish_name: 'Tomato Soup', catalogue_section_id: 'soup' },
+      { event_id: 'E2', dish_name: 'Minestrone Soup', catalogue_section_id: 'soup' },
+    ];
+    var r = computeEventReport(event, { items: items, placements: placements, catalogueSections: catalogueSections });
+    expect(r.classification.tier).toBe('full');
+    var soupSection = r.diff.sections.find(function (s) { return s.label === 'Soup Station'; });
+    var mainsSection = r.diff.sections.find(function (s) { return s.label === 'Indian Main Course'; });
+    expect(soupSection.added).toEqual(['Minestrone Soup']);
+    expect(mainsSection.removed).toEqual(['Dal Makhani']);
+  });
+
+  it('classifies an initialized event with zero selected dishes as empty', function () {
+    var r = computeEventReport(
+      { id: 'E3', menu_package: 'Test Package', event_items_initialized: true },
+      { items: [], placements: [], catalogueSections: catalogueSections }
+    );
+    expect(r.classification.tier).toBe('empty');
+  });
+
+  it('a legacy menu missing a package dish is a SUBSET of the default, not an exact match -- must classify as legacy, not default', function () {
+    var r = computeEventReport(
+      { id: 'E4', menu_package: 'Test Package', event_items_initialized: false, menu: ['Tomato Soup'] },
+      { items: [], placements: [], catalogueSections: catalogueSections }
+    );
+    expect(r.classification.tier).toBe('legacy');
+  });
+
+  it('a package with no baseline dishes anywhere has nothing to diff against, same as the live FP editor’s own early-out', function () {
+    hydrateMenuPackages({ 'Test Package': ['Tomato Soup', 'Dal Makhani'], 'Empty Package': ['x'] });
+    hydrateMenuPackageSections({
+      'Test Package': [
+        { name: 'Soup Station', catalogue_section_id: 'soup', dishes: ['Tomato Soup'] },
+        { name: 'Indian Main Course', catalogue_section_id: 'mains', dishes: ['Dal Makhani'] },
+      ],
+      'Empty Package': [{ name: 'Soup Station', catalogue_section_id: 'soup', dishes: [] }],
+    });
+    var r = computeEventReport(
+      { id: 'E5', menu_package: 'Empty Package', event_items_initialized: true },
+      { items: [{ event_id: 'E5', dish_name: 'Tomato Soup' }], placements: [{ event_id: 'E5', dish_name: 'Tomato Soup', catalogue_section_id: 'soup' }], catalogueSections: catalogueSections }
+    );
+    expect(r.classification.tier).toBe('no_package');
+    expect(r.diff).toBeNull();
+    // Restore for any later test in this file.
+    hydrateMenuPackages({ 'Test Package': ['Tomato Soup', 'Dal Makhani'] });
+    hydrateMenuPackageSections({
+      'Test Package': [
+        { name: 'Soup Station', catalogue_section_id: 'soup', dishes: ['Tomato Soup'] },
+        { name: 'Indian Main Course', catalogue_section_id: 'mains', dishes: ['Dal Makhani'] },
+      ],
+    });
+  });
+});
+
+describe('quickClassifyEvent', function () {
+  it('matches computeEventReport’s own classification for the exact same non-initialized event -- the Reports list badge and the detail overlay can never disagree', function () {
+    var event = { id: 'E6', menu_package: 'Test Package', event_items_initialized: false, menu: ['Tomato Soup'] };
+    var quick = quickClassifyEvent(event);
+    var full = computeEventReport(event, { items: [], placements: [], catalogueSections: catalogueSections });
+    expect(quick.classification).toEqual(full.classification);
+    expect(quick.classification.tier).toBe('legacy');
+  });
+});
+
+describe('salesPersonBucket', function () {
+  it('prefers the resolved name when present', function () {
+    expect(salesPersonBucket({ id: 'LMS-V-1-2026-01-01', sales_person_name: 'Rohit Malhotra' }))
+      .toEqual({ key: 'name:Rohit Malhotra', label: 'Rohit Malhotra' });
+  });
+  it('buckets a non-LMS event as Manual entry', function () {
+    expect(salesPersonBucket({ id: 'abc123' })).toEqual({ key: 'manual', label: 'Manual entry' });
+  });
+  it('buckets an LMS event with an id but no resolved name as unresolved', function () {
+    expect(salesPersonBucket({ id: 'LMS-V-1-2026-01-01', lms_entered_by_id: '7' }))
+      .toEqual({ key: 'unresolved:7', label: 'LMS user #7 (unresolved)' });
+  });
+  it('buckets an LMS event with neither id nor name as Unknown', function () {
+    expect(salesPersonBucket({ id: 'LMS-V-1-2026-01-01' })).toEqual({ key: 'unknown', label: 'Unknown' });
+  });
+  it('handles a null event', function () {
+    expect(salesPersonBucket(null)).toEqual({ key: 'unknown', label: 'Unknown' });
+  });
+});

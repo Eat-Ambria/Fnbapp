@@ -141,12 +141,13 @@ async function getMasters(sb: any, userId: string): Promise<{
   venues: Record<string, string>;
   menus: Record<string, string>;
   functions: Record<string, string>;
+  users: Record<string, string>;
 }> {
   // Check cache age (refresh if older than 24h)
   const { data: cached } = await sb
     .from("lms_masters")
     .select("key, data, fetched_at")
-    .in("key", ["venues", "menus", "functions"]);
+    .in("key", ["venues", "menus", "functions", "users"]);
 
   const cacheMap: Record<string, any> = {};
   const stale = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -205,7 +206,32 @@ async function getMasters(sb: any, userId: string): Promise<{
     }
   }
 
-  return { venues, menus, functions };
+  // Users — for resolving fisc_entryby / chc_cater_entryby (the "entered by"
+  // id every contract row already carries) to a display name. See
+  // LMS_USER_LIST_API.md at the repo root: confirmed-working, 80 users, no
+  // pagination. `users` can legitimately come back empty if this fetch fails
+  // and there's no fresh cache either (same shape as venues/menus/functions
+  // above) — transformVenueContract/transformCateringContract guard against
+  // writing over a good name with a blank one in that case; see their own
+  // comments.
+  let users: Record<string, string> = cacheMap.users || {};
+  if (!cacheMap.users) {
+    try {
+      const json = await lmsPost("/api/v1/createcommon_api/get_user_list", { search_byuserid: "" });
+      const list = json.userdata || json.data || json || [];
+      users = {};
+      (Array.isArray(list) ? list : []).forEach((u: any) => {
+        if (u.id == null) return;
+        const name = [u.firstname, u.lastname].filter(Boolean).join(" ").trim() || u.username || "";
+        if (name) users[String(u.id)] = name;
+      });
+      await sb.from("lms_masters").upsert({ key: "users", data: users, fetched_at: new Date().toISOString() });
+    } catch (e) {
+      console.error("Failed to fetch users:", e);
+    }
+  }
+
+  return { venues, menus, functions, users };
 }
 
 // ── Venue name normalization (LMS → FnB) ──
@@ -250,6 +276,14 @@ function transformVenueContract(row: any, masters: any): any[] {
   const pax = parseInt(row.fiscd_pax_no) || 0;
   const time = row.fiscd_function_timings || "";
   const session = row.fiscd_session || "";
+  // Who entered this contract in LMS — see LMS_USER_LIST_API.md. sales_person_name
+  // is only ever set when this run's users master actually has entries: if the
+  // get_user_list fetch failed AND there's no fresh cache either, masters.users
+  // is {} (same empty-on-failure shape as venues/menus/functions), and writing
+  // null here would wipe out a good name a PRIOR sync already resolved. Omitting
+  // the key (vs. writing null) leaves whatever's already in the DB alone.
+  const enteredById = String(row.fisc_entryby ?? "").trim() || null;
+  const hasUsersMaster = Object.keys(masters.users).length > 0;
 
   // Base event ID: V-{contract}-{date}. A contract with more than one function
   // on the SAME date (e.g. Haldi + Wedding both 19-Sep) used to collide here —
@@ -285,6 +319,8 @@ function transformVenueContract(row: any, masters: any): any[] {
     lms_status: status,
     lms_synced_at: new Date().toISOString(),
     lms_raw: stripFinancials(row),
+    lms_entered_by_id: enteredById,
+    ...(hasUsersMaster ? { sales_person_name: enteredById ? (masters.users[enteredById] || null) : null } : {}),
     _lmsDetailId: row.id != null ? String(row.id) : null,
   });
 
@@ -315,6 +351,9 @@ function transformCateringContract(row: any, masters: any): any[] {
   const time = row.chcd_time || "";
   const session = row.chcd_session || "";
   const catering = row.chcd_catering || "";
+  // Same guard as transformVenueContract — see its own comment above.
+  const enteredById = String(row.chc_cater_entryby ?? "").trim() || null;
+  const hasUsersMaster = Object.keys(masters.users).length > 0;
 
   // ODC events always get venue = "Outdoor Catering (ODC)"
   // In-house catering contracts use normalizeVenue to match the venue name
@@ -343,6 +382,8 @@ function transformCateringContract(row: any, masters: any): any[] {
     lms_status: null,
     lms_synced_at: new Date().toISOString(),
     lms_raw: stripFinancials(row),
+    lms_entered_by_id: enteredById,
+    ...(hasUsersMaster ? { sales_person_name: enteredById ? (masters.users[enteredById] || null) : null } : {}),
     // ODC-specific fields (null for in-house catering)
     ...(isOutdoor ? {
       odc_location: odcLocation || null,
@@ -619,7 +660,7 @@ Deno.serve(async (req) => {
 
     // Fetch master data
     const masters = await getMasters(sb, userId);
-    console.log(`Masters: ${Object.keys(masters.venues).length} venues, ${Object.keys(masters.menus).length} menus, ${Object.keys(masters.functions).length} functions`);
+    console.log(`Masters: ${Object.keys(masters.venues).length} venues, ${Object.keys(masters.menus).length} menus, ${Object.keys(masters.functions).length} functions, ${Object.keys(masters.users).length} users`);
 
     // ── Fetch Venue Contracts ──
     const { rows: venueRows, truncated: venueTruncated } = await fetchAllPages(

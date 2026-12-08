@@ -29,6 +29,7 @@ import { getAllDishes } from '../data/recipeData.js';
 import { MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
 import { normalizeOverrideIds, normalizeExcludedIds, excludeMarkerFor } from './catalogueSection.js';
 import { fetchDishNamesInSections } from './dishSections.js';
+import { placementRowsToSeed } from './menuSectionDiff.js';
 
 // Dishes that should never be bulk-added as package "defaults" — the whole
 // point is that picking one is a deliberate choice, not a formality everyone
@@ -342,29 +343,15 @@ export async function removeSectionPlacements(config, dishItems, placements, cat
 // outright, the moment Phase 4's print cutover actually got exercised for
 // real instead of just against Phase 1's dry-run sample.
 export async function seedPlacementsForDishes(config, placements, dishNames, dishCatalogueIds, onOptimisticPlacements) {
-  var placedCatIdsByDish = {};
-  (placements || []).forEach(function(p){
-    (placedCatIdsByDish[p.dish_name] = placedCatIdsByDish[p.dish_name] || new Set()).add(p.catalogue_section_id);
-  });
-  var rows = [];
-  var seenPair = {};
-  (dishNames || []).forEach(function(name){
-    var nativeIds = dishCatalogueIds[name] || [];
-    if (nativeIds.length === 0) return;
-    var placedNative = placedCatIdsByDish[name];
-    var alreadyHasNative = nativeIds.some(function(id){ return placedNative && placedNative.has(id); });
-    if (alreadyHasNative) return;
-    nativeIds.forEach(function(catId){
-      if (!catId) return;
-      var key = name + '|' + catId;
-      if (seenPair[key]) return;
-      seenPair[key] = true; // de-dupes within this one call too, not just against prior state
-      var row = {};
-      row[config.itemsFk] = config.itemsFkValue;
-      row.dish_name = name;
-      row.catalogue_section_id = catId;
-      rows.push(row);
-    });
+  // Pure "which pairs are missing" computation moved to menuSectionDiff.js so
+  // Reports & Analysis' in-memory "virtual seed" (same question, never
+  // written to the DB) can't drift from this live write path.
+  var rows = placementRowsToSeed(placements, dishNames, dishCatalogueIds).map(function(r){
+    var row = {};
+    row[config.itemsFk] = config.itemsFkValue;
+    row.dish_name = r.dish_name;
+    row.catalogue_section_id = r.catalogue_section_id;
+    return row;
   });
   if (rows.length === 0) return placements || [];
   var nextPlacements = (placements || []).concat(rows);

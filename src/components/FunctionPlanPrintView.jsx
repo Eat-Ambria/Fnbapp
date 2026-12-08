@@ -615,7 +615,15 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
 
   var lmsRaw = event.lms_raw || null;
   var functionTypeLabel = (lmsRaw && LMS_FUNCTION_TYPES[Number(lmsRaw.fiscd_function_type)]) || event.type || '';
-  var mgrName = lmsRaw ? LMS_STAFF_NAMES[Number(lmsRaw.fisc_entryby)] : null;
+  // sales_person_name (resolved at lms-sync time via LMS's get_user_list, see
+  // LMS_USER_LIST_API.md) is preferred once it's populated — it covers BOTH
+  // venue and catering contracts; LMS_STAFF_NAMES below only ever covered
+  // fisc_entryby (venue). Kept as a fallback for any row synced before the
+  // backfill migration ran, or while sales_person_name is still null (e.g.
+  // the id has no match in this run's LMS user list). Safe to delete
+  // LMS_STAFF_NAMES once every id in it resolves to the same person via
+  // sales_person_name (see Phase 1's verification gate).
+  var mgrName = (event.sales_person_name) || (lmsRaw ? LMS_STAFF_NAMES[Number(lmsRaw.fisc_entryby)] : null);
   // address1 from LMS is the specific lawn/hall within the venue property
   // (e.g. "EMERALD LAWN + GLASS HOUSE" at "Manaktala Farm") — not captured
   // anywhere else in this app, so it only ever shows up on the FP print.

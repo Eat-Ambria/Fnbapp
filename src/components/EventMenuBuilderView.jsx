@@ -18,6 +18,7 @@ import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
 import * as menuItemOps from '../lib/menuItemOps.js';
+import { buildPkgCatalogueInfoByCatId, buildCatalogueIdsByPkgDishName, buildNoAutoSelectDishNames, unplacedDishNames, computeSectionDiffEntries, groupSectionDiffByDept } from '../lib/menuSectionDiff.js';
 import { resolveDeptForDish as resolveDeptForDishShared, resolveDeptsForDish, buildEventPlacementDeptContext, isKitchenTrackedDept } from '../lib/eventItems.js';
 import { clearKitchenTrackingForRemovedDishes as clearKitchenTrackingForRemovedDishesShared } from '../lib/kitchenDishKey.js';
 import { useMenuItemGrouping } from '../utils/useMenuItemGrouping.js';
@@ -1221,29 +1222,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // own catalogueIdFor is a separate, deliberate duplicate across files;
   // THIS file doesn't need two of its own on top of that).
   var pkgCatalogueInfoByCatId = useMemo(function(){
-    var byId = {};
-    (sections || []).forEach(function(s){ byId[s.id] = s; });
-    var byName = {};
-    (sections || []).forEach(function(s){
-      var n = (s.name || '').toLowerCase().trim();
-      if (n && !byName[n]) byName[n] = s.id;
-    });
-    function catIdFor(secLike) {
-      if (secLike.catalogue_section_id && byId[secLike.catalogue_section_id]) return secLike.catalogue_section_id;
-      return byName[(secLike.name || '').toLowerCase().trim()] || null;
-    }
     var pkgSecs = templateInfo.name ? (MENU_PACKAGE_SECTIONS[templateInfo.name] || []) : [];
-    var out = {};
-    function record(id, name, dishes) {
-      if (!id) return;
-      if (!out[id]) out[id] = { name: name, dishNames: new Set() };
-      (dishes || []).forEach(function(n){ if (n) out[id].dishNames.add(n); });
-    }
-    pkgSecs.forEach(function(sec){
-      record(catIdFor(sec), sec.name, sec.dishes);
-      (sec.subsections || []).forEach(function(sub){ record(catIdFor(sub), sub.name, sub.dishes); });
-    });
-    return out;
+    return buildPkgCatalogueInfoByCatId(pkgSecs, sections);
   }, [templateInfo.name, sections]);
   var packageSectionNameByCatId = useMemo(function(){
     var out = {};
@@ -1259,13 +1239,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // onTogglePlacement click — never read for anything else, so there's no
   // risk of this drifting from pkgCatalogueInfoByCatId; it's built from it.
   var catalogueIdsByPkgDishName = useMemo(function(){
-    var out = {};
-    Object.keys(pkgCatalogueInfoByCatId).forEach(function(catId){
-      pkgCatalogueInfoByCatId[catId].dishNames.forEach(function(name){
-        (out[name] = out[name] || []).push(catId);
-      });
-    });
-    return out;
+    return buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId);
   }, [pkgCatalogueInfoByCatId]);
 
   // One-time self-heal, same idea as the V79 Kitchen-mirror self-heal
@@ -1318,9 +1292,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   useEffect(function(){
     if (loading || !event || !event.id || !currentUser || !placements) return;
     if (Object.keys(catalogueIdsByPkgDishName).length === 0) return;
-    var placedNames = {};
-    placements.forEach(function(p){ if (p && p.dish_name) placedNames[p.dish_name] = true; });
-    var seedNames = dishItems.map(function(x){ return x.dish_name; }).filter(function(n){ return !placedNames[n]; });
+    var seedNames = unplacedDishNames(dishItems.map(function(x){ return x.dish_name; }), placements);
     if (seedNames.length === 0) return;
     menuItemOps.seedPlacementsForDishes(
       itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
@@ -1564,18 +1536,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // synchronous useMemo, not an async DB round-trip, and `sections` is
   // already loaded here for other reasons.
   var noAutoSelectDishNames = useMemo(function(){
-    var noAutoIds = new Set((sections || []).filter(function(s){ return s.no_auto_select; }).map(function(s){ return s.id; }));
-    var out = new Set();
-    getAllDishes({ includeInactive: true }).forEach(function(d){
-      if (d.no_auto_select || (d.section_id && noAutoIds.has(d.section_id))) out.add(d.dish_name);
-    });
-    // This package's own overrides win outright over the catalogue default,
-    // in either direction — see MENU_PACKAGE_NO_AUTO_OVERRIDES (menuPackages.js).
     var overrides = (templateInfo.name && MENU_PACKAGE_NO_AUTO_OVERRIDES[templateInfo.name]) || {};
-    Object.keys(overrides).forEach(function(name){
-      if (overrides[name]) out.add(name); else out.delete(name);
-    });
-    return out;
+    return buildNoAutoSelectDishNames(sections, getAllDishes({ includeInactive: true }), overrides);
   }, [sections, dishLibBump, templateInfo.name, pkgVer]);
 
   // A whole catalogue section added ad hoc for this event (via "Add section
@@ -1822,90 +1784,19 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     // removed from 2+ placements prints one line per section it used to be
     // in) rather than two historically-separate code paths that could drift.
     if (placements) {
-      var addedByDept = {}, removedEntriesByDept = {}, removedSectionsByDept = {};
-      var currentByCatId = {};
-      placements.forEach(function(p){
-        if (!p || !p.dish_name || !p.catalogue_section_id) return;
-        var set = currentByCatId[p.catalogue_section_id] || (currentByCatId[p.catalogue_section_id] = new Set());
-        set.add(p.dish_name);
+      // Moved to src/lib/menuSectionDiff.js (computeSectionDiffEntries +
+      // groupSectionDiffByDept) so Menu Packages' Reports & Analysis batch
+      // report can call the exact same diff, not a second copy of it. See
+      // that file's own comments for the per-catalogue-id comparison and
+      // the two different removed-name fallbacks this reproduces exactly.
+      var diffEntries = computeSectionDiffEntries({
+        placements: placements,
+        pkgCatalogueInfoByCatId: pkgCatalogueInfoByCatId,
+        noAutoSelectDishNames: noAutoSelectDishNames,
+        catalogueSections: sections,
+        resolveDept: function(catId){ return resolveDeptForOverrideTarget(catId, [], sections); },
       });
-      var allCatIds = new Set(Object.keys(pkgCatalogueInfoByCatId).concat(Object.keys(currentByCatId)));
-      allCatIds.forEach(function(catId){
-        var info = pkgCatalogueInfoByCatId[catId];
-        var dept = resolveDeptForOverrideTarget(catId, [], sections) || 'kit';
-        // Excludes no_auto_select dishes (Soup-Station-style "pick 2-3 of
-        // 8-10" sections, and individually-flagged either-or alternatives
-        // like Jeera Rice/Steam Rice) from the baseline — mirrors the OLD
-        // branch's own pkgBaselineDishList/pkgSet, which is built through
-        // filterAutoSeedable for exactly this reason: there is no single
-        // "default" to compare against for a pick-some-of-many section, so
-        // an unpicked alternative must be invisible to this diff, not a
-        // false "− dish" (or, once baseline.size collapses to its picked
-        // sibling(s) alone, a false whole-"section removed"). A dish that
-        // WAS picked from such a section still correctly shows as a plain
-        // "+" addition below (current has it, filtered baseline doesn't) —
-        // the exact same framing the OLD branch already gave it. Caught
-        // against a real test event: every unpicked soup in a 6-soup pick-
-        // list printed as individually removed, and a 2-dish either-or
-        // section (none of its 2 placed yet) printed as a whole section
-        // removed, neither of which the user had touched at all.
-        var baseline = new Set();
-        if (info) info.dishNames.forEach(function(n){ if (!noAutoSelectDishNames.has(n)) baseline.add(n); });
-        var current = currentByCatId[catId] || new Set();
-        var addedHere = [];
-        current.forEach(function(n){ if (!baseline.has(n)) addedHere.push(n); });
-        var removedHere = [];
-        baseline.forEach(function(n){ if (!current.has(n)) removedHere.push(n); });
-        if (addedHere.length > 0) {
-          // One {name, catId} entry per genuinely-added placement — NOT
-          // deduped by dish name alone. A dish newly placed at 2+
-          // catalogue ids in the SAME department at once (e.g. checked
-          // under two different catalogue-browsed pills, neither its
-          // package default) is two separate real additions and prints
-          // two separate lines; the print resolves each pair to its OWN
-          // specific placement (dishPrintPlacements' catId field) instead
-          // of re-expanding the dish name to EVERY one of its current
-          // placements in this dept. That re-expansion used to also catch
-          // an untouched, pre-existing placement of the same dish and
-          // wrongly mark it "+" too — reported: Ambala Golgappe (native to
-          // Chaat Station, manually also added under Assembly Menu)
-          // printed "+" under BOTH, even though Chaat Station was never
-          // touched. User's explicit call: add-to-new must never read as
-          // remove-from-old.
-          var addedList = addedByDept[dept] || (addedByDept[dept] = []);
-          addedHere.forEach(function(n){ addedList.push({ name: n, catId: catId }); });
-        }
-        if (removedHere.length > 0) {
-          // Whole-section collapse: every one of this id's baseline dishes
-          // is gone — one "Section removed" line instead of a pile of
-          // individual "− dish" bullets, same threshold (more than one
-          // dish) the OLD removedSections logic below used, for the same
-          // reason (a lone dish reads as just that dish being removed, not
-          // a structural section loss).
-          if (removedHere.length === baseline.size && baseline.size > 1) {
-            var sectionNameForRemoval = (info && info.name) || (sections.find(function(s){ return s.id === catId; }) || {}).name || catId;
-            (removedSectionsByDept[dept] = removedSectionsByDept[dept] || []).push({ id: catId, name: sectionNameForRemoval, dishes: removedHere });
-          } else {
-            var sectionNameForEntry = (info && info.name) || (sections.find(function(s){ return s.id === catId; }) || {}).name || 'Extras';
-            removedHere.forEach(function(n){
-              (removedEntriesByDept[dept] = removedEntriesByDept[dept] || []).push({ name: n, sectionName: sectionNameForEntry });
-            });
-          }
-        }
-      });
-      var outP = {};
-      SALES_DEPTS.forEach(function(d){
-        // Already a plain array of {name, catId} pairs — not a Set, see
-        // addedByDept's own comment above.
-        var added = addedByDept[d.id] || [];
-        var excluded = removedEntriesByDept[d.id] || [];
-        var removedSections = removedSectionsByDept[d.id] || [];
-        if (added.length === 0 && excluded.length === 0 && removedSections.length === 0) return;
-        var kind = ((excluded.length > 0 || removedSections.length > 0) && added.length > 0) ? 'swap'
-          : (added.length > 0 ? 'addon' : 'deduction');
-        outP[d.id] = { added: added, removed: [], kind: kind, newSections: [], removedSections: removedSections, excluded: excluded };
-      });
-      return outP;
+      return groupSectionDiffByDept(diffEntries, SALES_DEPTS);
     }
 
     var pkgSet = pkgBaselineDishNames;
