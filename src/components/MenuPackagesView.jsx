@@ -1,15 +1,20 @@
 // Ambria FnB — Menu & Packages View  (V63 rebuild — 5b left rail)
-// Three tabs: Build menu · Packages · Dish library
+// Tabs: Packages (Kanishk/Pratik only) · Dish library · Pricing (admin only)
+// The screen's old "Build menu" tab (a flat per-event dish toggle list) was
+// decommissioned once Booked Functions/EventMenuBuilderView.jsx fully took
+// over per-event menu editing (dept-scoped item picking, Function Plan,
+// dish grouping, event_items as the real source of truth) — nothing here
+// could still do that Booked Functions doesn't. git history has the old tab
+// if it's ever needed again.
 // Place in: src/components/MenuPackagesView.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_ALT_GROUP_OVERRIDES, refreshMenuPackages, describeEventMenu, getPackageLock, setPackageLock } from '../data/menuPackages.js';
 import { APP_SETTINGS } from '../data/appSettings.js';
-import { getCatIdForDish, RECIPE_DB, getSectionsForPackage, setPackageSections, flattenSectionsToDishes, getAllDishes, resolveDishHindi, resolveDishStore, findRecipeForDish, upsertDishHindi, upsertDishStoreMap, upsertDishMaster, resolveDishDiet, createCustomDishInLibrary, onDishDataChange } from '../data/recipeData.js';
+import { RECIPE_DB, getSectionsForPackage, setPackageSections, flattenSectionsToDishes, getAllDishes, resolveDishHindi, resolveDishStore, findRecipeForDish, upsertDishHindi, upsertDishStoreMap, upsertDishMaster, resolveDishDiet, createCustomDishInLibrary, onDishDataChange } from '../data/recipeData.js';
 import { buildCsvImportSections, resolveCsvCatalogueSectionId } from '../lib/csvImportSection.js';
-import { TODAY, TOMORROW, safeArr } from '../utils/helpers.js';
-import { syncKitchenMenuMirror } from '../lib/eventItems.js';
+import { TODAY, safeArr } from '../utils/helpers.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { SALES_DEPTS, SALES_DEPT_MAP } from '../data/salesConfig.js';
 import { K, type } from '../utils/theme.js';
@@ -17,10 +22,7 @@ import { Icon } from './KitchenUI.jsx';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
 import { getCateringStoreItemsCached } from '../lib/opsSupabase.js';
-import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
 import { setUnsavedWork } from '../lib/unsavedWork.js';
-import { filterAutoSeedable } from '../lib/menuItemOps.js';
-import { MenuEditor } from './MenuEditor.jsx';
 import { EventMenuBuilderView } from './EventMenuBuilderView.jsx';
 import DishLibrary from './DishLibrary.jsx';
 import PricingConfigView from './PricingConfigView.jsx';
@@ -108,17 +110,20 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   var isHeadChef = currentUser?.role === "head_chef";
   // Packages sub-tab is restricted — only Kanishk and Pratik ever see or edit
   // it. Match on name (case-insensitive) with id as a backstop so either
-  // identifier form works. Everyone else (including other admins) gets Build
-  // menu / Dish library / Pricing but no Packages tab.
+  // identifier form works. Everyone else (including other admins) gets Dish
+  // library / Pricing but no Packages tab.
   var _pkgEditors = ["kanishk", "pratik"];
   var _uname = (currentUser && currentUser.name ? String(currentUser.name) : "").trim().toLowerCase();
   var _uid = String((currentUser && (currentUser.id || currentUser.staff_id || currentUser.staffListId)) || "").toLowerCase();
   var canEditPackages = _pkgEditors.indexOf(_uname) !== -1 || _pkgEditors.indexOf(_uid) !== -1;
-  var [mainTab, setMainTab] = useState("events"); // "events" | "packages" | "library"
+  // "library" (Dish library) is the only tab every role gets — Packages is
+  // Kanishk/Pratik-only, Pricing admin-only — so it's the safe universal
+  // default and bounce target.
+  var [mainTab, setMainTab] = useState("library"); // "packages" | "library" | "pricing"
   // If a non-editor somehow lands on the hidden packages tab (stale state,
-  // a jump-to-package chip from Dish library, etc.), bounce them to Build menu.
+  // a jump-to-package chip from Dish library, etc.), bounce them to Dish library.
   useEffect(function() {
-    if (mainTab === "packages" && !canEditPackages) setMainTab("events");
+    if (mainTab === "packages" && !canEditPackages) setMainTab("library");
   }, [mainTab, canEditPackages]);
   // V74: menu_packages is now realtime-subscribed (App.jsx). MENU_PACKAGES/MENU_PACKAGE_SECTIONS
   // are plain module objects, not React state, so force a re-render on every refresh; also pull
@@ -131,27 +136,10 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   var [mappingDish, setMappingDish] = useState(''); // V66: opens shared DishMappingModal from Packages tab
   var [selectedDishes, setSelectedDishes] = useState({}); // V66: { [dishName]: true } — bulk-move selection
 
-  // ════════════════════════════════════════════════════════════
-  // BUILD MENU TAB — preserved verbatim from V62
-  // ════════════════════════════════════════════════════════════
-  var [selEvId, setSelEvId] = useState(null);
-  // Self-heal events.menu (the Kitchen-only mirror) the moment Build Menu
-  // opens a function — otherwise a dish swapped in the Items/FP tab only
-  // shows up here once someone separately opens that event's Items or FP
-  // tab (which runs its own self-heal).
-  useEffect(function(){
-    if (!selEvId) return;
-    var ev = safeArr(events).find(function(e){ return e.id === selEvId; });
-    if (!ev) return;
-    // syncKitchenMenuMirror only writes the DB — without patching this tab's
-    // own `events` copy too, Build Menu kept showing the pre-heal list until
-    // a full page reload re-fetched the already-corrected row.
-    syncKitchenMenuMirror(ev).then(function(menu){
-      if (menu && setEvents) setEvents(function(prev){ return safeArr(prev).map(function(x){ return x.id===ev.id ? {...x, menu:menu} : x; }); });
-    });
-  }, [selEvId]);
-  // "View FP" on a list card — a lightweight peek at the Function Plan print
-  // view without leaving the list for the full item-builder (selEvId's flow).
+  // The Build Menu tab (a flat per-event dish toggle list) is gone — see
+  // this file's header comment — but fpViewEvId/fpPrintMode below still
+  // drive the notification-triggered "peek at this event's Function Plan"
+  // modal near the bottom of this component, independent of mainTab.
   var [fpViewEvId, setFpViewEvId] = useState(null);
   // 'fp' = the card's own "FP" button (full Function Plan print, unchanged);
   // 'menu' = the new "Print Menu" button (plain dish-list print) — same
@@ -185,340 +173,10 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       })
       .catch(function(e){ console.error('[MenuPackages] loadFpStatuses failed:', e); });
   }
-  // Who made it (created_by) vs. who locked it (locked_by) — usually the same
-  // person, but not always, so show both only when they actually differ.
-  function fpByFor(ev) {
-    var row = fpMap[ev.id];
-    if (!row) return '';
-    if (row.locked && row.locked_by && row.created_by && row.locked_by !== row.created_by) {
-      return T2('made by') + ' ' + row.created_by + ', ' + T2('locked by') + ' ' + row.locked_by;
-    }
-    var who = row.locked_by || row.created_by;
-    if (!who) return '';
-    return (row.locked ? T2('locked by') : T2('made by')) + ' ' + who;
-  }
   useEffect(function(){ loadFpStatuses(); }, []);
-  function fpStatusFor(ev) {
-    var row = fpMap[ev.id];
-    if (!row) return { key: 'none', label: T2('Not made'), color: C.muted, bg: "#FFFFFF", border: K.cardWarmLine };
-    if (row.locked) return { key: 'locked', label: T2('Locked'), color: C.green, bg: C.greenBg, border: C.greenBorder };
-    return { key: 'made', label: T2('Made'), color: C.amber, bg: C.amberBg, border: C.amberBorder };
-  }
   function fpSentToKitchen(ev) {
     var row = fpMap[ev.id];
     return !!(row && row.sentToKitchen);
-  }
-  // V80 — this list used to filter/sort/classify (per-dish SOP-category lookup,
-  // an expensive multi-tier scan) EVERY upcoming event on EVERY render, which is
-  // what made opening this tab slow once there were 100+ upcoming functions.
-  // Memoize the list itself and paginate it; only the visible page pays the
-  // per-dish classification cost, and only when the underlying data changes.
-  var EV_PAGE_SIZE = 25;
-  var [evPage, setEvPage] = useState(1);
-  // Defaults to today (unchanged behaviour) — winding it back to a past date
-  // lets the team look up what an already-happened function's menu was.
-  var [evFromDate, setEvFromDate] = useState(TODAY);
-  // Typing a search bypasses the From-date filter entirely — the team wants
-  // to find an event by name no matter when it is, not just upcoming ones.
-  var [evSearch, setEvSearch] = useState("");
-
-  var allEvs = useMemo(function() {
-    var q = evSearch.trim().toLowerCase();
-    var sortByDateTime = function(a, b) {
-      if (a.date !== b.date) return (a.date || "").localeCompare(b.date || "");
-      return (a.time || "").localeCompare(b.time || "");
-    };
-    if (q) {
-      return safeArr(events).filter(function(e) {
-        return (e.guest || "").toLowerCase().indexOf(q) !== -1 ||
-          (e.venue || "").toLowerCase().indexOf(q) !== -1;
-      }).sort(sortByDateTime);
-    }
-    return safeArr(events).filter(function(e) { return e.date && e.date >= evFromDate; }).sort(sortByDateTime);
-  }, [events, evFromDate, evSearch]);
-  var selEv = allEvs.find(function(e) { return e.id === selEvId; }) || null;
-
-  var pagedEvs = useMemo(function() {
-    return allEvs.slice(0, evPage * EV_PAGE_SIZE);
-  }, [allEvs, evPage]);
-
-  // V80 — window.confirm() doesn't reliably show a real dialog in this app's
-  // runtime (it can resolve without ever pausing for input — this is the
-  // suspected cause of a menu-wipe bug getting past an earlier window.confirm
-  // guard with no visible prompt at all), so this is a proper in-app modal
-  // instead, gating the actual save until the user explicitly confirms.
-  var [pendingMenuDrop, setPendingMenuDrop] = useState(null); // { dishes, prevCount, nextCount } | null
-
-  // A single add/remove click must only ever touch THAT one dish against the
-  // freshest server copy — never trust this screen's own local `dishes`
-  // array as "the complete truth". This events array is independently loaded
-  // (fetchAllRows on mount) from whatever Booked Functions' Items tab/
-  // EventMenuBuilderView is doing to the SAME event's events.menu/event_items
-  // right now; if this screen's copy predates that edit even briefly, a full
-  // array resend here would silently delete it the moment any unrelated
-  // dish gets toggled in Build Menu. Re-reading right before merging closes
-  // that window — a stale-vs-fresh race becomes a no-op instead of data loss.
-  async function applyMenuDelta(eventId, delta, onFail) {
-    try {
-      var res = await supabase.from('events').select('menu').eq('id', eventId).single();
-      if (res.error) throw res.error;
-      var current = Array.isArray(res.data.menu) ? res.data.menu.slice() : [];
-      var next = delta.action === 'add'
-        ? (current.indexOf(delta.name) >= 0 ? current : current.concat([delta.name]))
-        : current.filter(function(n) { return n !== delta.name; });
-      var upd = await supabase.from('events').update({ menu: next }).eq('id', eventId);
-      if (upd.error) throw upd.error;
-      // Reconcile this tab's own view with the authoritative merged result —
-      // a no-op most of the time, a self-heal the rare time it wasn't.
-      setEvents(function(prev) {
-        return (prev || []).map(function(e) { return e.id !== eventId ? e : { ...e, menu: next }; });
-      });
-    } catch (e) {
-      console.error('[MenuPackages] applyMenuDelta failed:', e);
-      alert('Failed to save menu change: ' + (e.message || e));
-      if (onFail) onFail();
-    }
-  }
-
-  // Same reasoning as applyMenuDelta, for the event_items side: insert/delete
-  // exactly the one dish named in delta, never diff this screen's whole
-  // local dish list against the DB's current rows.
-  async function applyEventItemsDelta(eventId, delta, onFail) {
-    try {
-      if (delta.action === 'add') {
-        var insRes = await supabase.from('event_items').upsert(
-          [{ event_id: eventId, dish_name: delta.name, is_addon: false, ordering: 9999 }],
-          { onConflict: 'event_id,dish_name', ignoreDuplicates: true }
-        );
-        if (insRes.error) console.error('[MenuPackages] event_items delta insert failed:', insRes.error);
-      } else {
-        // Only remove it if it's actually classified kit-dept — mirrors the
-        // old bulk-diff's own isKit rule, so a non-kit dish sharing this name
-        // is never touched from here.
-        var metaRes = await supabase.from('sales_items_meta').select('sales_dept').eq('dish_name', delta.name).maybeSingle();
-        var dept = (metaRes.data && metaRes.data.sales_dept) || 'kit';
-        if (dept === 'kit') {
-          await supabase.from('event_items').delete().eq('event_id', eventId).eq('dish_name', delta.name);
-        }
-      }
-      await supabase.from('events').update({ event_items_initialized: true }).eq('id', eventId);
-    } catch (e) {
-      console.error('[MenuPackages] applyEventItemsDelta failed:', e);
-      alert('Failed to sync event items for menu change: ' + (e.message || e));
-      if (onFail) onFail();
-    }
-  }
-
-  async function commitMenu(dishes, delta) {
-    // Used to clear menuPackage entirely on every save — so swapping even one
-    // dish in a "Luxury Veg" function turned it into a bare "Custom" menu
-    // everywhere (Dashboard, Dept Ops, Transport), losing the base package
-    // (and its section grouping) kitchen needs to know what they're cooking.
-    // Keep the base package on the event; describeEventMenu (menuPackages.js)
-    // derives "Luxury Veg + Swaps"/"+ Addons" at display time by diffing the
-    // saved menu against the package's own dish list.
-    // "Quick start from package" (delta.action==='package') is the one case
-    // that DOES mean to switch the base package itself — without also
-    // updating menuPackage here, setEvents' own diff (App.jsx buildEventRecord)
-    // never sees menu_package change and never persists it, leaving Booked
-    // Functions showing the old package name forever even though menu/
-    // event_items correctly moved to the new package's dishes.
-    var isPackageSwitch = delta && delta.action === 'package';
-    // "Quick start from package" hands in the package's COMPLETE raw dish
-    // list (MenuEditor.jsx) — Soup-Station-style "pick 2-3 of 8-10" choices
-    // included. Every OTHER "assign this package's dishes" path
-    // (Dashboard.jsx's Add/Edit Event form, its own syncEventItemsOnPackageChange,
-    // EventMenuBuilderView's loadPackageDefaults/legacy seed) runs that list
-    // through filterAutoSeedable first; this bulk-replace was the one
-    // remaining path that didn't, so a dish flagged "never auto-select" for
-    // this package still landed straight in events.menu AND (via
-    // syncEventItemsFromKitchenMenu below) event_items the moment someone
-    // quick-started a package here — the exact same bug class as the
-    // Dashboard.jsx fix right above, just reached through Kitchen's Build
-    // Menu tab instead of the Add/Edit Event form.
-    if (isPackageSwitch) dishes = await filterAutoSeedable(dishes, delta.pkgName);
-    var eventId = selEv.id;
-    // Captured before the optimistic update below, so a confirmed background
-    // write failure can put the event's menu/menuPackage back the way it was
-    // instead of leaving every screen reading `events` showing a change that
-    // never actually saved.
-    var prevMenu = selEv.menu;
-    var prevMenuPackage = selEv.menuPackage;
-    var prevOverrides = selEv.menu_section_overrides;
-    // A dish tag pointing at the OLD package's own section/subsection id
-    // strands as a mislabeled "Extras" pill once the package switches, the
-    // same bug Dashboard.jsx's own package-switch path (syncEventItemsOnPackageChange)
-    // was fixed for — this is the SECOND place an event's package can
-    // change, via "Quick start from package" here, and needed the identical
-    // fix. See src/lib/menuSectionOverrides.js for why an id is only
-    // dropped when the NEW package doesn't also happen to share it.
-    var overridesResult = isPackageSwitch
-      ? overridesWithoutOldPackageLocalIds(prevOverrides, MENU_PACKAGE_SECTIONS[prevMenuPackage], MENU_PACKAGE_SECTIONS[delta.pkgName])
-      : null;
-    function revertMenu() {
-      setEvents(function(prev) {
-        return (prev || []).map(function(e) {
-          if (e.id !== eventId) return e;
-          return isPackageSwitch ? { ...e, menu: prevMenu, menuPackage: prevMenuPackage, menu_section_overrides: prevOverrides } : { ...e, menu: prevMenu };
-        });
-      });
-    }
-    setEvents(function(prev) {
-      return (prev || []).map(function(e) {
-        if (e.id !== eventId) return e;
-        if (!isPackageSwitch) return { ...e, menu: dishes };
-        var next = { ...e, menu: dishes, menuPackage: delta.pkgName };
-        if (overridesResult && overridesResult.changed) next.menu_section_overrides = overridesResult.overrides;
-        return next;
-      });
-    });
-    if (delta && delta.name) {
-      applyMenuDelta(eventId, delta, revertMenu);
-      applyEventItemsDelta(eventId, delta, revertMenu);
-    } else {
-      // Bulk replace (quick-start from package / clear all) — a genuine full
-      // replace is the correct, intended behavior here, already gated behind
-      // an explicit confirm when it would shrink the menu a lot.
-      syncEventItemsFromKitchenMenu(eventId, dishes, revertMenu);
-    }
-  }
-
-  // Per-event tag for which of the package's sections a dish (usually one not
-  // natively listed in any section — a custom addition) should show under in
-  // this event's Build Menu view. Never touches the shared package definition.
-  function saveSectionOverrides(next) {
-    if (!selEv || !setEvents) return;
-    setEvents(function(prev) {
-      return (prev || []).map(function(e) {
-        if (e.id !== selEv.id) return e;
-        return { ...e, menu_section_overrides: next };
-      });
-    });
-  }
-
-  // Outsourced (vendor-supplied) dish names for this event — excluded from
-  // Kitchen Hub tracking and Store & Inventory's ordering/demand calc.
-  function saveOutsourced(next) {
-    if (!selEv || !setEvents) return;
-    setEvents(function(prev) {
-      return (prev || []).map(function(e) {
-        if (e.id !== selEv.id) return e;
-        return { ...e, outsourced_dishes: next };
-      });
-    });
-  }
-
-  function saveMenu(dishes, delta) {
-    if (!selEv || !setEvents) return;
-    // Belt-and-suspenders: this editor only ever adds/removes one dish per
-    // click, so a save that drops the menu by far more than that in one shot
-    // (a stray click on "Quick start from package"/"Clear all", or anything
-    // else that computed the wrong list) gets a last chance to be caught
-    // before it overwrites a manually-built menu with no undo.
-    // NOTE: must compare against the same fallback-resolved list MenuEditor is
-    // actually showing (and editing from) — an unedited event stores menu:[]
-    // and only ever displays the package's dishes as a display-time fallback,
-    // so comparing against the raw selEv.menu here missed every first edit.
-    var effectivePrev = selEv.menu && selEv.menu.length > 0 ? selEv.menu : (selEv.menuPackage && MENU_PACKAGES[selEv.menuPackage] ? MENU_PACKAGES[selEv.menuPackage] : []);
-    var prevCount = effectivePrev.length;
-    var nextCount = (dishes || []).length;
-    if (prevCount >= 5 && nextCount < prevCount - 3 && nextCount < prevCount * 0.5) {
-      setPendingMenuDrop({ dishes: dishes, prevCount: prevCount, nextCount: nextCount, delta: delta });
-      return;
-    }
-    commitMenu(dishes, delta);
-  }
-
-  // Kitchen's flat "Build menu" edits used to only ever touch events.menu, leaving
-  // event_items (the source of truth for Booked Functions / FP) stale until someone
-  // happened to reopen the Booked Functions menu builder for that event. Mirror the
-  // kitchen-dept portion of event_items to match here too — non-kitchen dept rows
-  // (beverage/bakery/etc, edited separately in Booked Functions) are left untouched.
-  async function syncEventItemsFromKitchenMenu(eventId, dishes, onFail) {
-    try {
-      var nameSet = {}; (dishes || []).forEach(function(n){ nameSet[n] = true; });
-      var curRes = await supabase.from('event_items').select('dish_name').eq('event_id', eventId);
-      if (curRes.error) throw curRes.error;
-      var existingNames = (curRes.data || []).map(function(r){ return r.dish_name; });
-      var allNames = Array.from(new Set(existingNames.concat(Object.keys(nameSet))));
-      var metaByName = {};
-      if (allNames.length > 0) {
-        var metaRes = await supabase.from('sales_items_meta').select('dish_name,sales_dept').in('dish_name', allNames);
-        if (!metaRes.error) (metaRes.data || []).forEach(function(m){ metaByName[m.dish_name] = m.sales_dept; });
-      }
-      function isKit(name) { return (metaByName[name] || 'kit') === 'kit'; }
-      var existingSet = {}; existingNames.forEach(function(n){ existingSet[n] = true; });
-      var existingKit = existingNames.filter(isKit);
-      var toDelete = existingKit.filter(function(n){ return !nameSet[n]; });
-      // V80 fix: this used to check `existingKit.indexOf(n) < 0`, so any dish
-      // already present in event_items under a NON-kit classification looked
-      // "missing" and got re-inserted — a duplicate on (event_id, dish_name),
-      // 409 Conflict. Only truly-absent dishes should ever be inserted here.
-      var toInsert = (dishes || []).filter(function(n){ return !existingSet[n]; });
-      if (toDelete.length > 0) {
-        var delRes = await supabase.from('event_items').delete().eq('event_id', eventId).in('dish_name', toDelete);
-        if (delRes.error) throw delRes.error;
-      }
-      if (toInsert.length > 0) {
-        // Belt-and-suspenders: upsert with ignoreDuplicates so a race against
-        // another concurrent sync call for this same event can't 409 either.
-        var insRes = await supabase.from('event_items').upsert(toInsert.map(function(n, i){
-          return { event_id: eventId, dish_name: n, is_addon: false, ordering: existingNames.length + i };
-        }), { onConflict: 'event_id,dish_name', ignoreDuplicates: true });
-        // Was only logged, not thrown -- a dropped insert here (network blip
-        // between the delete above and this call) left event_items missing
-        // dishes the UI still showed as present, with neither an alert nor
-        // the caller's onFail/revertMenu ever firing to roll the local menu
-        // back or warn anyone. Throwing routes it through the same
-        // catch/alert/onFail path the delete and select above already use.
-        if (insRes.error) throw insRes.error;
-      }
-      await supabase.from('events').update({ event_items_initialized: true }).eq('id', eventId);
-    } catch (e) {
-      console.error('[MenuPackages] syncEventItemsFromKitchenMenu failed:', e);
-      alert('Failed to sync event items for menu change: ' + (e.message || e));
-      if (onFail) onFail();
-    }
-  }
-
-  var byDate = useMemo(function() {
-    var out = {};
-    pagedEvs.forEach(function(e) {
-      var d = e.date || "Unknown";
-      if (!out[d]) out[d] = [];
-      out[d].push(e);
-    });
-    return out;
-  }, [pagedEvs]);
-
-  // Per-page dish→category classification, deduped per unique dish name (many
-  // events share the same package dishes) instead of re-scanning RECIPE_DB once
-  // per dish per event.
-  var evStatsById = useMemo(function() {
-    var catCache = {};
-    function catIdCached(name) {
-      if (!(name in catCache)) catCache[name] = getCatIdForDish(name) || "other";
-      return catCache[name];
-    }
-    var out = {};
-    pagedEvs.forEach(function(ev) {
-      var menu = ev.menu || [];
-      if (menu.length === 0 && ev.menuPackage && MENU_PACKAGES[ev.menuPackage]) {
-        menu = MENU_PACKAGES[ev.menuPackage];
-      }
-      var byCat = {};
-      menu.forEach(function(name) {
-        var catId = catIdCached(name);
-        byCat[catId] = (byCat[catId] || 0) + 1;
-      });
-      out[ev.id] = { total: menu.length, byCat: byCat, menu: menu };
-    });
-    return out;
-  // eslint-disable-next-line
-  }, [pagedEvs, pkgListVer]);
-
-  function menuStats(ev) {
-    return evStatsById[ev.id] || { total: 0, byCat: {}, menu: [] };
   }
 
   // ════════════════════════════════════════════════════════════
@@ -1776,9 +1434,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   // ════════════════════════════════════════════════════════════
   // RENDER
   // ════════════════════════════════════════════════════════════
-  var TABS = [
-    { v: "events",   icon: "clipboard", l: T2("Build menu") },
-  ];
+  var TABS = [];
   if (canEditPackages) TABS.push({ v: "packages", icon: "box", l: T2("Packages") });
   TABS.push({ v: "library",  icon: "book",      l: T2("Dish library") });
   if (isAdmin) TABS.push({ v: "pricing", icon: "sliders", l: T2("Pricing") });
@@ -1796,7 +1452,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
         paddingBottom: isMobile ? 2 : undefined }}>
         {TABS.map(function(t) {
           var on = mainTab === t.v;
-          return <button key={t.v} onClick={function() { setMainTab(t.v); setSelEvId(null); }}
+          return <button key={t.v} onClick={function() { setMainTab(t.v); }}
             className={on ? undefined : "kh-calnav"}
             style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: isMobile ? "10px 16px" : "11px 20px",
               borderRadius: 999, flexShrink: 0,
@@ -1808,306 +1464,6 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
           </button>;
         })}
       </div>
-
-
-      {/* ════════════════════════════════════════════════════════ */}
-      {/* BUILD MENU TAB                                          */}
-      {/* ════════════════════════════════════════════════════════ */}
-      {mainTab === "events" && !selEv && (
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
-            <span style={{ display: "flex", alignItems: "center", gap: 8, background: K.cardWarm, border: "1px solid " + K.cardWarmLine, borderRadius: 12, padding: "8px 14px", flex: isMobile ? "1 1 100%" : "0 1 260px", minWidth: 0 }}>
-              <Icon name="search" size={15} strokeWidth={1.8} />
-              <input type="text" value={evSearch} placeholder={T2("Search guest or venue...")}
-                onChange={function(e){ setEvSearch(e.target.value); setEvPage(1); }}
-                style={{ border: "none", outline: "none", background: "transparent", flex: 1, minWidth: 0, fontSize: 13, fontFamily: K.fontBody, color: K.hdrTitle }} />
-              {evSearch && (
-                <button onClick={function(){ setEvSearch(""); setEvPage(1); }} title={T2("Clear")}
-                  style={{ border: "none", background: "transparent", color: K.hdrMeta, cursor: "pointer", display: "flex", padding: 0 }}>
-                  <Icon name="close" size={14} strokeWidth={2} />
-                </button>
-              )}
-            </span>
-            {!evSearch && (
-              <span style={{ display: "flex", alignItems: "center", gap: 8, background: K.cardWarm, border: "1px solid " + K.cardWarmLine, borderRadius: 12, padding: "8px 14px" }}>
-                <Icon name="calendarDays" size={15} strokeWidth={1.8} />
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: K.hdrMeta }}>{T2("From")}</span>
-                <input type="date" value={evFromDate}
-                  onChange={function(e){ setEvFromDate(e.target.value || TODAY); setEvPage(1); }}
-                  style={{ border: "1px solid " + K.cardWarmLine, borderRadius: 8, padding: "5px 8px", fontSize: 13, fontFamily: K.fontBody, color: K.hdrTitle, background: "#fff" }} />
-              </span>
-            )}
-            {!evSearch && evFromDate !== TODAY && (
-              <button onClick={function(){ setEvFromDate(TODAY); setEvPage(1); }}
-                style={{ padding: "8px 14px", borderRadius: 999, background: "#fff", border: "1px solid " + K.cardWarmLine, color: K.textBody, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                {T2("Reset to today")}
-              </button>
-            )}
-          </div>
-
-          {Object.keys(byDate).length === 0 && (
-            <div style={{ textAlign: "center", padding: 40, color: C.muted, fontSize: 13 }}>
-              {evSearch ? T2("No functions match your search") : (evFromDate < TODAY ? T2("No functions found from that date") : T2("No upcoming functions"))}
-            </div>
-          )}
-          {Object.entries(byDate).map(function(entry) {
-            var date = entry[0]; var evs = entry[1];
-            var isToday = date === TODAY;
-            var isTmrw = date === TOMORROW;
-            // The date moved onto each card as a tile. As a heading above every
-            // group it repeated itself down the page and cost a row each time.
-            var d = new Date(date + "T00:00");
-            var tone = isToday ? { bg: K.brand, fg: "#FFFFFF", spine: K.brand }
-                     : isTmrw ? { bg: K.warnBg, fg: K.warn, spine: K.warn }
-                     : { bg: "#FFFFFF", fg: K.hdrMeta, spine: "transparent" };
-            return (
-              <div key={date}>
-                {evs.map(function(ev) {
-                  var stats = menuStats(ev);
-                  var hasMenu = stats.total > 0;
-                  var isLms = !!ev.lms_source;
-                  var fpSt = fpStatusFor(ev);
-                  return (
-                    <div key={ev.id} style={{ position: "relative", marginBottom: 12 }}>
-                    <button onClick={function() { setSelEvId(ev.id); }}
-                      className="kh-evcard kh-cardart-sm"
-                      style={{ display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "center",
-                        gap: isMobile ? 12 : 16, width: "100%", textAlign: "left",
-                        position: "relative", backgroundColor: K.cardWarm, border: "1px solid " + K.cardWarmLine,
-                        borderRadius: 18, padding: isMobile ? "14px 36px 14px 16px" : "16px 20px", marginBottom: 0, cursor: "pointer",
-                        overflow: "hidden", boxShadow: K.shadowCard }}>
-                      {/* Urgency as a spine, so today and tomorrow are findable
-                          without reading a date on every card. */}
-                      <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, background: tone.spine }} />
-
-                      <span style={{ display: "flex", alignItems: "center", gap: 16, minWidth: 0, flex: 1 }}>
-                      <span style={{ width: 62, height: 62, borderRadius: 16, flexShrink: 0, background: tone.bg,
-                        border: "1px solid " + (isToday ? K.brand : K.cardWarmLine),
-                        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-                        <span style={{ fontFamily: K.fontBody, fontSize: 22, fontWeight: 700, lineHeight: 1,
-                          fontVariantNumeric: "tabular-nums", color: tone.fg }}>{d.getDate()}</span>
-                        <span style={{ fontFamily: K.fontBody, fontSize: 10, fontWeight: 700, marginTop: 3,
-                          textTransform: "uppercase", letterSpacing: 0.6, color: tone.fg }}>{d.toLocaleString("en", { month: "short" })}</span>
-                      </span>
-
-                      <span style={{ minWidth: 0, flex: 1 }}>
-                        {/* The top-right overlay (Print Menu + FP buttons,
-                            below) paints over this row's right edge since it
-                            has no z-index relation to the card's own layout —
-                            it used to be one ~60px "FP" pill, now it's ~104px
-                            with the added Print Menu icon, which was enough
-                            to actually hide the Today/FP-status badges on a
-                            narrow phone instead of just trimming blank space.
-                            Reserving real padding here, not just on the card
-                            itself, keeps this first line clear of it. */}
-                        <span style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", paddingRight: isMobile ? 96 : 112 }}>
-                          <span style={{ fontFamily: K.fontBody, fontSize: 16, fontWeight: 700, color: K.hdrTitle }}>{ev.guest || T2("Function")}</span>
-                          {isToday && <span style={{ padding: "3px 10px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 10.5,
-                            fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase",
-                            background: K.brandBg, color: K.brandText, border: "1px solid " + K.brandBorder }}>{T2("Today")}</span>}
-                          {isTmrw && <span style={{ padding: "3px 10px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 10.5,
-                            fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase",
-                            background: K.warnBg, color: K.warn, border: "1px solid " + K.warnBorder }}>{T2("Tomorrow")}</span>}
-                          {isLms && <span style={{ padding: "3px 9px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 10.5,
-                            fontWeight: 700, background: "#FFFFFF", color: K.hdrMeta, border: "1px solid " + K.cardWarmLine }}>LMS</span>}
-                          <span style={{ padding: "3px 10px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 10.5,
-                            fontWeight: 700, background: fpSt.bg, color: fpSt.color, border: "1px solid " + fpSt.border, whiteSpace: "nowrap" }}>
-                            {T2("FP")}: {fpSt.label}
-                          </span>
-                          {(function(){
-                            // Small in-house Restro bookings (<50 pax at
-                            // "Ambria Restro"/"AR") carry a "From Restro
-                            // Kitchen" pill — same rule the public FP hub
-                            // uses. Venue-set stays in sync with the
-                            // public-fp-view edge fn's RESTRO_VENUE_VALUES.
-                            var _rv = String(ev.venue || '').trim().toLowerCase();
-                            var isSmallRestro = (_rv === 'ambria restro' || _rv === 'ar') && (Number(ev.pax) || 0) < 50;
-                            if (!isSmallRestro) return null;
-                            return (
-                              <span style={{ padding: "3px 10px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 10.5,
-                                fontWeight: 700, background: "#FFF4E0", color: "#8A5A00", border: "1px solid #F1C66A", whiteSpace: "nowrap" }}>
-                                {T2("From Restro Kitchen")}
-                              </span>
-                            );
-                          })()}
-                          {fpByFor(ev) && (
-                            <span style={{ fontFamily: K.fontBody, fontSize: 11, color: K.hdrMeta, fontStyle: "italic" }}>
-                              {fpByFor(ev)}
-                            </span>
-                          )}
-                        </span>
-                        {/* Icons instead of middot separators — four facts run
-                            together by dots read as one long string. */}
-                        <span style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 7,
-                          fontFamily: K.fontBody, fontSize: 12.5, color: K.hdrMeta }}>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="building" size={13} strokeWidth={1.9} />{ev.venue || "—"}</span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="clock" size={13} strokeWidth={1.9} />{ev.time || T2("TBD")}</span>
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="users" size={13} strokeWidth={1.9} />{ev.pax || "?"} {T2("pax")}</span>
-                          {ev.menuPackage && <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="plate" size={13} strokeWidth={1.9} />{describeEventMenu(ev)}</span>}
-                          {isMobile && !hasMenu && <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: K.warn, fontWeight: 700 }}>
-                            <Icon name="alert" size={13} strokeWidth={2} />{T2("No menu yet")}</span>}
-                        </span>
-                        {/* The per-category chip breakdown is dropped on mobile —
-                            a function with a dozen categories turned every card
-                            into a scroll of its own; the full breakdown is still
-                            one tap away inside the editor. */}
-                        {hasMenu && !isMobile && (
-                          <span style={{ display: "flex", gap: 7, marginTop: 10, flexWrap: "wrap" }}>
-                            {Object.entries(stats.byCat).sort(function(a, b) { return a[0].localeCompare(b[0]); }).map(function(e2) {
-                              var catId = e2[0]; var count = e2[1];
-                              var cat = RECIPE_DB.cats.find(function(c) { return c.id === catId; });
-                              return <span key={catId} style={{ display: "inline-flex", alignItems: "center", gap: 6,
-                                fontFamily: K.fontBody, fontSize: 11.5, fontWeight: 600, padding: "5px 11px", borderRadius: 999,
-                                background: "#FFFFFF", border: "1px solid " + K.cardWarmLine, color: K.textBody }}>
-                                {cat ? cat.icon + " " : ""}{cat ? cat.name : catId}
-                                <b style={{ fontVariantNumeric: "tabular-nums", color: K.hdrTitle }}>{count}</b>
-                              </span>;
-                            })}
-                          </span>
-                        )}
-                      </span>
-                      </span>
-
-                      {/* On mobile the "No menu yet" flag moved into the meta
-                          line above (it was its own trailing row before,
-                          which — once the dish count next to it was removed —
-                          left a tall empty strip at the end of every card).
-                          The chevron rides along as a bottom-right corner
-                          marker instead of a row of its own. */}
-                      {isMobile ? (
-                        <span style={{ position: "absolute", right: 16, bottom: 14, color: K.textFaint, display: "flex" }}>
-                          <Icon name="chevronR" size={17} strokeWidth={2.1} />
-                        </span>
-                      ) : (
-                        <span style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0, justifyContent: "flex-end" }}>
-                        <span style={{ textAlign: "right" }}>
-                          {!hasMenu &&
-                            <span style={{ display: "inline-flex", alignItems: "center", gap: 7, padding: "7px 13px", borderRadius: 999,
-                                fontFamily: K.fontBody, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap",
-                                background: K.warnBg, color: K.warn, border: "1px solid " + K.warnBorder }}>
-                                <Icon name="alert" size={13} strokeWidth={2} />{T2("No menu yet")}
-                              </span>}
-                        </span>
-                        <span style={{ flexShrink: 0, color: K.textFaint, display: "flex" }}><Icon name="chevronR" size={17} strokeWidth={2.1} /></span>
-                        </span>
-                      )}
-                    </button>
-                    {/* A peek at this event's Function Plan without leaving the
-                        list for the full item-builder — top-right, same corner
-                        the SOP cards use for their own overlaid actions.
-                        Head Chef only gets this once sales has actually sent
-                        it to kitchen — "Locked" alone is still sales' own
-                        working copy, not dispatched yet. */}
-                    {(() => {
-                      // fpBlocked gates the Print Menu button too, not just FP —
-                      // same reasoning: the dish list can still change before
-                      // sales finalizes and sends the FP, so a kitchen-printed
-                      // production sheet off an unsent FP could go stale before
-                      // it's even used. (Booked Functions/Function Plans Hub
-                      // don't role-gate either button at all — that's fine,
-                      // their audience there is sales/admin, not Head Chef.)
-                      var fpBlocked = isHeadChef && !fpSentToKitchen(ev);
-                      return (
-                        <span style={{ position: "absolute", top: 12, right: 16, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <button onClick={function(e) { e.stopPropagation(); if (fpBlocked) return; setFpPrintMode('menu'); setFpViewEvId(ev.id); }}
-                            disabled={fpBlocked}
-                            title={fpBlocked ? T2("Not sent to kitchen yet") : T2("Print Menu")}
-                            aria-label={T2("Print Menu")}
-                            style={{ display: "inline-flex", alignItems: "center", gap: 6,
-                              padding: "6px 10px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 11.5, fontWeight: 700,
-                              background: "#FFFFFF", border: "1px solid " + K.cardWarmLine,
-                              color: fpBlocked ? K.textFaint : K.hdrTitle, cursor: fpBlocked ? "not-allowed" : "pointer", opacity: fpBlocked ? 0.6 : 1 }}>
-                            🖨
-                          </button>
-                          <button onClick={function(e) { e.stopPropagation(); if (fpBlocked) return; setFpPrintMode('fp'); setFpViewEvId(ev.id); }}
-                            disabled={fpBlocked}
-                            title={fpBlocked ? T2("Not sent to kitchen yet") : T2("View Function Plan") + " — " + fpSt.label}
-                            style={{ display: "inline-flex", alignItems: "center", gap: 6,
-                              padding: "6px 12px", borderRadius: 999, fontFamily: K.fontBody, fontSize: 11.5, fontWeight: 700,
-                              background: fpBlocked ? "#FFFFFF" : fpSt.bg, border: "1px solid " + (fpBlocked ? K.cardWarmLine : fpSt.border),
-                              color: fpBlocked ? K.textFaint : fpSt.color, cursor: fpBlocked ? "not-allowed" : "pointer", opacity: fpBlocked ? 0.6 : 1 }}>
-                            <Icon name="clipboard" size={13} strokeWidth={2} />{T2("FP")}
-                          </button>
-                        </span>
-                      );
-                    })()}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-          {pagedEvs.length < allEvs.length && (
-            <div style={{ textAlign: "center", marginTop: 8, marginBottom: 8 }}>
-              <button onClick={function() { setEvPage(function(p) { return p + 1; }); }}
-                style={{ padding: "10px 22px", borderRadius: 10, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-                {T2("Show more")} ({allEvs.length - pagedEvs.length} {T2("more")})
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {mainTab === "events" && selEv && (() => {
-        var evLocked = !!(fpMap[selEv.id] && fpMap[selEv.id].locked);
-        return (
-        <div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
-            <button onClick={function() { setSelEvId(null); }}
-              style={{ padding: "8px 16px", borderRadius: 10, background: C.bg, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer", minHeight: 36 }}>← {T2("Back")}</button>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{selEv.guest}</div>
-              <div style={{ fontSize: 12, color: C.muted }}>{selEv.venue} · {selEv.date} · {selEv.time || "TBD"} · {selEv.pax || "?"} pax</div>
-            </div>
-          </div>
-
-          {evLocked && (
-            <div style={{ marginBottom: 14, padding: "10px 16px", borderRadius: 10, background: C.greenBg, border: "1px solid " + C.greenBorder, color: C.green, fontSize: 12.5, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
-              🔒 {T2("This event's Function Plan is locked — the menu can't be changed here until it's unlocked.")}
-              <button onClick={function() { setFpViewEvId(selEv.id); }} style={{ marginLeft: "auto", background: "transparent", border: "none", color: "inherit", fontWeight: 700, textDecoration: "underline", cursor: "pointer", fontSize: 12.5 }}>
-                {T2("View Function Plan")}
-              </button>
-            </div>
-          )}
-
-          <MenuEditor
-            selected={selEv.menu && selEv.menu.length > 0 ? selEv.menu : (selEv.menuPackage && MENU_PACKAGES[selEv.menuPackage] ? MENU_PACKAGES[selEv.menuPackage] : [])}
-            onChange={function(dishes, delta) { saveMenu(dishes, delta); }}
-            pkgName={selEv.menuPackage || ""}
-            sectionOverrides={selEv.menu_section_overrides || {}}
-            onSectionOverridesChange={function(next) { saveSectionOverrides(next); }}
-            outsourcedDishes={selEv.outsourced_dishes || []}
-            onOutsourcedChange={function(next) { saveOutsourced(next); }}
-            locked={evLocked}
-            lang={lang}
-            event={selEv}
-          />
-
-          {pendingMenuDrop && (
-            <div onClick={function() { setPendingMenuDrop(null); }}
-              style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-              <div onClick={function(e) { e.stopPropagation(); }}
-                style={{ background: C.surface, borderRadius: 12, padding: 20, maxWidth: 420, width: "100%", boxShadow: "0 12px 40px rgba(0,0,0,0.3)" }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: C.red, marginBottom: 8 }}>⚠ {T2("This can't be undone")}</div>
-                <div style={{ fontSize: 13, color: C.text, marginBottom: 18, lineHeight: 1.5 }}>
-                  {T2("This save would drop the menu from")} {pendingMenuDrop.prevCount} {T2("to")} {pendingMenuDrop.nextCount} {T2("dishes")}. {T2("Save anyway?")}
-                </div>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                  <button onClick={function() { setPendingMenuDrop(null); }}
-                    style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
-                    {T2("Cancel")}
-                  </button>
-                  <button onClick={function() { commitMenu(pendingMenuDrop.dishes, pendingMenuDrop.delta); setPendingMenuDrop(null); }}
-                    style={{ padding: "7px 16px", borderRadius: 8, background: C.red, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-                    {T2("Save anyway")}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-        );
-      })()}
 
       {/* ════════════════════════════════════════════════════════ */}
       {/* PACKAGES TAB — 5b left rail                              */}
@@ -3042,10 +2398,10 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       )}
 
       {fpViewEvId && (() => {
-        // allEvs alone (checked first, keeps the common path cheap) is
-        // filtered to evFromDate — a notification can point at an event that
-        // filter is currently hiding, so fall back to the full list.
-        var fpEv = allEvs.find(function(e) { return e.id === fpViewEvId; }) || safeArr(events).find(function(e) { return e.id === fpViewEvId; });
+        // Only ever reached via a notification's openFPEventId now that the
+        // Build Menu tab (and its own "FP" card button) is gone — no cached
+        // filtered list to check first, straight to the full events array.
+        var fpEv = safeArr(events).find(function(e) { return e.id === fpViewEvId; });
         if (!fpEv) { setFpViewEvId(null); setFpPrintMode('fp'); return null; }
         // Defense in depth against the card button's own gate above — covers
         // a stray openFPEventId deep link too, not just the button click.
