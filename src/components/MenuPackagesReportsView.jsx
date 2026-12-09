@@ -11,18 +11,24 @@
 // for the full tier list. Everything else here is read straight off the
 // `events` the app already has in memory (zero extra fetches for the
 // overview's own KPIs/table); the exact per-dish diff is fetched lazily,
-// only for the page of functions actually on screen or the one function
-// opened in detail — never for all functions at once.
+// for the page of functions actually on screen, the one function opened in
+// detail, or — below FY_AUTO_FETCH_LIMIT diffable functions, else behind an
+// explicit "Compute" click — every diffable function in the FY section-
+// churn panel's selected financial year.
 import React, { useState, useMemo, useEffect } from "react";
 import { T } from '../data/translations.js';
 import { K } from '../utils/theme.js';
 import { Icon, KPanel, KStat, KPill, KButton } from './KitchenUI.jsx';
-import { safeArr } from '../utils/helpers.js';
+import { safeArr, localDateStr } from '../utils/helpers.js';
 import { resolvePkgName } from '../lib/eventItems.js';
-import { fetchCatalogueSections, fetchEventMenuRows, computeEventReport, quickClassifyEvent, salesPersonBucket } from '../lib/menuReportData.js';
+import { fetchCatalogueSections, fetchEventMenuRows, computeEventReport, quickClassifyEvent, salesPersonBucket, fyBoundsForOffset } from '../lib/menuReportData.js';
 import { ReportDateRangeCalendar } from './ReportDateRangeCalendar.jsx';
 
 var PAGE_SIZE = 50;
+// Above this many diffable functions in a financial year, the per-section
+// breakdown waits for an explicit "Compute" click instead of auto-fetching —
+// the deferred "Phase 5" threshold from this feature's original scope cut.
+var FY_AUTO_FETCH_LIMIT = 300;
 
 function fieldStyle() {
   return {
@@ -57,6 +63,14 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   var [salesKey, setSalesKey] = useState('all');
   var [includeCancelled, setIncludeCancelled] = useState(true);
   var [pkgFilter, setPkgFilter] = useState(null);
+  var [fyOffset, setFyOffset] = useState(0); // 0 = the FY containing today
+  // Which FY+filter combination the user explicitly clicked "Compute" for —
+  // not a plain boolean: a boolean reset by an effect still reads as `true`
+  // in the SAME commit that changed the FY/filters (the effect's reset only
+  // takes hold next render), so a big year's consent would silently carry
+  // over and auto-fetch an even bigger one. Comparing against the current
+  // key instead means consent is already void before anything can act on it.
+  var [fyConsentKey, setFyConsentKey] = useState(null);
   var [page, setPage] = useState(0);
   var [selectedEvent, setSelectedEvent] = useState(null);
 
@@ -112,14 +126,19 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       .sort(function (a, b) { return a.label.localeCompare(b.label); });
   }, [allEvents]);
 
+  // Shared with the FY section-churn panel below, which applies the same
+  // venue/sales-person/cancelled/package filters but over its OWN financial-
+  // year date range instead of the page's From/To `range` filter.
+  function matchesCommonFilters(e) {
+    if (venue !== 'all' && e.venue !== venue) return false;
+    if (salesKey !== 'all' && salesPersonBucket(e).key !== salesKey) return false;
+    if (!includeCancelled && e.lms_missing_since) return false;
+    if (pkgFilter && (resolvePkgName(e.menu_package || e.menuPackage) || T2('No package')) !== pkgFilter) return false;
+    return true;
+  }
+
   var filtered = useMemo(function () {
-    return dateFiltered.filter(function (e) {
-      if (venue !== 'all' && e.venue !== venue) return false;
-      if (salesKey !== 'all' && salesPersonBucket(e).key !== salesKey) return false;
-      if (!includeCancelled && e.lms_missing_since) return false;
-      if (pkgFilter && (resolvePkgName(e.menu_package || e.menuPackage) || T2('No package')) !== pkgFilter) return false;
-      return true;
-    });
+    return dateFiltered.filter(matchesCommonFilters);
   }, [dateFiltered, venue, salesKey, includeCancelled, pkgFilter, T2]);
 
   var totalPlates = useMemo(function () {
@@ -141,9 +160,116 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return rows;
   }, [filtered, T2]);
 
+  // ── Dishes added/removed per menu (package) section, for a financial year ──
+  // Indian FY: Apr 1–Mar 31. fyOffset 0 is the FY containing today; the panel
+  // steps ± one FY at a time. Independent of the page's own From/To `range`
+  // filter — venue/sales person/cancelled/package still apply (matchesCommonFilters).
+  var fyBounds = useMemo(function () {
+    return fyBoundsForOffset(localDateStr(new Date()), fyOffset);
+  }, [fyOffset]);
+
+  var fySectionAllEvents = useMemo(function () {
+    return allEvents.filter(function (e) {
+      if (e.date < fyBounds.from || e.date > fyBounds.to) return false;
+      return matchesCommonFilters(e);
+    });
+  }, [allEvents, fyBounds, venue, salesKey, includeCancelled, pkgFilter, T2]);
+
+  // Only an event whose Items tab was opened has real placement data to diff
+  // against its package baseline — same rule as the function list's own
+  // tiers (see classifyEventMenuData). Everything else counts toward "not
+  // diffable" below without ever being fetched.
+  var fySectionDiffableEvents = useMemo(function () {
+    return fySectionAllEvents.filter(function (e) { return e.event_items_initialized; });
+  }, [fySectionAllEvents]);
+
+  var fyKey = [fyBounds.from, fyBounds.to, venue, salesKey, includeCancelled, pkgFilter].join('|');
+  var fyConsented = fyConsentKey === fyKey;
+  var fyUnderThreshold = fySectionDiffableEvents.length <= FY_AUTO_FETCH_LIMIT;
+  var fyShouldFetch = fyUnderThreshold || fyConsented;
+
+  useEffect(function () {
+    if (!fyShouldFetch) return;
+    // fetchEventMenuRows already chunks internally, but it resolves (or
+    // rejects) as ONE promise for however many ids it's given — a failure
+    // on the last chunk of a 300-id request would otherwise mark every id
+    // in the request as failed and discard chunks that had already
+    // succeeded. Chunking the fetchMenusFor CALLS themselves means each
+    // 100-id slice succeeds/fails independently, and the pending count
+    // below moves as each one lands instead of jumping 0 -> N all at once.
+    var ids = fySectionDiffableEvents.map(function (e) { return e.id; });
+    var CHUNK = 100;
+    for (var i = 0; i < ids.length; i += CHUNK) fetchMenusFor(ids.slice(i, i + CHUNK));
+    // fetchMenusFor skips anything already cached or in flight, but DOES
+    // retry anything in failedIds — so a transient failure gets picked up
+    // again whenever this effect reruns (events updating, or the FY/filters
+    // changing), on top of the explicit Retry button below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fyShouldFetch, fySectionDiffableEvents]);
+
+  var fySectionPendingCount = fySectionDiffableEvents.filter(function (e) { return !menuCache[e.id] && !failedIds[e.id]; }).length;
+  var fySectionFailedCount = fySectionDiffableEvents.filter(function (e) { return failedIds[e.id]; }).length;
+
+  var fySectionAgg = useMemo(function () {
+    var byLabel = {};
+    var diffableCount = 0;
+    if (sectionsLoaded) {
+      fySectionDiffableEvents.forEach(function (e) {
+        var cached = menuCache[e.id];
+        if (!cached) return;
+        var report = computeEventReport(e, { items: cached.items, placements: cached.placements, catalogueSections: catalogueSections });
+        if (!report.diff) return;
+        diffableCount += 1;
+        (report.diff.sections || []).concat(report.diff.outside || []).forEach(function (s) {
+          if (s.added.length === 0 && s.removed.length === 0) return;
+          var row = byLabel[s.label] || (byLabel[s.label] = { label: s.label, added: 0, removed: 0 });
+          row.added += s.added.length;
+          row.removed += s.removed.length;
+        });
+      });
+    }
+    var rows = Object.values(byLabel);
+    rows.sort(function (a, b) { return (b.added + b.removed) - (a.added + a.removed); });
+    var maxVal = rows.reduce(function (m, r) { return Math.max(m, r.added, r.removed); }, 0) || 1;
+    var totalAdded = rows.reduce(function (s, r) { return s + r.added; }, 0);
+    var totalRemoved = rows.reduce(function (s, r) { return s + r.removed; }, 0);
+    return { rows: rows, maxVal: maxVal, totalAdded: totalAdded, totalRemoved: totalRemoved, diffableCount: diffableCount };
+  }, [fySectionDiffableEvents, menuCache, catalogueSections, sectionsLoaded]);
+
+  // "Not diffable" has two real causes, not one: an Items tab that was never
+  // opened (never fetched at all), AND a function that WAS fetched but still
+  // produced no diff (computeEventReport returns diff:null for "no package"
+  // or "package has no baseline dishes" too) — counting only the first case
+  // let the KPI and the table quietly disagree once a fetch actually landed.
+  // A function still mid-fetch is neither "loaded" nor "not diffable" yet,
+  // so it's excluded from both sides of this until it resolves one way.
+  var fyItemsNeverOpened = fySectionAllEvents.length - fySectionDiffableEvents.length;
+  var fyLoadedDiffableCount = fySectionDiffableEvents.length - fySectionPendingCount - fySectionFailedCount;
+  var fyNoDiffAfterLoad = Math.max(0, fyLoadedDiffableCount - fySectionAgg.diffableCount);
+  var fyNotDiffableCount = fyItemsNeverOpened + fyNoDiffAfterLoad;
+
+  // Nearest-to-today first, whichever direction — not a plain chronological
+  // sort — so the function closest to happening (or, once nothing's left
+  // upcoming, most recently finished) always leads the list, per the user's
+  // explicit choice over "upcoming first, then past" / plain ascending.
   var sortedList = useMemo(function () {
     var rows = filtered.slice();
-    rows.sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || ''); });
+    var todayStr = localDateStr(new Date());
+    // Pure integer math (Date.UTC on the parsed Y/M/D), not `new Date(str +
+    // 'T00:00:00')` — no local-time parsing involved, and a malformed date
+    // falls back to today's own day number (distance 0) instead of NaN,
+    // which would otherwise make the comparator inconsistent.
+    function dayNum(d) {
+      if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) d = todayStr;
+      return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+    }
+    var todayNum = dayNum(todayStr);
+    rows.sort(function (a, b) {
+      var da = Math.abs(dayNum(a.date) - todayNum);
+      var db = Math.abs(dayNum(b.date) - todayNum);
+      if (da !== db) return da - db;
+      return (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || '');
+    });
     return rows;
   }, [filtered]);
 
@@ -320,6 +446,108 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
               })}
             </tbody>
           </table>
+        </div>
+      </KPanel>
+
+      {/* ── Dishes added/removed per menu section, for a financial year ── */}
+      <KPanel title={T2('Dishes added/removed per menu section')} icon="chart"
+        right={
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button onClick={function () { setFyOffset(fyOffset - 1); }}
+              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Icon name="chevronL" size={12} />
+            </button>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap" }}>{fyBounds.label}</div>
+            <button onClick={function () { setFyOffset(fyOffset + 1); }}
+              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Icon name="chevronR" size={12} />
+            </button>
+          </div>
+        }>
+        <div style={{ padding: "2px 20px 14px", fontSize: 11.5, color: K.textMuted }}>
+          {T2('Package/menu section, not SOP — summed across every diffable function in this financial year, sorted by total change')}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, padding: "0 20px 16px" }}>
+          <KStat icon="calendarDays" value={fySectionAllEvents.length} label={T2('Functions in FY')} toneName="info" />
+          <KStat icon="plus" value={'+' + fySectionAgg.totalAdded} label={T2('Dishes added')} toneName="ok" />
+          <KStat icon="trash" value={'−' + fySectionAgg.totalRemoved} label={T2('Dishes removed')} toneName="danger" />
+          <KStat icon="alert" value={fyNotDiffableCount} label={T2('Not diffable')} toneName="idle" />
+        </div>
+
+        {!fyShouldFetch ? (
+          <div style={{ padding: "0 20px 20px" }}>
+            <KButton variant="soft" icon="chart" onClick={function () { setFyConsentKey(fyKey); }}>
+              {T2('Compute')} ({fySectionDiffableEvents.length} {T2('functions')})
+            </KButton>
+          </div>
+        ) : (
+          <>
+            {fySectionPendingCount > 0 && (
+              <div style={{ padding: "0 20px 16px", fontSize: 12, color: K.textMuted }}>
+                {T2('Loading…')} ({fySectionDiffableEvents.length - fySectionPendingCount} / {fySectionDiffableEvents.length})
+              </div>
+            )}
+            {fySectionFailedCount > 0 && (
+              <div style={{ margin: "0 20px 16px", padding: "10px 14px", borderRadius: 10, background: K.dangerBg, border: "1px solid " + K.dangerBorder, color: K.danger, fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 10 }}>
+                {fySectionFailedCount} {T2('functions failed to load')}
+                <KButton size="sm" variant="danger" icon="refresh" onClick={function () { fetchMenusFor(fySectionDiffableEvents.map(function (e) { return e.id; })); }}>{T2('Retry')}</KButton>
+              </div>
+            )}
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead>
+                  <tr>
+                    {[T2('Menu section'), T2('Added'), T2('Removed'), T2('Net')].map(function (h, i) {
+                      return <th key={i} style={{ textAlign: i === 0 ? "left" : "right", padding: "10px 20px", borderBottom: "1px solid " + K.line, color: K.textFaint, fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {fySectionAgg.rows.length === 0 && (
+                    <tr><td colSpan={4} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>
+                      {!sectionsLoaded
+                        ? (sectionsError ? T2('Dish catalogue unavailable — see the notice above.') : T2('Loading…'))
+                        : (fySectionPendingCount > 0 ? T2('Loading…') : T2('No menu changes in this financial year'))}
+                    </td></tr>
+                  )}
+                  {fySectionAgg.rows.map(function (r) {
+                    var net = r.added - r.removed;
+                    return (
+                      <tr key={r.label}
+                        onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
+                        onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
+                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft, fontWeight: 700, color: K.text, whiteSpace: "nowrap" }}>{r.label}</td>
+                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
+                            <div style={{ width: 90, height: 7, borderRadius: 999, background: K.lineSoft, overflow: "hidden", flexShrink: 0 }}>
+                              <div style={{ height: "100%", borderRadius: 999, background: K.ok, width: Math.round((r.added / fySectionAgg.maxVal) * 100) + '%' }} />
+                            </div>
+                            <span style={{ fontWeight: 700, color: K.ok, width: 32, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>+{r.added}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
+                            <div style={{ width: 90, height: 7, borderRadius: 999, background: K.lineSoft, overflow: "hidden", flexShrink: 0 }}>
+                              <div style={{ height: "100%", borderRadius: 999, background: K.danger, width: Math.round((r.removed / fySectionAgg.maxVal) * 100) + '%' }} />
+                            </div>
+                            <span style={{ fontWeight: 700, color: K.danger, width: 32, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{'−'}{r.removed}</span>
+                          </div>
+                        </td>
+                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right" }}>
+                          <KPill toneName={net === 0 ? 'idle' : (net > 0 ? 'ok' : 'danger')} size="sm">{net > 0 ? '+' : ''}{net}</KPill>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        <div style={{ padding: "12px 20px", fontSize: 11.5, color: K.textMuted, background: K.surfaceAlt, borderTop: "1px solid " + K.lineSoft, lineHeight: 1.5 }}>
+          {T2('Rows sorted by total change (added + removed), highest first. Bars share one scale across both columns. "Not diffable" covers both functions whose Items tab was never opened and ones with nothing sensible to diff against (no package, or a package with no baseline dishes) — same data-quality rule as the rest of this report.')}
         </div>
       </KPanel>
 

@@ -163,6 +163,20 @@ export function computeEventReport(event, data) {
   };
 }
 
+// Indian financial year (Apr 1–Mar 31) bounds for the Reports screen's
+// section-churn panel. offset 0 is the FY containing `todayStr`; +/-1 steps
+// a whole FY at a time. Pure string math on a 'YYYY-MM-DD' — no Date/
+// toISOString involved, so there's no timezone boundary to get wrong.
+export function fyBoundsForOffset(todayStr, offset) {
+  var y = +todayStr.slice(0, 4), m = +todayStr.slice(5, 7);
+  var startYear = (m >= 4 ? y : y - 1) + (offset || 0);
+  return {
+    from: startYear + '-04-01',
+    to: (startYear + 1) + '-03-31',
+    label: 'FY ' + startYear + '–' + String(startYear + 1).slice(-2),
+  };
+}
+
 // Which "sales person" bucket an event's LMS-entered-by id resolves to, for
 // the Reports & Analysis filter and function-list badge. sales_person_name /
 // lms_entered_by_id are set by supabase/functions/lms-sync/index.ts (see

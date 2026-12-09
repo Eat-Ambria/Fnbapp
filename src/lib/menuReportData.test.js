@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { salesPersonBucket, computeEventReport, quickClassifyEvent } from './menuReportData.js';
+import { salesPersonBucket, computeEventReport, quickClassifyEvent, fyBoundsForOffset } from './menuReportData.js';
 import { hydrateMenuPackages, hydrateMenuPackageSections } from '../data/menuPackages.js';
 import { setDishMaster } from '../data/recipeData.js';
 
@@ -101,6 +101,28 @@ describe('quickClassifyEvent', function () {
     var full = computeEventReport(event, { items: [], placements: [], catalogueSections: catalogueSections });
     expect(quick.classification).toEqual(full.classification);
     expect(quick.classification.tier).toBe('legacy');
+  });
+});
+
+describe('fyBoundsForOffset', function () {
+  it('a date in April counts as the START of that calendar year’s FY', function () {
+    var fy = fyBoundsForOffset('2026-04-01', 0);
+    expect(fy).toEqual({ from: '2026-04-01', to: '2027-03-31', label: 'FY 2026–27' });
+  });
+  it('a date in March counts as the END of the PRIOR calendar year’s FY, not its own', function () {
+    var fy = fyBoundsForOffset('2026-03-31', 0);
+    expect(fy).toEqual({ from: '2025-04-01', to: '2026-03-31', label: 'FY 2025–26' });
+  });
+  it('a date in December falls mid-FY, same as the one containing April of that year', function () {
+    var fy = fyBoundsForOffset('2026-12-09', 0);
+    expect(fy).toEqual({ from: '2026-04-01', to: '2027-03-31', label: 'FY 2026–27' });
+  });
+  it('steps a whole FY back/forward per unit of offset, independent of which month `today` falls in', function () {
+    expect(fyBoundsForOffset('2026-12-09', -1)).toEqual({ from: '2025-04-01', to: '2026-03-31', label: 'FY 2025–26' });
+    expect(fyBoundsForOffset('2026-12-09', 1)).toEqual({ from: '2027-04-01', to: '2028-03-31', label: 'FY 2027–28' });
+  });
+  it('a January–March `today` combined with a non-zero offset still steps from the PRIOR calendar year’s FY', function () {
+    expect(fyBoundsForOffset('2027-02-15', -1)).toEqual({ from: '2025-04-01', to: '2026-03-31', label: 'FY 2025–26' });
   });
 });
 
