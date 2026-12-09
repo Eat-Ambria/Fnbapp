@@ -60,3 +60,40 @@ export function formatSectionTiming(fpRow, fieldId) {
   if (start && end) return start + '–' + end;
   return start || end || '';
 }
+
+// sectionsById: {id: {id, name, parent_section_id}} (dish_catalogue_sections
+// rows, keyed by id — the exact shape KitchenHub.jsx already builds for its
+// own bread-dishes lookup). Returns a Map, normalized child section name ->
+// parent section's own (unnormalized) name — every CHILD section's name
+// resolved to its parent's, built once and reused for every Day Sheet group
+// lookup. A Map, not a plain object (matching buildSectionTimingLookup's own
+// return shape just above) — a plain object keyed by an admin-typed section
+// name risks a "constructor"/"__proto__"-named section silently reading an
+// Object.prototype member instead of undefined.
+export function buildSectionParentByChildName(sectionsById) {
+  var map = new Map();
+  var byId = sectionsById || {};
+  Object.keys(byId).forEach(function (id) {
+    var s = byId[id];
+    if (s && s.parent_section_id && byId[s.parent_section_id]) {
+      map.set(normSectionLabel(s.name), byId[s.parent_section_id].name);
+    }
+  });
+  return map;
+}
+
+// Resolves which timing_field a Day Sheet group's heading should show. A
+// direct mapping on the group's own label wins; failing that, the group
+// inherits its PARENT catalogue section's own mapping (so mapping a parent
+// section once covers every one of its subsections automatically — the
+// user's explicit ask, over re-mapping each subsection individually).
+// Returns undefined when neither the label nor its parent (if it has one)
+// has a mapping.
+export function resolveTimingField(label, sectionTimingMap, parentByChildName) {
+  if (!label || !sectionTimingMap) return undefined;
+  var direct = sectionTimingMap.get(normSectionLabel(label));
+  if (direct) return direct;
+  var parentName = parentByChildName ? parentByChildName.get(normSectionLabel(label)) : undefined;
+  if (!parentName) return undefined;
+  return sectionTimingMap.get(normSectionLabel(parentName));
+}

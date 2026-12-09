@@ -60,27 +60,19 @@ export function SectionTimingConfig({ open, onClose, lang }) {
     return function () { cancelled = true; };
   }, [open]);
 
-  // Same hierarchy DishSectionsEditor.jsx's own catalogue view shows — top
-  // sections by their own sort_order, each immediately followed by its own
-  // subsections in THEIR sort_order (grouped, not flattened/alphabetized) —
-  // per the user's explicit ask to match "the catalogue in the dish library
-  // tab" rather than a plain A-Z list.
-  var orderedSectionNames = React.useMemo(function () {
-    var top = sections.filter(function (s) { return !s.parent_section_id; })
-      .slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
-    var childrenByParent = {};
-    sections.forEach(function (s) {
-      if (s.parent_section_id) (childrenByParent[s.parent_section_id] = childrenByParent[s.parent_section_id] || []).push(s);
-    });
-    Object.keys(childrenByParent).forEach(function (k) {
-      childrenByParent[k].sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
-    });
-    var out = [];
-    top.forEach(function (s) {
-      out.push(s.name);
-      (childrenByParent[s.id] || []).forEach(function (c) { out.push(c.name); });
-    });
-    return out;
+  // TOP-LEVEL sections only, in the same order DishSectionsEditor.jsx's own
+  // catalogue view shows them (by their own sort_order). Subsections are
+  // deliberately NOT offered here — a mapped parent section's timing is
+  // inherited by every one of its subsections automatically (see
+  // DayDishSheetPrint.jsx's lookup), so re-mapping each subsection one by
+  // one is no longer the normal path. The field still accepts free text
+  // (this is a <datalist> hint, not an enforced picker), so a subsection CAN
+  // still be given its own direct mapping later to override its parent's —
+  // just not by picking it from this suggestion list.
+  var topSectionNames = React.useMemo(function () {
+    return sections.filter(function (s) { return !s.parent_section_id; })
+      .slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); })
+      .map(function (s) { return s.name; });
   }, [sections]);
 
   // Hides any section that ALREADY has a mapping — once you've mapped it,
@@ -90,8 +82,8 @@ export function SectionTimingConfig({ open, onClose, lang }) {
   // current name back.
   var sectionNameOptions = React.useMemo(function () {
     var mapped = new Set(rows.filter(function (r) { return !edit || r.id !== edit.id; }).map(function (r) { return normSectionLabel(r.section_label); }));
-    return orderedSectionNames.filter(function (n) { return !mapped.has(normSectionLabel(n)); });
-  }, [orderedSectionNames, rows, edit]);
+    return topSectionNames.filter(function (n) { return !mapped.has(normSectionLabel(n)); });
+  }, [topSectionNames, rows, edit]);
 
   function openNew() { setEdit({ id: null, section_label: "", timing_field: TIMING_FIELD_GROUPS[0].id }); }
   function openEdit(row) { setEdit({ id: row.id, section_label: row.section_label, timing_field: row.timing_field }); }
@@ -135,7 +127,7 @@ export function SectionTimingConfig({ open, onClose, lang }) {
         <div style={{ padding: "20px 24px", borderBottom: "1px solid " + C.border, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontSize: 17, fontWeight: 600, color: C.text, fontFamily: "var(--font-display)" }}>⏱ {PT("Day Sheet Section Timings")}</div>
-            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{PT("Which Function Plan Timings field each Day Sheet section heading shows. An unmapped section shows no time.")}</div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{PT("Which Function Plan Timings field each Day Sheet section heading shows. Map a top-level section and every one of its sub-sections shows that same time automatically — a section with no mapping of its own and no mapped parent shows no time.")}</div>
           </div>
           <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, background: C.darkCard, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer", flexShrink: 0 }}>{PT("Close")}</button>
         </div>
@@ -172,7 +164,7 @@ export function SectionTimingConfig({ open, onClose, lang }) {
         <div onClick={function (e) { e.stopPropagation(); if (!saving) setEdit(null); }} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div onClick={function (e) { e.stopPropagation(); }} style={{ background: C.surface, borderRadius: 16, padding: 20, maxWidth: 420, width: "100%", border: "2px solid " + C.goldBorder, boxShadow: "0 16px 48px rgba(0,0,0,.3)" }}>
             <div style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>{PT("Section name (must match the Day Sheet heading, case/whitespace don't matter)")}</div>
+              <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>{PT("Section name (pick a top-level section — its sub-sections inherit this automatically; case/whitespace don't matter)")}</div>
               <input value={edit.section_label} list="section-timing-suggestions"
                 onChange={function (e) { var v = e.target.value; setEdit(function (f) { return Object.assign({}, f, { section_label: v }); }); }}
                 style={fld} />

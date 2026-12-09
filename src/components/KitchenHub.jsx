@@ -28,7 +28,7 @@ import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
 import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
 import { ManpowerPlanEdit } from './ManpowerPlanEdit.jsx';
-import { TIMING_FIELD_GROUPS, buildSectionTimingLookup } from '../lib/sectionTimingMap.js';
+import { TIMING_FIELD_GROUPS, buildSectionTimingLookup, buildSectionParentByChildName } from '../lib/sectionTimingMap.js';
 
 // Function Planning's auto yield-adjust default, before anyone has touched
 // the slider for that event (events.yield_multiplier_auto) — bigger
@@ -1477,6 +1477,20 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     })();
     return ()=>{ cancelled=true; };
   },[showDaySheet, daySheetSectionTimingMap]);
+
+  // Day Sheet: child catalogue-section NAME -> its PARENT's name — lets a
+  // subsection heading with no mapping of its OWN inherit its parent
+  // section's mapped timing instead of showing nothing (see
+  // DayDishSheetPrint.jsx's resolveTimingField). Per the user's explicit
+  // ask: map a timing once on the parent section, and every one of its
+  // sub-sections picks it up automatically — a direct mapping on the
+  // subsection itself, if one exists, still wins (buildSectionParentByChildName
+  // is pure/unit-tested in sectionTimingMap.test.js). Built off
+  // daySheetCatSectionsById, already fetched whole for the bread-dishes
+  // lookup above — no new fetch needed.
+  const daySheetSectionParentNameByChildName = useMemo(()=>{
+    return buildSectionParentByChildName(daySheetCatSectionsById);
+  },[daySheetCatSectionsById]);
 
   // Day Sheet: per-function Timings (event_function_plans.*_time) for
   // whichever fields a section mapping might point at — keyed the same way,
@@ -7433,6 +7447,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               <DayDishSheetPrint dateEvs={dateEvs} orderedGroups={dayOrderedGroups}
                 contributingEvsForDish={dayContributingEvsForDish} dishGroupInfoFor={dayDishGroupInfoFor} loading={daySheetLoading}
                 sectionTimingMap={daySheetSectionTimingMap} timingByEvent={daySheetTimingsByEvent}
+                sectionParentByChildName={daySheetSectionParentNameByChildName}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}

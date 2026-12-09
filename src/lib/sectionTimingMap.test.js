@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normSectionLabel, buildSectionTimingLookup, timingFieldGroup, formatSectionTiming } from './sectionTimingMap.js';
+import { normSectionLabel, buildSectionTimingLookup, timingFieldGroup, formatSectionTiming, buildSectionParentByChildName, resolveTimingField } from './sectionTimingMap.js';
 
 describe('normSectionLabel', function () {
   it('trims and lowercases', function () {
@@ -61,5 +61,70 @@ describe('formatSectionTiming', function () {
   });
   it('returns empty string for an unknown field', function () {
     expect(formatSectionTiming({ snacks_time: '07:00 PM' }, 'not_a_real_field')).toBe('');
+  });
+});
+
+describe('buildSectionParentByChildName', function () {
+  var sectionsById = {
+    'p1': { id: 'p1', name: 'Chinese & Pan Asian', parent_section_id: null },
+    'c1': { id: 'c1', name: 'Pan Asian Snacks', parent_section_id: 'p1' },
+    'c2': { id: 'c2', name: '  Soup Station ', parent_section_id: 'p1' },
+    'orphan': { id: 'orphan', name: 'Orphaned Child', parent_section_id: 'missing-parent-id' },
+  };
+  it('maps each normalized child name to its parent\'s own (unnormalized) name', function () {
+    var map = buildSectionParentByChildName(sectionsById);
+    expect(map.get('pan asian snacks')).toBe('Chinese & Pan Asian');
+    expect(map.get('soup station')).toBe('Chinese & Pan Asian');
+  });
+  it('does not map a top-level section (no parent_section_id) as anyone\'s child', function () {
+    var map = buildSectionParentByChildName(sectionsById);
+    expect(map.get('chinese & pan asian')).toBeUndefined();
+  });
+  it('drops a child whose parent_section_id points at nothing in the map, rather than throwing', function () {
+    var map = buildSectionParentByChildName(sectionsById);
+    expect(map.get('orphaned child')).toBeUndefined();
+  });
+  it('handles empty/missing input', function () {
+    expect(buildSectionParentByChildName(null).size).toBe(0);
+    expect(buildSectionParentByChildName({}).size).toBe(0);
+  });
+  it('is immune to a prototype-polluting section name (returns a Map, not a plain object)', function () {
+    var map = buildSectionParentByChildName({
+      'p1': { id: 'p1', name: 'Parent', parent_section_id: null },
+      'c1': { id: 'c1', name: '__proto__', parent_section_id: 'p1' },
+    });
+    expect(map.get('constructor')).toBeUndefined();
+    expect(map.get('__proto__')).toBe('Parent');
+  });
+});
+
+describe('resolveTimingField', function () {
+  var timingMap = buildSectionTimingLookup([
+    { section_label: 'Chinese & Pan Asian', timing_field: 'live_start_time' },
+    { section_label: 'Soup Station', timing_field: 'snacks_time' },
+  ]);
+  var parentByChild = new Map([
+    ['pan asian snacks', 'Chinese & Pan Asian'],
+    ['dimsum counter', 'Chinese & Pan Asian'],
+    ['soup station', 'Chinese & Pan Asian'],
+  ]);
+
+  it('prefers a direct mapping on the label itself over an inherited parent mapping', function () {
+    // Soup Station has its OWN direct mapping (snacks_time) but is also
+    // listed as a child of Chinese & Pan Asian (live_start_time) — direct
+    // must win, not the parent's.
+    expect(resolveTimingField('Soup Station', timingMap, parentByChild)).toBe('snacks_time');
+  });
+  it('falls back to the parent mapping when the label has none of its own', function () {
+    expect(resolveTimingField('Pan Asian Snacks', timingMap, parentByChild)).toBe('live_start_time');
+    expect(resolveTimingField('Dimsum Counter', timingMap, parentByChild)).toBe('live_start_time');
+  });
+  it('returns undefined when neither the label nor its parent has a mapping', function () {
+    expect(resolveTimingField('Hot Desserts', timingMap, parentByChild)).toBeUndefined();
+  });
+  it('returns undefined for a falsy label or a missing sectionTimingMap', function () {
+    expect(resolveTimingField('', timingMap, parentByChild)).toBeUndefined();
+    expect(resolveTimingField(null, timingMap, parentByChild)).toBeUndefined();
+    expect(resolveTimingField('Pan Asian Snacks', null, parentByChild)).toBeUndefined();
   });
 });

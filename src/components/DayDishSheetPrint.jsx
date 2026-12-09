@@ -15,7 +15,7 @@ import { T } from "../data/translations.js";
 import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
-import { normSectionLabel, formatSectionTiming } from "../lib/sectionTimingMap.js";
+import { formatSectionTiming, resolveTimingField } from "../lib/sectionTimingMap.js";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -57,7 +57,11 @@ function FCell({ value, label, last, wide }) {
 // table — null until fetched, an (possibly empty) Map once loaded.
 // timingByEvent: {event_id: event_function_plans row}, for looking up the
 // actual time value a mapped field points at for one function.
-export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading, sectionTimingMap, timingByEvent }) {
+// sectionParentByChildName: {normalized child catalogue-section name: parent
+// section's own (unnormalized) name} — lets a subsection with no mapping of
+// its OWN inherit its parent section's mapped timing (a direct mapping on
+// the subsection itself, if any, still wins — see the lookup below).
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading, sectionTimingMap, timingByEvent, sectionParentByChildName }) {
   // Printed-page language is a separate, explicit choice from the app's own
   // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
   // whichever language the office tablet that opened this print happens to
@@ -410,10 +414,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                             // LABEL (see section_timing_map), not guessable
                             // from the label itself (e.g. a "Soup Station"
                             // section can be mapped to the "Live" field, not
-                            // any section-specific "soup" time). Blank for
-                            // any section nobody has mapped yet — never a
-                            // guessed time.
-                            var timingFieldId = (sectionTimingMap && grp.label) ? sectionTimingMap.get(normSectionLabel(grp.label)) : undefined;
+                            // any section-specific "soup" time). A direct
+                            // mapping on this exact label wins; failing that,
+                            // a subsection inherits its PARENT section's own
+                            // mapping (per the user's ask: map once on the
+                            // parent, every subsection picks it up — see
+                            // resolveTimingField's own unit tests). Blank for
+                            // any section with neither — never a guessed time.
+                            var timingFieldId = resolveTimingField(grp.label, sectionTimingMap, sectionParentByChildName);
                             var timingText = timingFieldId ? formatSectionTiming(timingByEvent && timingByEvent[ev.id], timingFieldId) : '';
                             return (
                               <div key={grp.key || 'other-' + gi2} style={{ marginBottom: 4 }}>
