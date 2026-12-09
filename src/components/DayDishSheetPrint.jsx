@@ -29,8 +29,8 @@ function dietRank(name) {
 function FCell({ value, label, last, wide }) {
   return (
     <div style={{ flex: wide ? 1.8 : 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
-      <div style={{ fontSize: 14, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
-      <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontSize: 16, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
+      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
     </div>
   );
 }
@@ -180,7 +180,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         {!loading && (orderedGroups || []).length === 0 && (
           <React.Fragment>
             {renderHeader()}
-            <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
+            <div style={{ fontSize: 13, fontStyle: "italic", color: "#777" }}>{PT("No SOP-mapped dishes on this day's menus yet.")}</div>
           </React.Fragment>
         )}
 
@@ -245,17 +245,28 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // below), so a bigger font doesn't quietly reopen the "function
           // spills onto an unmarked continuation page" bug this chunking
           // exists to prevent.
-          var DISH_LINE_PX = isHindiPrint ? 32 : 24; // <li>: fontSize 13, "3px 0 3px 13px" padding, 1px border
-          var GROUP_HEADER_PX = isHindiPrint ? 26 : 20; // group title div: fontSize 10, "4px 0 1px" margin, 1px border
-          var FN_FIXED_PX = isHindiPrint ? 42 : 34; // one function's own name+pax row + session/time/package meta row
+          //
+          // Bumped a second time (every content font size here +2px, see the
+          // JSX below — dish <li> 13->15, group header 10->12, timing badge
+          // 9->11, function name row 12.5->14.5, meta row 10->12, FCell
+          // value 14->16, FCell label 8.5->10.5) for readability. Each budget
+          // below is scaled by the SAME ratio its own dominant font size grew
+          // by (not a flat +2px), then rounded UP — same headroom-over-exact
+          // philosophy as the original sizing's own comment just above: a
+          // bigger font must cost more per line, or a long function's dish
+          // list silently overflows its own already-computed chunk.
+          var DISH_LINE_PX = isHindiPrint ? 37 : 28; // <li>: fontSize 15, "3px 0 3px 13px" padding, 1px border
+          var GROUP_HEADER_PX = isHindiPrint ? 32 : 25; // group title div: fontSize 12 (+ 11px timing badge), "4px 0 1px" margin, 1px border
+          var FN_FIXED_PX = isHindiPrint ? 51 : 41; // one function's own name+pax row (14.5) + session/time/package meta row (12)
           var ROW_GAP_PX = 14; // the grid's own row gap (gap: "14px 20px") — a layout gap, not text, so language-independent
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
           // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
           // caught 100 still being short of that by ~24px, so this carries
           // real margin above the worst case actually checked, not just
-          // the common one. Bumped along with FCell's own font size above.
-          var HEADER_PX = isRange ? 155 : 85;
+          // the common one. Bumped along with FCell's own font size above
+          // (14->16, 8.5->10.5 — scaled by the same ~1.24x as the rest).
+          var HEADER_PX = isRange ? 193 : 106;
           var FUNCTIONS_PER_PAGE_BUDGET = 1047 - 30 - HEADER_PX; // real px of content room left on one page
           // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
           // below), so a ROW's real height is its TALLEST function, not the
@@ -402,12 +413,12 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                         // function's list from a browser-chosen break if the
                         // estimate ever runs a little over.
                         <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                             <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                             {vc.code} — {ev.guest || PT("Function")}
                             <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                           </div>
-                          {meta && <div style={{ fontSize: 10, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
+                          {meta && <div style={{ fontSize: 12, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
                           {groups.map(function (grp, gi2) {
                             // Which Timings-panel time this section's dishes
                             // should be ready by — admin-mapped per section
@@ -435,14 +446,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                     file's own documented "function spills
                                     onto an unmarked continuation page" bug
                                     (caught by adversarial review). */}
-                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+                                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
                                   <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{grp.label || PT("Other")}</span>
-                                  {timingText && <span style={{ fontSize: 9, fontWeight: 700, color: "#555", textTransform: "none", letterSpacing: 0, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {timingText}</span>}
+                                  {timingText && <span style={{ fontSize: 11, fontWeight: 700, color: "#555", textTransform: "none", letterSpacing: 0, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {timingText}</span>}
                                 </div>
                                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                   {grp.items.map(function (it) {
                                     return (
-                                      <li key={it.name} style={{ fontSize: 13, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                                      <li key={it.name} style={{ fontSize: 15, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
                                         <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
                                       </li>
                                     );

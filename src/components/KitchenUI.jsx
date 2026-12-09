@@ -90,7 +90,13 @@ function KButton({ children, onClick, variant = "ghost", icon, size = "md", styl
 }
 
 // ── Panel (white card with optional header) ────────────────────────────────
-function KPanel({ title, icon, right, children, bodyPad = 0, style, art = true }) {
+// collapsible: adds a chevron before the title and makes the header
+// clickable to hide/show the body — the panel manages its own open/closed
+// state (defaultCollapsed sets the initial value only), so a caller never
+// needs to lift this into its own screen state.
+function KPanel({ title, icon, right, children, bodyPad = 0, style, art = true, collapsible = false, defaultCollapsed = false }) {
+  const [collapsed, setCollapsed] = React.useState(collapsible && defaultCollapsed);
+  const open = !collapsible || !collapsed;
   return (
     // backgroundColor, not the background shorthand — the shorthand resets
     // background-image and would erase the .kh-cardart artwork.
@@ -99,17 +105,22 @@ function KPanel({ title, icon, right, children, bodyPad = 0, style, art = true }
       boxShadow: K.shadowCard, overflow: "hidden", ...style,
     }}>
       {(title || right) && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 20px", borderBottom: `1px solid ${K.lineSoft}`, flexWrap: "wrap" }}>
+        <div onClick={collapsible ? function () { setCollapsed(!collapsed); } : undefined}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: "16px 20px", borderBottom: open ? `1px solid ${K.lineSoft}` : "none", flexWrap: "wrap", cursor: collapsible ? "pointer" : undefined }}>
+          {collapsible && (
+            <Icon name="chevronD" size={14} strokeWidth={2.2}
+              style={{ color: K.textMuted, flexShrink: 0, transition: "transform .15s", transform: open ? "rotate(0deg)" : "rotate(-90deg)" }} />
+          )}
           {icon && (
             <span style={{ width: 28, height: 28, borderRadius: K.rSm, background: K.accentSoft, color: K.accent, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <Icon name={icon} size={15} strokeWidth={1.9} />
             </span>
           )}
           {title && <div style={{ ...type.cardTitle, color: K.text }}>{title}</div>}
-          {right && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>{right}</div>}
+          {right && <div onClick={collapsible ? function (e) { e.stopPropagation(); } : undefined} style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>{right}</div>}
         </div>
       )}
-      <div style={{ padding: bodyPad }}>{children}</div>
+      {open && <div style={{ padding: bodyPad }}>{children}</div>}
     </div>
   );
 }

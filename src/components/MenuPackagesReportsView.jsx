@@ -72,6 +72,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   // key instead means consent is already void before anything can act on it.
   var [fyConsentKey, setFyConsentKey] = useState(null);
   var [page, setPage] = useState(0);
+  var [searchQuery, setSearchQuery] = useState('');
   var [selectedEvent, setSelectedEvent] = useState(null);
 
   var [catalogueSections, setCatalogueSections] = useState([]);
@@ -273,13 +274,27 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return rows;
   }, [filtered]);
 
-  useEffect(function () { setPage(0); }, [venue, salesKey, includeCancelled, pkgFilter, range.from, range.to]);
+  // Free-text search, scoped to the Functions list only — the panels above
+  // (Plates per package, the FY section-churn panel) stay driven by the
+  // structured filters alone, since "search" here means "find a function",
+  // not "narrow the aggregates".
+  var searchedList = useMemo(function () {
+    var q = searchQuery.trim().toLowerCase();
+    if (!q) return sortedList;
+    return sortedList.filter(function (e) {
+      var pkgName = resolvePkgName(e.menu_package || e.menuPackage) || '';
+      var hay = [e.guest, e.venue, pkgName, salesPersonBucket(e).label, e.date].join(' ').toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
+  }, [sortedList, searchQuery]);
 
-  var pageCount = Math.max(1, Math.ceil(sortedList.length / PAGE_SIZE));
+  useEffect(function () { setPage(0); }, [venue, salesKey, includeCancelled, pkgFilter, range.from, range.to, searchQuery]);
+
+  var pageCount = Math.max(1, Math.ceil(searchedList.length / PAGE_SIZE));
   var safePage = Math.min(page, pageCount - 1);
   var pageRows = useMemo(function () {
-    return sortedList.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
-  }, [sortedList, safePage]);
+    return searchedList.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  }, [searchedList, safePage]);
 
   // quickClassifyEvent is the EXACT SAME function computeEventReport's own
   // !event_items_initialized branch calls — so this quick, no-fetch badge
@@ -379,29 +394,6 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
 
   return (
     <div className="kh-scope" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* ── Filters ───────────────────────────────────────────────── */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} />
-        <select value={venue} onChange={function (e) { setVenue(e.target.value); }} style={fieldStyle()}>
-          <option value="all">{T2('All venues')}</option>
-          {venues.map(function (v) { return <option key={v} value={v}>{v}</option>; })}
-        </select>
-        <select value={salesKey} onChange={function (e) { setSalesKey(e.target.value); }} style={fieldStyle()}>
-          <option value="all">{T2('All sales people')}</option>
-          {salesOptions.map(function (o) { return <option key={o.key} value={o.key}>{o.label}</option>; })}
-        </select>
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, color: K.textBody, cursor: "pointer" }}>
-          <input type="checkbox" checked={includeCancelled} onChange={function (e) { setIncludeCancelled(e.target.checked); }} />
-          {T2('Include possibly-cancelled')}
-        </label>
-        {pkgFilter && (
-          <button onClick={function () { setPkgFilter(null); }}
-            style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 999, border: "1px solid " + K.accentBorder, background: K.accentSoft, color: K.accent, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
-            {pkgFilter}<Icon name="close" size={12} strokeWidth={2.2} />
-          </button>
-        )}
-      </div>
-
       {sectionsError && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: K.dangerBg, border: "1px solid " + K.dangerBorder, color: K.danger, fontSize: 12.5, fontWeight: 600 }}>
           {T2('Couldn’t load the dish catalogue — menu-change details won’t be available until this succeeds.')}
@@ -417,7 +409,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       </div>
 
       {/* ── Plates per package ───────────────────────────────────── */}
-      <KPanel title={T2('Plates per package')} icon="chart">
+      <KPanel title={T2('Plates per package')} icon="chart" collapsible>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
@@ -450,7 +442,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       </KPanel>
 
       {/* ── Dishes added/removed per menu section, for a financial year ── */}
-      <KPanel title={T2('Dishes added/removed per menu section')} icon="chart"
+      <KPanel title={T2('Dishes added/removed per menu section')} icon="chart" collapsible
         right={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <button onClick={function () { setFyOffset(fyOffset - 1); }}
@@ -572,6 +564,35 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
             </button>
           </div>
         }>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "14px 20px", borderBottom: "1px solid " + K.lineSoft }}>
+          <ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} />
+          <select value={venue} onChange={function (e) { setVenue(e.target.value); }} style={fieldStyle()}>
+            <option value="all">{T2('All venues')}</option>
+            {venues.map(function (v) { return <option key={v} value={v}>{v}</option>; })}
+          </select>
+          <select value={salesKey} onChange={function (e) { setSalesKey(e.target.value); }} style={fieldStyle()}>
+            <option value="all">{T2('All sales people')}</option>
+            {salesOptions.map(function (o) { return <option key={o.key} value={o.key}>{o.label}</option>; })}
+          </select>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, color: K.textBody, cursor: "pointer" }}>
+            <input type="checkbox" checked={includeCancelled} onChange={function (e) { setIncludeCancelled(e.target.checked); }} />
+            {T2('Include possibly-cancelled')}
+          </label>
+          {pkgFilter && (
+            <button onClick={function () { setPkgFilter(null); }}
+              style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 999, border: "1px solid " + K.accentBorder, background: K.accentSoft, color: K.accent, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+              {pkgFilter}<Icon name="close" size={12} strokeWidth={2.2} />
+            </button>
+          )}
+          <span style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: "auto" }}>
+            <span style={{ position: "absolute", left: 11, display: "flex", color: K.textFaint, pointerEvents: "none" }}>
+              <Icon name="search" size={13} strokeWidth={1.9} />
+            </span>
+            <input value={searchQuery} onChange={function (e) { setSearchQuery(e.target.value); }}
+              placeholder={T2('Search guest, venue, package or sales person…')}
+              style={{ width: 240, padding: "8px 11px 8px 30px", borderRadius: 8, border: "1px solid " + K.lineStrong, background: K.surfaceAlt, color: K.text, fontSize: 13, fontWeight: 600, fontFamily: K.fontBody }} />
+          </span>
+        </div>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
