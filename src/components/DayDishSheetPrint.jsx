@@ -15,6 +15,7 @@ import { T } from "../data/translations.js";
 import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
+import { normSectionLabel, formatSectionTiming } from "../lib/sectionTimingMap.js";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -51,7 +52,12 @@ function FCell({ value, label, last, wide }) {
 // sections can share a name (a package reusing a catalogue section's own
 // name, or a repeated subsection name) and must still group separately. See
 // KitchenHub.jsx.
-export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading }) {
+// sectionTimingMap: Map normalized section label -> a timing_field id (see
+// src/lib/sectionTimingMap.js), from the admin-editable section_timing_map
+// table — null until fetched, an (possibly empty) Map once loaded.
+// timingByEvent: {event_id: event_function_plans row}, for looking up the
+// actual time value a mapped field points at for one function.
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading, sectionTimingMap, timingByEvent }) {
   // Printed-page language is a separate, explicit choice from the app's own
   // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
   // whichever language the office tablet that opened this print happens to
@@ -399,10 +405,31 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                           </div>
                           {meta && <div style={{ fontSize: 10, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
                           {groups.map(function (grp, gi2) {
+                            // Which Timings-panel time this section's dishes
+                            // should be ready by — admin-mapped per section
+                            // LABEL (see section_timing_map), not guessable
+                            // from the label itself (e.g. a "Soup Station"
+                            // section can be mapped to the "Live" field, not
+                            // any section-specific "soup" time). Blank for
+                            // any section nobody has mapped yet — never a
+                            // guessed time.
+                            var timingFieldId = (sectionTimingMap && grp.label) ? sectionTimingMap.get(normSectionLabel(grp.label)) : undefined;
+                            var timingText = timingFieldId ? formatSectionTiming(timingByEvent && timingByEvent[ev.id], timingFieldId) : '';
                             return (
                               <div key={grp.key || 'other-' + gi2} style={{ marginBottom: 4 }}>
-                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5" }}>
-                                  {grp.label || PT("Other")}
+                                {/* flex row is forced to a SINGLE line (label
+                                    truncates with ellipsis, time never
+                                    shrinks) rather than left free to wrap —
+                                    a long section label plus a start–end
+                                    range string wrapping to 2 lines here
+                                    would silently bust GROUP_HEADER_PX's
+                                    fixed per-heading cost and reopen this
+                                    file's own documented "function spills
+                                    onto an unmarked continuation page" bug
+                                    (caught by adversarial review). */}
+                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+                                  <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{grp.label || PT("Other")}</span>
+                                  {timingText && <span style={{ fontSize: 9, fontWeight: 700, color: "#555", textTransform: "none", letterSpacing: 0, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {timingText}</span>}
                                 </div>
                                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                   {grp.items.map(function (it) {

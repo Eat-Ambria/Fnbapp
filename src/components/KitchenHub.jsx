@@ -28,6 +28,7 @@ import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
 import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
 import { ManpowerPlanEdit } from './ManpowerPlanEdit.jsx';
+import { TIMING_FIELD_GROUPS, buildSectionTimingLookup } from '../lib/sectionTimingMap.js';
 
 // Function Planning's auto yield-adjust default, before anyone has touched
 // the slider for that event (events.yield_multiplier_auto) — bigger
@@ -1454,6 +1455,60 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     })();
     return ()=>{ cancelled=true; };
   },[daySheetEvIdsKey]);
+
+  // Day Sheet: the admin-editable "which Timings field does this section
+  // heading show" map (section_timing_map) — lazy, one-time fetch per
+  // session, same pattern as the bread-dishes/dish_section_links fetches
+  // above. Null until fetched; an empty Map (not null) once loaded, even on
+  // failure, so DayDishSheetPrint can tell "still loading" from "nothing
+  // mapped yet" the same way it already does for orderedGroups/loading.
+  const [daySheetSectionTimingMap, setDaySheetSectionTimingMap] = useState(null);
+  useEffect(()=>{
+    if(!showDaySheet || daySheetSectionTimingMap!==null) return;
+    let cancelled = false;
+    (async()=>{
+      try{
+        const rows = await fetchAllRows(()=>supabase.from('section_timing_map').select('section_label, timing_field'));
+        if(!cancelled) setDaySheetSectionTimingMap(buildSectionTimingLookup(rows));
+      }catch(e){
+        console.error('[DayDishSheet] failed to load section_timing_map', e);
+        if(!cancelled) setDaySheetSectionTimingMap(new Map());
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[showDaySheet, daySheetSectionTimingMap]);
+
+  // Day Sheet: per-function Timings (event_function_plans.*_time) for
+  // whichever fields a section mapping might point at — keyed the same way,
+  // and refetched on the same trigger, as the event_items fetch just above
+  // (a new day/range selection needs new functions' timings too).
+  const [daySheetTimingsByEvent, setDaySheetTimingsByEvent] = useState(null); // {event_id: event_function_plans row}, null until fetched
+  useEffect(()=>{
+    if(!daySheetEvIdsKey){ setDaySheetTimingsByEvent(null); return; }
+    if(daySheetEvIdsKey==='__none__'){ setDaySheetTimingsByEvent({}); return; }
+    const ids = daySheetEvIdsKey.split(',').filter(Boolean);
+    // Reset to null (not left holding the PREVIOUS key's data) the moment the
+    // key itself changes — same reasoning as daySheetDishesByEvent's own
+    // reset just above: otherwise a realtime add/remove changing which
+    // events are "today's" while the sheet is already open keeps showing the
+    // old fetch's timings for the one round trip until this refetch lands.
+    let cancelled = false;
+    setDaySheetTimingsByEvent(null);
+    (async()=>{
+      try{
+        const timingCols = ['event_id'].concat(TIMING_FIELD_GROUPS.map(g=>g.id)).concat(TIMING_FIELD_GROUPS.filter(g=>g.end).map(g=>g.end));
+        const rows = await fetchAllRows(()=>supabase.from('event_function_plans').select(timingCols.join(',')).in('event_id', ids));
+        const byEvent = {};
+        rows.forEach(r=>{ byEvent[r.event_id] = r; });
+        if(!cancelled) setDaySheetTimingsByEvent(byEvent);
+      }catch(e){
+        console.error('[DayDishSheet] failed to load event_function_plans timings', e);
+        if(!cancelled) setDaySheetTimingsByEvent({});
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[daySheetEvIdsKey]);
+
   // Same post-selection filtering menuArr() applies (outsourced dishes,
   // external caterer, pinned-dept exclusions) — just sourced from the real
   // event_items fetch above instead of the stale events.menu mirror.
@@ -7377,6 +7432,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             {showDaySheet && planSelDate && (
               <DayDishSheetPrint dateEvs={dateEvs} orderedGroups={dayOrderedGroups}
                 contributingEvsForDish={dayContributingEvsForDish} dishGroupInfoFor={dayDishGroupInfoFor} loading={daySheetLoading}
+                sectionTimingMap={daySheetSectionTimingMap} timingByEvent={daySheetTimingsByEvent}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}
