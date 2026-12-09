@@ -26,11 +26,14 @@ function dietRank(name) {
   return v === 'veg' ? 0 : v === 'egg' ? 1 : v === 'nonveg' ? 3 : 2;
 }
 
-function FCell({ value, label, last, wide }) {
+// hi: this print run is in Hindi — Devanagari glyphs sit visibly smaller
+// than Latin ones at the same px, so Hindi prints get their own, larger
+// font sizes here (see HEADER_PX's own comment for the matching budget).
+function FCell({ value, label, last, wide, hi }) {
   return (
     <div style={{ flex: wide ? 1.8 : 1, minWidth: 0, padding: "6px 12px 5px", borderRight: last ? "none" : "1px solid #000" }}>
-      <div style={{ fontSize: 16, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
-      <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontSize: hi ? 18 : 16, fontWeight: 700, wordBreak: "break-word" }}>{value || ' '}</div>
+      <div style={{ fontSize: hi ? 12.5 : 10.5, fontWeight: 700, letterSpacing: ".4px", color: "#555", marginTop: 1, textTransform: "uppercase" }}>{label}</div>
     </div>
   );
 }
@@ -123,11 +126,11 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   function renderHeader(sectionLabel) {
     return (
       <div style={{ border: "2px solid #000", display: "flex", marginBottom: 14 }}>
-        <FCell value={sectionLabel || ' '} label={PT("Section")} wide />
-        <FCell value={dateLabel} label={PT("Day")} />
-        <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Functions")} />
-        <FCell value={combinedPax.toLocaleString()} label={PT("Pax")} />
-        <FCell value={loading ? "…" : String(totalDishes)} label={PT("Dishes")} last />
+        <FCell value={sectionLabel || ' '} label={PT("Section")} wide hi={printLang === "hi"} />
+        <FCell value={dateLabel} label={PT("Day")} hi={printLang === "hi"} />
+        <FCell value={(dateEvs || []).length + " " + PT("functions")} label={PT("Functions")} hi={printLang === "hi"} />
+        <FCell value={combinedPax.toLocaleString()} label={PT("Pax")} hi={printLang === "hi"} />
+        <FCell value={loading ? "…" : String(totalDishes)} label={PT("Dishes")} last hi={printLang === "hi"} />
       </div>
     );
   }
@@ -246,18 +249,25 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // spills onto an unmarked continuation page" bug this chunking
           // exists to prevent.
           //
-          // Bumped a second time (every content font size here +2px, see the
-          // JSX below — dish <li> 13->15, group header 10->12, timing badge
-          // 9->11, function name row 12.5->14.5, meta row 10->12, FCell
-          // value 14->16, FCell label 8.5->10.5) for readability. Each budget
-          // below is scaled by the SAME ratio its own dominant font size grew
-          // by (not a flat +2px), then rounded UP — same headroom-over-exact
-          // philosophy as the original sizing's own comment just above: a
-          // bigger font must cost more per line, or a long function's dish
-          // list silently overflows its own already-computed chunk.
-          var DISH_LINE_PX = isHindiPrint ? 37 : 28; // <li>: fontSize 15, "3px 0 3px 13px" padding, 1px border
-          var GROUP_HEADER_PX = isHindiPrint ? 32 : 25; // group title div: fontSize 12 (+ 11px timing badge), "4px 0 1px" margin, 1px border
-          var FN_FIXED_PX = isHindiPrint ? 51 : 41; // one function's own name+pax row (14.5) + session/time/package meta row (12)
+          // Bumped a second time (every content font size here +2px — dish
+          // <li> 13->15, group header 10->12, timing badge 9->11, function
+          // name row 12.5->14.5, meta row 10->12, FCell value 14->16, FCell
+          // label 8.5->10.5), then a THIRD time for Hindi print specifically
+          // (chefs found Hindi still read smaller than English at the same
+          // px — Devanagari glyphs simply sit smaller within the same
+          // em-box — see the JSX below: Hindi now runs its own, larger font
+          // size per element, English unchanged from the second bump). Each
+          // budget below is scaled by the ratio its own dominant font size
+          // grew by (not a flat +Npx), then rounded UP — same
+          // headroom-over-exact philosophy as the original sizing's own
+          // comment above: a bigger font must cost more per line, or a long
+          // function's dish list silently overflows its own already-computed
+          // chunk. HEADER_PX/FUNCTIONS_PER_PAGE_BUDGET are now split by
+          // language too, since FCell's own content (section/date labels)
+          // renders Hindi in print-language mode same as everything else.
+          var DISH_LINE_PX = isHindiPrint ? 42 : 28; // <li>: fontSize 17 (hi) / 15 (en), "3px 0 3px 13px" padding, 1px border
+          var GROUP_HEADER_PX = isHindiPrint ? 38 : 25; // group title div: fontSize 14 (hi) / 12 (en) + timing badge, "4px 0 1px" margin, 1px border
+          var FN_FIXED_PX = isHindiPrint ? 60 : 41; // one function's own name+pax row (16.5 hi / 14.5 en) + meta row (14 hi / 12 en)
           var ROW_GAP_PX = 14; // the grid's own row gap (gap: "14px 20px") — a layout gap, not text, so language-independent
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
@@ -265,9 +275,23 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // caught 100 still being short of that by ~24px, so this carries
           // real margin above the worst case actually checked, not just
           // the common one. Bumped along with FCell's own font size above
-          // (14->16, 8.5->10.5 — scaled by the same ~1.24x as the rest).
-          var HEADER_PX = isRange ? 193 : 106;
-          var FUNCTIONS_PER_PAGE_BUDGET = 1047 - 30 - HEADER_PX; // real px of content room left on one page
+          // (en 14->16/8.5->10.5, hi 14->18/8.5->12.5).
+          var HEADER_PX = isHindiPrint ? (isRange ? 230 : 127) : (isRange ? 193 : 106);
+          // Only the very first physical page of the WHOLE printed document
+          // actually pays this view's own 30px top padding ("padding: 30px
+          // 24px" on the outer wrapper two renders down) — every later page,
+          // whether a later chunk of this same group or the first chunk of a
+          // LATER group, is just another sibling block inside that same
+          // wrapper forced onto a fresh page via breakBefore:"page", and a
+          // box's own padding is only ever paid once at the very start of its
+          // content and once at the very end, never re-applied at an
+          // internal forced break. Charging every chunk the same -30 (as an
+          // earlier version of this budget did) under-counted how much room
+          // every non-first page actually had, paginating more aggressively
+          // than necessary. See chunkFnEntries' own isDocFirstGroup param for
+          // how this is threaded through.
+          var FUNCTIONS_PER_PAGE_BUDGET_FIRST = 1047 - 30 - HEADER_PX;
+          var FUNCTIONS_PER_PAGE_BUDGET_LATER = 1047 - HEADER_PX;
           // The grid lays functions out SIDE BY SIDE (gridTemplateColumns
           // below), so a ROW's real height is its TALLEST function, not the
           // sum of every function in it — packing by a running sum of every
@@ -355,13 +379,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           function rowCost(row) {
             return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX); }, 0);
           }
-          function chunkFnEntries(entries) {
+          // isDocFirstGroup: true only for orderedGroups[0] — its own first
+          // chunk is the only one that's actually the document's very first
+          // physical page (see FUNCTIONS_PER_PAGE_BUDGET_FIRST's own comment
+          // above); every other chunk, in this group or any later one, uses
+          // the LATER budget instead.
+          function chunkFnEntries(entries, isDocFirstGroup) {
             var rows = rowsOf(entries, GRID_COLUMNS);
             var chunks = [];
             var cur = [];
             var curCost = 0;
             rows.forEach(function (row) {
               var cost = rowCost(row);
+              var budget = (isDocFirstGroup && chunks.length === 0) ? FUNCTIONS_PER_PAGE_BUDGET_FIRST : FUNCTIONS_PER_PAGE_BUDGET_LATER;
               // The grid's own row gap only applies BETWEEN rows already
               // sharing a chunk — not charged for a row that starts a
               // fresh chunk (nothing above it on that page).
@@ -369,7 +399,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               // Always keep at least one row per chunk — an unusually tall
               // row alone over budget still can't be split, so starting a
               // brand new (still-empty) chunk for it wouldn't help.
-              if (cur.length > 0 && curCost + addedCost > FUNCTIONS_PER_PAGE_BUDGET) {
+              if (cur.length > 0 && curCost + addedCost > budget) {
                 chunks.push(cur);
                 cur = [];
                 curCost = 0;
@@ -385,7 +415,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           return (
             <React.Fragment>
               {(orderedGroups || []).map(function (g, gi) {
-                var chunks = chunkFnEntries(fnEntriesFor(g));
+                var chunks = chunkFnEntries(fnEntriesFor(g), gi === 0);
                 return chunks.map(function (chunk, ci) {
                   // Always just gi===0 && ci===0 — every group is guaranteed
                   // at least one chunk (every group in orderedGroups has at
@@ -413,12 +443,12 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                         // function's list from a browser-chosen break if the
                         // estimate ever runs a little over.
                         <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: isHindiPrint ? 16.5 : 14.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                             <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                             {vc.code} — {ev.guest || PT("Function")}
                             <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                           </div>
-                          {meta && <div style={{ fontSize: 12, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
+                          {meta && <div style={{ fontSize: isHindiPrint ? 14 : 12, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
                           {groups.map(function (grp, gi2) {
                             // Which Timings-panel time this section's dishes
                             // should be ready by — admin-mapped per section
@@ -446,14 +476,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                     file's own documented "function spills
                                     onto an unmarked continuation page" bug
                                     (caught by adversarial review). */}
-                                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
+                                <div style={{ fontSize: isHindiPrint ? 14 : 12, fontWeight: 700, letterSpacing: ".3px", textTransform: "uppercase", color: "#8A70C8", margin: "4px 0 1px", paddingBottom: 1, borderBottom: "1px solid #E6DEF5", display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 6 }}>
                                   <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{grp.label || PT("Other")}</span>
-                                  {timingText && <span style={{ fontSize: 11, fontWeight: 700, color: "#555", textTransform: "none", letterSpacing: 0, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {timingText}</span>}
+                                  {timingText && <span style={{ fontSize: isHindiPrint ? 13 : 11, fontWeight: 700, color: "#555", textTransform: "none", letterSpacing: 0, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {timingText}</span>}
                                 </div>
                                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                   {grp.items.map(function (it) {
                                     return (
-                                      <li key={it.name} style={{ fontSize: 15, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
+                                      <li key={it.name} style={{ fontSize: isHindiPrint ? 17 : 15, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
                                         <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
                                       </li>
                                     );
