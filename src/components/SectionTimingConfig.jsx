@@ -28,7 +28,7 @@ export function SectionTimingConfig({ open, onClose, lang }) {
   var PT = function (s) { return T(s, lang || "en"); };
   var [loading, setLoading] = React.useState(true);
   var [rows, setRows] = React.useState([]);
-  var [sectionNames, setSectionNames] = React.useState([]);
+  var [sections, setSections] = React.useState([]); // raw dish_catalogue_sections rows (id/name/sort_order/parent_section_id)
   var [edit, setEdit] = React.useState(null); // {id, section_label, timing_field}, id null for new
   var [saving, setSaving] = React.useState(false);
   var [err, setErr] = React.useState("");
@@ -44,12 +44,12 @@ export function SectionTimingConfig({ open, onClose, lang }) {
       // picker — a section name can also come from a menu PACKAGE's own
       // section list, which has no single live table to query here) — a
       // failure here shouldn't make the actual editor unusable.
-      fetchAllRows(function () { return supabase.from("dish_catalogue_sections").select("name").order("name"); }).catch(function (e) { console.error("[SectionTimingConfig] section-name suggestions failed to load", e); return []; }),
+      fetchAllRows(function () { return supabase.from("dish_catalogue_sections").select("id, name, sort_order, parent_section_id"); }).catch(function (e) { console.error("[SectionTimingConfig] section-name suggestions failed to load", e); return []; }),
     ]).then(function (res) {
       if (cancelled) return;
       if (res[0].error) throw res[0].error;
       setRows(res[0].data || []);
-      setSectionNames((res[1] || []).map(function (s) { return s.name; }));
+      setSections(res[1] || []);
       setLoading(false);
     }).catch(function (e) {
       if (cancelled) return;
@@ -59,6 +59,39 @@ export function SectionTimingConfig({ open, onClose, lang }) {
     });
     return function () { cancelled = true; };
   }, [open]);
+
+  // Same hierarchy DishSectionsEditor.jsx's own catalogue view shows — top
+  // sections by their own sort_order, each immediately followed by its own
+  // subsections in THEIR sort_order (grouped, not flattened/alphabetized) —
+  // per the user's explicit ask to match "the catalogue in the dish library
+  // tab" rather than a plain A-Z list.
+  var orderedSectionNames = React.useMemo(function () {
+    var top = sections.filter(function (s) { return !s.parent_section_id; })
+      .slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
+    var childrenByParent = {};
+    sections.forEach(function (s) {
+      if (s.parent_section_id) (childrenByParent[s.parent_section_id] = childrenByParent[s.parent_section_id] || []).push(s);
+    });
+    Object.keys(childrenByParent).forEach(function (k) {
+      childrenByParent[k].sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
+    });
+    var out = [];
+    top.forEach(function (s) {
+      out.push(s.name);
+      (childrenByParent[s.id] || []).forEach(function (c) { out.push(c.name); });
+    });
+    return out;
+  }, [sections]);
+
+  // Hides any section that ALREADY has a mapping — once you've mapped it,
+  // seeing it again in the "add another" list just invites a dupe the save
+  // check would reject anyway. The row currently being edited is exempted
+  // from its own exclusion, so re-opening a mapping still offers its own
+  // current name back.
+  var sectionNameOptions = React.useMemo(function () {
+    var mapped = new Set(rows.filter(function (r) { return !edit || r.id !== edit.id; }).map(function (r) { return normSectionLabel(r.section_label); }));
+    return orderedSectionNames.filter(function (n) { return !mapped.has(normSectionLabel(n)); });
+  }, [orderedSectionNames, rows, edit]);
 
   function openNew() { setEdit({ id: null, section_label: "", timing_field: TIMING_FIELD_GROUPS[0].id }); }
   function openEdit(row) { setEdit({ id: row.id, section_label: row.section_label, timing_field: row.timing_field }); }
@@ -144,7 +177,7 @@ export function SectionTimingConfig({ open, onClose, lang }) {
                 onChange={function (e) { var v = e.target.value; setEdit(function (f) { return Object.assign({}, f, { section_label: v }); }); }}
                 style={fld} />
               <datalist id="section-timing-suggestions">
-                {sectionNames.map(function (n) { return <option key={n} value={n} />; })}
+                {sectionNameOptions.map(function (n) { return <option key={n} value={n} />; })}
               </datalist>
             </div>
             <div style={{ marginBottom: 16 }}>
