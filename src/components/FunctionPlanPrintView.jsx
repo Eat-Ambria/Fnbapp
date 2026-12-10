@@ -1023,7 +1023,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                 disconnected from everything else about the function. ── */}
             {layoutHasData && (
               <div>
-                <SubHead tight>{T2("Layout Information")}</SubHead>
+                <SubHead tight>{T2("Layout and Crockery Information")}</SubHead>
                 {fp.layout_info && fp.layout_info.trim() && <Bullet dot={false} changed={layoutChanged}><span style={{ whiteSpace: "pre-wrap" }}>{fp.layout_info}</span></Bullet>}
                 {fp.layout_image_url && (
                   <img src={fp.layout_image_url} alt={T2("Layout reference")}

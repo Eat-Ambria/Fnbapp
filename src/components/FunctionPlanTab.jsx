@@ -466,14 +466,8 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", pointerEvents: locked ? "none" : "auto", opacity: locked ? 0.55 : 1 }}>
       <div style={{ flex: "1.2 1 480px", display: "flex", flexDirection: "column", gap: 16, minWidth: 360 }}>
 
-        {/* ── Food Preference (+ Corkage) ── */}
+        {/* ── Food Preference ── */}
         <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food Preference")}>
-          <div style={{ marginBottom: 20 }}>
-            <FPTextArea label={T2("Guest Preference")} rows={3}
-              placeholder={T2("e.g. mostly non-veg, 2 Jain plates, no beef/pork…")}
-              value={val('guest_preference')} onChange={function(v){ onChangeField('guest_preference', v); }} onBlur={function(){ commitText('guest_preference'); }} />
-          </div>
-
           <FieldLabel>{T2("Spice tolerance")}</FieldLabel>
           <PillGroup t={T2} options={SPICE_LEVELS} value={fp && fp.spice_tolerance}
             onSelect={function(id){ onSaveField('spice_tolerance', id); }} style={{ marginBottom: 18 }} />
@@ -495,35 +489,33 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
               {COMMUNITY_OPTIONS.map(function(c){ return <option key={c} value={c}>{T2(c)}</option>; })}
             </select>
           </label>
+        </Panel>
 
-          <div style={{ paddingTop: 16, borderTop: "1px solid " + K.lineSoft }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-              <span style={{ color: K.brand, display: "flex" }}><Icon name="cup" size={15} strokeWidth={1.9} /></span>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: K.text }}>{T2("Corkage")}</span>
-            </div>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Cost agreed")}</span>
-                <input type="number" min="0" step="0.01" inputMode="decimal" value={val('corkage_price')}
-                  onChange={function(e){ onChangeField('corkage_price', e.target.value); }}
-                  onBlur={function(){ commitDecimal('corkage_price'); }}
-                  style={{ ...inputStyle, width: 110 }} />
-              </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 200 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Details")}</span>
-                <input type="text" value={val('corkage_details')}
-                  placeholder={T2("e.g. 2 bottles whisky, client-supplied wine, no beer…")}
-                  onChange={function(e){ onChangeField('corkage_details', e.target.value); }}
-                  onBlur={function(){ commitText('corkage_details'); }}
-                  style={{ ...inputStyle, width: "100%" }} />
-              </label>
-              <label style={{ display: "flex", alignItems: "center", gap: 7, paddingBottom: 9, cursor: "pointer" }}>
-                <input type="checkbox" checked={!!(fp && fp.corkage_liquor)}
-                  onChange={function(e){ onSaveField('corkage_liquor', e.target.checked); }}
-                  style={{ width: 16, height: 16, cursor: "pointer" }} />
-                <span style={{ fontSize: 12, fontWeight: 600, color: K.textBody }}>{T2("Liquor being served")}</span>
-              </label>
-            </div>
+        {/* ── Corkage — its own card so it isn't missed (used to be a
+            sub-section at the bottom of Food Preference). ── */}
+        <Panel icon="cup" badgeBg={K.warnBg} badgeColor={K.warn} title={T2("Corkage")}>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Cost agreed")}</span>
+              <input type="number" min="0" step="0.01" inputMode="decimal" value={val('corkage_price')}
+                onChange={function(e){ onChangeField('corkage_price', e.target.value); }}
+                onBlur={function(){ commitDecimal('corkage_price'); }}
+                style={{ ...inputStyle, width: 110 }} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 200 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Details")}</span>
+              <input type="text" value={val('corkage_details')}
+                placeholder={T2("e.g. 2 bottles whisky, client-supplied wine, no beer…")}
+                onChange={function(e){ onChangeField('corkage_details', e.target.value); }}
+                onBlur={function(){ commitText('corkage_details'); }}
+                style={{ ...inputStyle, width: "100%" }} />
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: 7, paddingBottom: 9, cursor: "pointer" }}>
+              <input type="checkbox" checked={!!(fp && fp.corkage_liquor)}
+                onChange={function(e){ onSaveField('corkage_liquor', e.target.checked); }}
+                style={{ width: 16, height: 16, cursor: "pointer" }} />
+              <span style={{ fontSize: 12, fontWeight: 600, color: K.textBody }}>{T2("Liquor being served")}</span>
+            </label>
           </div>
         </Panel>
 
@@ -546,6 +538,14 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
               );
             })}
           </div>
+        </Panel>
+
+        {/* ── Food and Kitchen Notes (was "Guest Preference", moved out of
+            Food Preference and after Timings per user request) ── */}
+        <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food and Kitchen Notes")}>
+          <FPTextArea label={T2("Guest Preference")} rows={3}
+            placeholder={T2("e.g. mostly non-veg, 2 Jain plates, no beef/pork…")}
+            value={val('guest_preference')} onChange={function(v){ onChangeField('guest_preference', v); }} onBlur={function(){ commitText('guest_preference'); }} />
         </Panel>
 
       </div>
@@ -792,39 +792,36 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
             <FPTextArea label={T2("Service style notes")}
               placeholder={T2("e.g. plated starters, live chaat counter, cake cutting at 9pm…")}
               value={val('service_notes')} onChange={function(v){ onChangeField('service_notes', v); }} onBlur={function(){ commitText('service_notes'); }} />
-            <FPTextArea label={T2("General notes")}
-              placeholder={T2("Anything else the kitchen/service team should know…")}
-              value={val('general_notes')} onChange={function(v){ onChangeField('general_notes', v); }} onBlur={function(){ commitText('general_notes'); }} />
-          </div>
-          <div style={{ marginTop: 16 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 7, gap: 10 }}>
-              <FieldLabel>{T2("Layout information")}</FieldLabel>
-              <label title={T2("Upload a layout photo")}
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: K.rSm,
-                  background: K.surfaceAlt, border: "1px solid " + K.line, color: K.textBody, fontSize: 11.5, fontWeight: 600,
-                  cursor: layoutPhotoBusy ? "progress" : "pointer", flexShrink: 0 }}>
-                <Icon name="tag" size={13} strokeWidth={1.9} />
-                {layoutPhotoBusy ? T2("Uploading…") : T2("Upload image")}
-                <input type="file" accept="image/*" disabled={layoutPhotoBusy} style={{ display: "none" }}
-                  onChange={function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) uploadLayoutPhoto(f); }} />
-              </label>
-            </div>
-            <textarea value={val('layout_info')} placeholder={T2("e.g. stage/mandap placement, entry & exit points, seating plan, decor zones, parking instructions…")}
-              onChange={function(e){ onChangeField('layout_info', e.target.value); }}
-              onBlur={function(){ commitText('layout_info'); }}
-              rows={6}
-              style={{ ...inputStyle, width: "100%", fontFamily: "inherit", resize: "vertical", boxSizing: "border-box", minHeight: 144, lineHeight: 1.5 }} />
-            {fp && fp.layout_image_url && (
-              <div style={{ marginTop: 10, display: "inline-block", position: "relative" }}>
-                <img src={fp.layout_image_url} alt={T2("Layout reference")}
-                  style={{ display: "block", maxWidth: 260, maxHeight: 180, borderRadius: K.rSm, border: "1px solid " + K.line, objectFit: "contain", background: K.surfaceAlt }} />
-                <button type="button" onClick={removeLayoutPhoto} title={T2("Remove photo")}
-                  style={{ position: "absolute", top: -8, right: -8, width: 24, height: 24, borderRadius: "50%", background: K.dangerBg,
-                    border: "1px solid " + K.dangerBorder, color: K.danger, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <Icon name="close" size={13} strokeWidth={2.2} />
-                </button>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 7, gap: 10 }}>
+                <FieldLabel>{T2("Layout and Crockery information")}</FieldLabel>
+                <label title={T2("Upload a layout photo")}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: K.rSm,
+                    background: K.surfaceAlt, border: "1px solid " + K.line, color: K.textBody, fontSize: 11.5, fontWeight: 600,
+                    cursor: layoutPhotoBusy ? "progress" : "pointer", flexShrink: 0 }}>
+                  <Icon name="tag" size={13} strokeWidth={1.9} />
+                  {layoutPhotoBusy ? T2("Uploading…") : T2("Upload image")}
+                  <input type="file" accept="image/*" disabled={layoutPhotoBusy} style={{ display: "none" }}
+                    onChange={function(e){ var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) uploadLayoutPhoto(f); }} />
+                </label>
               </div>
-            )}
+              <textarea value={val('layout_info')} placeholder={T2("e.g. stage/mandap placement, entry & exit points, seating plan, decor zones, parking instructions…")}
+                onChange={function(e){ onChangeField('layout_info', e.target.value); }}
+                onBlur={function(){ commitText('layout_info'); }}
+                rows={4}
+                style={{ ...inputStyle, width: "100%", fontFamily: "inherit", resize: "vertical", boxSizing: "border-box", minHeight: 96, lineHeight: 1.5 }} />
+              {fp && fp.layout_image_url && (
+                <div style={{ marginTop: 10, display: "inline-block", position: "relative" }}>
+                  <img src={fp.layout_image_url} alt={T2("Layout reference")}
+                    style={{ display: "block", maxWidth: 260, maxHeight: 180, borderRadius: K.rSm, border: "1px solid " + K.line, objectFit: "contain", background: K.surfaceAlt }} />
+                  <button type="button" onClick={removeLayoutPhoto} title={T2("Remove photo")}
+                    style={{ position: "absolute", top: -8, right: -8, width: 24, height: 24, borderRadius: "50%", background: K.dangerBg,
+                      border: "1px solid " + K.dangerBorder, color: K.danger, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="close" size={13} strokeWidth={2.2} />
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </Panel>
       </div>

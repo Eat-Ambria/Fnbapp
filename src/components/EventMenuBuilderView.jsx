@@ -94,7 +94,7 @@ var FP_FIELD_LABELS = (function(){
     bhaat_function_start_time: 'Bhaat function start', bhaat_function_end_time: 'Bhaat function end',
     ops_manager_name: 'Operation Manager name', ops_manager_contact: 'Operation Manager contact',
     service_notes: 'Service style notes',
-    general_notes: 'General notes', layout_info: 'Layout information', layout_image_url: 'Layout photo',
+    general_notes: 'General notes', layout_info: 'Layout and Crockery information', layout_image_url: 'Layout photo',
     guest_signature_name: 'Signed by', guest_signature: 'Guest signature',
   };
   TIME_FIELDS.forEach(function(f){ out[f.id] = f.label; });
