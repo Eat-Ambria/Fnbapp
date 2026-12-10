@@ -72,6 +72,14 @@ function dateGroupLabel(dateStr) {
   return new Date(dateStr).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
+// Short "D Mon YYYY" label for a custom from/to range picked in the FY
+// section-churn panel — same UTC-midnight-via-Asia/Kolkata parsing as
+// dateGroupLabel above, just without the weekday.
+function shortDateLabel(dateStr) {
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  return new Date(dateStr).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+}
+
 export function MenuPackagesReportsView({ lang = "en", currentUser = null, events = [] }) {
   var T2 = useMemo(function () { return function (s) { return T(s, lang); }; }, [lang]);
 
@@ -93,6 +101,12 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   var [selectedEvent, setSelectedEvent] = useState(null);
   var [pkgListExpanded, setPkgListExpanded] = useState(false);
   var [sectionQuery, setSectionQuery] = useState('');
+  // A custom from/to range for the FY section-churn panel, independent of the
+  // page's own `range` filter (Plates per package/Functions) — null/null
+  // means "use the FY stepper below" (fyOffset); once both are set, the
+  // custom range takes over and the FY arrows disable, until "All dates" is
+  // picked in the calendar to hand control back to the stepper.
+  var [sectionRange, setSectionRange] = useState({ from: null, to: null });
 
   var [catalogueSections, setCatalogueSections] = useState([]);
   var [sectionsLoaded, setSectionsLoaded] = useState(false);
@@ -201,9 +215,13 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   // Indian FY: Apr 1–Mar 31. fyOffset 0 is the FY containing today; the panel
   // steps ± one FY at a time. Independent of the page's own From/To `range`
   // filter — venue/sales person/cancelled/package still apply (matchesCommonFilters).
+  var sectionRangeActive = !!(sectionRange.from && sectionRange.to);
   var fyBounds = useMemo(function () {
+    if (sectionRangeActive) {
+      return { from: sectionRange.from, to: sectionRange.to, label: shortDateLabel(sectionRange.from) + ' – ' + shortDateLabel(sectionRange.to) };
+    }
     return fyBoundsForOffset(localDateStr(new Date()), fyOffset);
-  }, [fyOffset]);
+  }, [fyOffset, sectionRangeActive, sectionRange.from, sectionRange.to]);
 
   var fySectionAllEvents = useMemo(function () {
     return allEvents.filter(function (e) {
@@ -472,7 +490,8 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       </div>
 
       {/* ── Plates per package ───────────────────────────────────── */}
-      <KPanel title={T2('Plates per package')} icon="chart" collapsible>
+      <KPanel title={T2('Plates per package')} icon="chart" collapsible
+        right={<ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} />}>
         {pkgAgg.length === 0 ? (
           <div style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</div>
         ) : (
@@ -541,13 +560,14 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       <KPanel title={T2('Dishes added/removed per menu section')} icon="chart" collapsible
         right={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <button onClick={function () { setFyOffset(fyOffset - 1); }}
-              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <ReportDateRangeCalendar value={sectionRange} onChange={setSectionRange} T2={T2} />
+            <button disabled={sectionRangeActive} onClick={function () { setFyOffset(fyOffset - 1); }}
+              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="chevronL" size={12} />
             </button>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap" }}>{fyBounds.label}</div>
-            <button onClick={function () { setFyOffset(fyOffset + 1); }}
-              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <button disabled={sectionRangeActive} onClick={function () { setFyOffset(fyOffset + 1); }}
+              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="chevronR" size={12} />
             </button>
           </div>
