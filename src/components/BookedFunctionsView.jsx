@@ -12,6 +12,7 @@ import { TODAY } from '../utils/helpers.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import EventMenuBuilderView from './EventMenuBuilderView.jsx';
 import { MENU_PACKAGE_NAMES } from '../data/menuPackages.js';
+import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
 
 // events.date isn't always stored as ISO "YYYY-MM-DD" (LMS sync / manual entry
 // sometimes leaves "17-Oct-2025"-style strings), so a plain string sort/ORDER BY
@@ -413,7 +414,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 14.5, color: C.text }}>{ev.guest || T2("Function")}</div>
-                    <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{ev.type || '—'}</div>
+                    <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{resolveEffectiveFunctionType(ev) || '—'}</div>
                     {lmsMissingSince(ev) && (
                       <div title={T2("Missing from LMS since") + ' ' + new Date(lmsMissingSince(ev)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + '. ' + T2("Confirm in LMS, then delete from the Dashboard if it's really cancelled.")}
                         style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 5, padding: "2px 9px", borderRadius: 20, fontSize: 10.5, fontWeight: 700, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, whiteSpace: "nowrap" }}>
@@ -519,7 +520,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                 style={{ display: "grid", gridTemplateColumns: "1.3fr 0.7fr 0.8fr 0.4fr 0.8fr 0.75fr 0.85fr 0.85fr 1.3fr", gap: 8, padding: "12px 14px", fontSize: 13, color: C.text, borderBottom: "1px solid " + C.border, alignItems: "center" }}>
                 <div>
                   <div style={{ fontWeight: 700 }}>{ev.guest || T2("Function")}</div>
-                  <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{ev.type || '—'}</div>
+                  <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>{resolveEffectiveFunctionType(ev) || '—'}</div>
                   {lmsMissingSince(ev) && (
                     <div title={T2("Missing from LMS since") + ' ' + new Date(lmsMissingSince(ev)).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + '. ' + T2("Confirm in LMS, then delete from the Dashboard if it's really cancelled.")}
                       style={{ display: "inline-flex", alignItems: "center", gap: 4, marginTop: 4, padding: "2px 8px", borderRadius: 20, fontSize: 10.5, fontWeight: 700, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, whiteSpace: "nowrap" }}>
