@@ -26,7 +26,7 @@
 
 import { supabase } from './supabase.js';
 import { getAllDishes } from '../data/recipeData.js';
-import { MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
+import { MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { normalizeOverrideIds, normalizeExcludedIds, excludeMarkerFor } from './catalogueSection.js';
 import { fetchDishNamesInSections } from './dishSections.js';
 import { placementRowsToSeed } from './menuSectionDiff.js';
@@ -53,26 +53,45 @@ import { placementRowsToSeed } from './menuSectionDiff.js';
 // (menuPackages.js). The override wins outright, in either direction.
 //
 // `eventType`, when passed and not exactly "Wedding", additionally drops
-// every dish tagged into "Assembly Menu" or "Phera Menu" (wedding-ceremony-
-// specific: guest assembly / the phera ritual) — user-requested, 2026-12-10.
-// ANY-membership (dish_section_links via fetchDishNamesInSections), not the
-// single section_id used above for the no-auto-select check — these two are
-// TAG-ONLY sections (EventMenuBuilderView.jsx/useMenuItemGrouping.js's own
-// comments: a dish's real home can be a normal section, e.g. "Assorted Soft
-// Drinks" also lives in Beverages), so a dish reachable only through a
-// secondary tag would otherwise slip past a primary-section-only check.
-// Checked against live data (2026-12-10): 37 of the 38 dishes actually
-// tagged into these two sections today have NO other section at all, so for
-// nearly all of them this genuinely removes the dish for a non-Wedding
-// event, not just a redundant tag — matches the ask ("comes as deselected").
-// One known exception (e.g. "Ram Laddu", also in Chaat Station) loses its
-// auto-seed here too even though it has another real home; accepted, same
-// philosophy as every other no-auto-select case above — picking it back in
-// for that one event is a deliberate "Add to section" action, not a bug.
-// `eventType` is left undefined by both MenuBuilderView.jsx call sites
+// every dish that THIS PACKAGE's own structured section list (menu_packages.
+// sections, MENU_PACKAGE_SECTIONS) places under a section named "Assembly
+// Menu" or "Phera Menu" (wedding-ceremony-specific: guest assembly / the
+// phera ritual) — user-requested, 2026-12-10, corrected same day.
+// Package-scoped on purpose, NOT a catalogue-wide dish_catalogue_sections/
+// dish_section_links tag lookup (the first version of this feature used
+// that and was wrong in practice): a package's own "Assembly Menu"/"Phera
+// Menu" section is a curated DISPLAY GROUPING for that one package (e.g.
+// "Luxury Veg 2027"'s Assembly Menu section includes generic items like
+// "Ginger Tea"/"Cappuccino" that aren't catalogue-tagged Assembly Menu at
+// all), and is NOT the same set as the catalogue tag's global membership
+// (that tag can reach dishes that live under a totally different section in
+// THIS package, e.g. Snacks) — querying the catalogue tag directly excluded
+// dishes the package never even grouped under Assembly/Phera Menu, and
+// could drop a dish out of a DIFFERENT section the package actually placed
+// it in. Reading the package's own section list avoids both: only dishes
+// this specific package itself calls "Assembly Menu"/"Phera Menu" are
+// affected, matching "the package dishes in assembly and phera" per the
+// user's own correction. Includes subsections (same top-or-sub name match
+// menuSectionDiff.js's buildPkgCatalogueInfoByCatId already uses for these
+// same two section names), so a nested "Assembly Menu" subsection is caught
+// too. `eventType` is left undefined by both MenuBuilderView.jsx call sites
 // (Proposals, pre-booking — no function type exists yet), so this rule
 // applies only once a real event's type is known, never retroactively: it
 // changes what a FUTURE seed computes, not anything already in event_items.
+function pkgWeddingOnlySectionNames(pkgName) {
+  var names = {};
+  var pkgSecs = (pkgName && MENU_PACKAGE_SECTIONS[pkgName]) || [];
+  var WANTED = { 'assembly menu': true, 'phera menu': true };
+  function collect(sec) {
+    var n = (sec && sec.name || '').toLowerCase().trim();
+    if (WANTED[n]) (sec.dishes || []).forEach(function(d){ if (d) names[d] = true; });
+  }
+  pkgSecs.forEach(function(sec){
+    collect(sec);
+    (sec.subsections || []).forEach(collect);
+  });
+  return names;
+}
 export async function filterAutoSeedable(dishNames, pkgName, eventType) {
   if (!dishNames || dishNames.length === 0) return dishNames || [];
   var secRes = await supabase.from('dish_catalogue_sections').select('id').eq('no_auto_select', true);
@@ -85,15 +104,7 @@ export async function filterAutoSeedable(dishNames, pkgName, eventType) {
     if (d.no_auto_select) dishNoAutoSelect[d.dish_name] = true;
   });
   var overrides = (pkgName && MENU_PACKAGE_NO_AUTO_OVERRIDES[pkgName]) || {};
-  var weddingOnlyNames = {};
-  if (eventType && eventType !== 'Wedding') {
-    var wedSecRes = await supabase.from('dish_catalogue_sections').select('id').in('name', ['Assembly Menu', 'Phera Menu']);
-    var wedSecIds = (!wedSecRes.error && wedSecRes.data) ? wedSecRes.data.map(function(s){ return s.id; }) : [];
-    if (wedSecIds.length > 0) {
-      var wedNames = await fetchDishNamesInSections(wedSecIds);
-      wedNames.forEach(function(n){ weddingOnlyNames[n] = true; });
-    }
-  }
+  var weddingOnlyNames = (eventType && eventType !== 'Wedding') ? pkgWeddingOnlySectionNames(pkgName) : {};
   return dishNames.filter(function(name){
     if (weddingOnlyNames[name]) return false;
     if (Object.prototype.hasOwnProperty.call(overrides, name)) return !overrides[name];

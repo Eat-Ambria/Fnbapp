@@ -11,7 +11,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setDishMaster } from '../data/recipeData.js';
-import { MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
+import { MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { excludeMarkerFor } from './catalogueSection.js';
 
 var noAutoSectionIds = [];
@@ -19,7 +19,6 @@ var dbCalls = [];
 var freshOverridesRow = {}; // menu_section_overrides the mocked "fresh read" (.select().eq().single()) returns
 var dishesMasterRows = []; // unused now addSectionFromLibrary reads dish_section_links instead — kept so the old .in().eq() mock shape still resolves if anything else exercises it
 var dishSectionLinksRows = []; // rows addSectionFromLibrary's fetchDishNamesInSections (dish_section_links) returns
-var catalogueSectionNameRows = []; // dish_catalogue_sections rows for filterAutoSeedable's wedding-only-section-by-name lookup, e.g. [{id:'cat-assembly', name:'Assembly Menu'}]
 // toggleDishItem/addDishItem's upsert+ignoreDuplicates race guard — true
 // simulates PostgREST's real response when ON CONFLICT DO NOTHING actually
 // fired (nothing inserted, so .select().maybeSingle() sees zero rows: data
@@ -52,13 +51,6 @@ vi.mock('./supabase.js', () => ({
               // fetchDishNamesInSections awaits select().in() directly (no .eq());
               // table-gated the same way the dish_catalogue_sections then() above is.
               if (table === 'dish_section_links') return Promise.resolve({ data: dishSectionLinksRows, error: null });
-              // filterAutoSeedable's wedding-only-section-by-name lookup:
-              // select('id').in('name', ['Assembly Menu', 'Phera Menu']) — also
-              // awaited directly, no .eq() chained after it.
-              if (table === 'dish_catalogue_sections' && col === 'name') {
-                var wanted = values || [];
-                return Promise.resolve({ data: catalogueSectionNameRows.filter(function (r) { return wanted.indexOf(r.name) !== -1; }), error: null });
-              }
               return {
                 eq() { return Promise.resolve({ data: dishesMasterRows, error: null }); },
               };
@@ -168,7 +160,6 @@ describe('filterAutoSeedable', () => {
     setDishMaster({});
     delete MENU_PACKAGE_NO_AUTO_OVERRIDES[PKG_NAME];
     noAutoSectionIds = [];
-    catalogueSectionNameRows = [];
     dishSectionLinksRows = [];
   });
 
@@ -239,54 +230,65 @@ describe('filterAutoSeedable', () => {
     expect(await filterAutoSeedable(undefined, PKG_NAME)).toEqual([]);
   });
 
-  describe('wedding-only sections (Assembly Menu / Phera Menu)', () => {
+  describe('wedding-only sections (Assembly Menu / Phera Menu) — package-scoped', () => {
     beforeEach(() => {
-      catalogueSectionNameRows = [{ id: 'cat-assembly', name: 'Assembly Menu' }, { id: 'cat-phera', name: 'Phera Menu' }];
+      delete MENU_PACKAGE_SECTIONS[PKG_NAME];
+    });
+    afterEach(() => {
+      delete MENU_PACKAGE_SECTIONS[PKG_NAME];
     });
 
-    it('drops a dish tagged ONLY into Assembly Menu when eventType is not Wedding', async () => {
-      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+    it('drops a dish that THIS package itself places under its own "Assembly Menu" section, for a non-Wedding event', async () => {
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [{ name: 'Assembly Menu', dishes: ['Finger Sandwiches'] }];
       setDishMaster({ 'Finger Sandwiches': { is_active: true } });
       const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
       expect(out).toEqual([]);
     });
 
     it('keeps the same dish when eventType is exactly "Wedding"', async () => {
-      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [{ name: 'Assembly Menu', dishes: ['Finger Sandwiches'] }];
       setDishMaster({ 'Finger Sandwiches': { is_active: true } });
       const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Wedding');
       expect(out).toEqual(['Finger Sandwiches']);
     });
 
     it('keeps the same dish when no eventType is passed at all — old call sites (Proposals) are unaffected', async () => {
-      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [{ name: 'Assembly Menu', dishes: ['Finger Sandwiches'] }];
       setDishMaster({ 'Finger Sandwiches': { is_active: true } });
       const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME);
       expect(out).toEqual(['Finger Sandwiches']);
     });
 
-    it('ANY-membership via dish_section_links catches a dish whose only path into Phera Menu is a secondary tag, not a primary section_id', async () => {
-      // No section_id/no_auto_select on dishes_master at all — this dish's
-      // ONLY link to Phera Menu is the dish_section_links row, same as the
-      // real "Assorted Soft Drinks"-style tag-only membership.
-      dishSectionLinksRows = [{ dish_name: 'Hot Milk', section_id: 'cat-phera' }];
-      setDishMaster({ 'Hot Milk': { is_active: true } });
-      const out = await filterAutoSeedable(['Hot Milk', 'Paneer Tikka'], PKG_NAME, 'Birthday');
+    it('also checks a nested subsection named "Phera Menu", not just a top-level section', async () => {
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [{ name: 'Starters', dishes: [], subsections: [{ name: 'Phera Menu', dishes: ['Namak Pare'] }] }];
+      setDishMaster({ 'Namak Pare': { is_active: true } });
+      const out = await filterAutoSeedable(['Namak Pare', 'Paneer Tikka'], PKG_NAME, 'Birthday');
       expect(out).toEqual(['Paneer Tikka']);
     });
 
-    it('known, accepted trade-off: a dish also tagged into a normal section is still dropped outright for non-Wedding, not merely re-homed', async () => {
-      dishSectionLinksRows = [
-        { dish_name: 'Ram Laddu', section_id: 'cat-assembly' },
-        { dish_name: 'Ram Laddu', section_id: 'cat-chaat' },
+    it('fix: a dish globally catalogue-tagged "Assembly Menu" but NOT placed under THIS package\'s own Assembly Menu section is NOT dropped — it stays wherever this package actually puts it', async () => {
+      // "Assorted Soft Drinks" carries the catalogue's Assembly Menu TAG in
+      // some other package, but in THIS package it's grouped under its own
+      // "Beverages" section instead — the whole point of the package-scoped
+      // fix (see filterAutoSeedable's comment: the first version used a
+      // catalogue-wide tag lookup and wrongly dropped dishes like this).
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [
+        { name: 'Assembly Menu', dishes: ['Finger Sandwiches'] },
+        { name: 'Beverages', dishes: ['Assorted Soft Drinks'] },
       ];
-      setDishMaster({ 'Ram Laddu': { is_active: true, section_id: 'cat-chaat' } });
-      const out = await filterAutoSeedable(['Ram Laddu'], PKG_NAME, 'Corporate');
-      expect(out).toEqual([]);
+      setDishMaster({ 'Finger Sandwiches': { is_active: true }, 'Assorted Soft Drinks': { is_active: true } });
+      const out = await filterAutoSeedable(['Finger Sandwiches', 'Assorted Soft Drinks'], PKG_NAME, 'Corporate');
+      expect(out).toEqual(['Assorted Soft Drinks']);
+    });
+
+    it('a dish not present anywhere in this package\'s own sections at all (no MENU_PACKAGE_SECTIONS entry for this package) is never dropped by this rule', async () => {
+      setDishMaster({ 'Finger Sandwiches': { is_active: true } });
+      const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
+      expect(out).toEqual(['Finger Sandwiches']);
     });
 
     it('the wedding-only exclusion wins outright even over a package override that would otherwise force-select the dish', async () => {
-      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [{ name: 'Assembly Menu', dishes: ['Finger Sandwiches'] }];
       setDishMaster({ 'Finger Sandwiches': { is_active: true } });
       MENU_PACKAGE_NO_AUTO_OVERRIDES[PKG_NAME] = { 'Finger Sandwiches': false };
       const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
