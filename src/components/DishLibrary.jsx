@@ -1091,33 +1091,34 @@ function DishLibrary(props) {
     danger:   { fg: K.danger,   bg: K.dangerBg, border: K.dangerBorder, idleFg: K.danger,   idleBg: K.dangerBg, idleBorder: K.dangerBorder },
     idle:     { fg: K.textBody, bg: K.idleBg,   border: K.idleBorder,   idleFg: K.textMuted, idleBg: '#FFFFFF', idleBorder: K.line },
   };
-  // active/onClick are passed explicitly so this same chip anatomy can back
-  // two INDEPENDENT (ANDed) radio groups — the dish's type bucket (filter)
-  // and its usage (usageFilter) — rather than one group that forces a choice
-  // between "unmapped" and "unused" when a chef wants both at once.
-  function chipBtn(key, active, label, count, toneKey, tip, onClick) {
+  // Segmented chip — joined into one bordered pill per filter group instead
+  // of floating separately. active/onClick are passed explicitly so this
+  // same anatomy backs two INDEPENDENT (ANDed) radio groups — the dish's
+  // type bucket (filter) and its usage (usageFilter) — rather than one group
+  // that forces a choice between "unmapped" and "unused" when a chef wants
+  // both at once.
+  function segItem(key, active, label, count, toneKey, tip, onClick, isLast) {
     var t = DL_TONE[toneKey] || DL_TONE.idle;
     return (
-      <button key={key} onClick={onClick} className="dl-chip" title={tip}
+      <button key={key} onClick={onClick} title={tip} className={active ? '' : 'dl-seg-idle'}
         style={{
-          display: 'inline-flex', alignItems: 'center', gap: 7,
-          height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5,
-          fontWeight: active ? 700 : 600, cursor: 'pointer', lineHeight: 1,
-          background: active ? (toneKey === 'all' ? K.brand : t.bg) : '#FFFFFF',
-          color: active ? (toneKey === 'all' ? '#FFFFFF' : t.fg) : t.idleFg,
-          border: '1px solid ' + (active ? (toneKey === 'all' ? K.brand : t.border) : t.idleBorder),
-          boxShadow: active ? '0 4px 12px rgba(28,61,43,.18)' : '0 1px 2px rgba(17,28,51,.04)',
+          display: 'inline-flex', alignItems: 'center', gap: 6, height: 38, padding: '0 13px',
+          fontFamily: K.fontBody, fontSize: 12.5, fontWeight: active ? 800 : 600, lineHeight: 1,
+          border: 0, borderRight: isLast ? 0 : '1px solid ' + K.line, cursor: 'pointer', whiteSpace: 'nowrap',
+          background: active ? (toneKey === 'all' ? K.brand : t.bg) : 'transparent',
+          color: active ? (toneKey === 'all' ? '#FFFFFF' : t.fg) : K.textMuted,
         }}>
         {label}
-        {count != null && <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 700, opacity: active ? 1 : 0.8 }}>{count}</span>}
+        {count != null && <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 800, opacity: active ? 1 : 0.85 }}>{count}</span>}
       </button>
     );
   }
-  function chip(v, label, count, toneKey, tip) {
-    return chipBtn(v, filter === v, label, count, toneKey, tip, function() { setFilter(v); });
-  }
-  function usageChip(v, label, count, toneKey, tip) {
-    return chipBtn('usage-' + v, usageFilter === v, label, count, toneKey, tip, function() { setUsageFilter(v); });
+  function segGroup(key, items) {
+    return (
+      <div key={key} className="dl-seg-group" style={{ display: 'inline-flex', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: '#FFFFFF', overflow: 'hidden', boxShadow: '0 1px 2px rgba(17,28,51,.05)', flexShrink: 0 }}>
+        {items}
+      </div>
+    );
   }
 
   function typeBadge(type) {
@@ -1170,6 +1171,8 @@ function DishLibrary(props) {
         '.dl-search::placeholder{color:' + K.textFaint + '}' +
         '.dl-dd-row{transition:border-color .12s ease,background .12s ease}' +
         '.dl-dd-row:hover{border-color:' + K.brandBorder + ' !important;background:' + K.brandSoft + ' !important}' +
+        '.dl-seg-idle{transition:background .12s ease,color .12s ease}' +
+        '.dl-seg-idle:hover{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important}' +
         '.dl-menu-item{transition:background .12s ease}' +
         '.dl-menu-item:hover,.dl-menu-item:focus-visible{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important;outline:none}' +
         '.dl-menu-item.dl-menu-danger:hover,.dl-menu-item.dl-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
@@ -1219,44 +1222,83 @@ function DishLibrary(props) {
         {summaryTile('alert', 'danger', T2('Unmapped'), totals.unmapped, totals.total ? Math.round(totals.unmapped / totals.total * 100) + '%' : '', T2('Needs a recipe or store link'))}
       </div>
 
-      {/* FILTER + SEARCH */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        {chip('all',      T2('All'),        totals.total,    'all', T2('Show every dish'))}
-        {chip('sop',      T2('SOP'),        totals.sop,      'ok', T2('Dishes that already have a kitchen recipe'))}
-        {chip('inv',      T2('Inventory'),  totals.inv,      'teal', T2('Dishes linked to a store item'))}
-        {chip('unmapped', T2('Unmapped'),   totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'))}
-        <span style={{ width: 1, height: 24, background: K.line, margin: '0 2px' }} />
-        {usageChip('all',    T2('Any usage'), null,           'all',  T2('Show dishes whether used in a package or not'))}
-        {usageChip('used',   T2('Used'),      totals.used,    'ok',   T2('Dishes that appear in at least one menu package'))}
-        {usageChip('unused', T2('Unused'),    totals.unused,  'idle', T2('Dishes that are not in any menu package'))}
-        <button onClick={function() { setShowRetired(!showRetired); }}
-          title={T2('Toggle retired dishes')} className="dl-chip"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 42, padding: '0 17px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, lineHeight: 1,
-            background: showRetired ? K.brandBg : K.surface, color: showRetired ? K.brand : K.textBody,
-            border: '1px solid ' + (showRetired ? K.brand : K.lineStrong), cursor: 'pointer', fontWeight: showRetired ? 700 : 600,
-            boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
-          <Icon name="eye" size={15} strokeWidth={1.9} />
-          {showRetired ? T2('Retired on') : T2('Show retired')}
-        </button>
-        <div style={{ flex: 1, minWidth: 180, position: 'relative' }}>
+      {/* FILTER + SEARCH — row 1: search leads with real width, and the
+          status/usage filters each condense into one joined segmented pill
+          instead of floating separately (was: 4 + 3 individual pills). */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 320px', minWidth: 240, position: 'relative' }}>
           <input value={q} onChange={function(e) { setQ(e.target.value); }} className="dl-search"
             placeholder={T2('Search dish name or Hindi…')}
             style={{ width: '100%', height: 42, padding: '0 16px 0 42px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 2px rgba(17,28,51,.06)' }} />
           <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={17} strokeWidth={2} /></span>
         </div>
-        {isAdmin && (
-          <button onClick={openDedup} className="dl-btn"
-            title={T2('Auto-cluster likely duplicate dishes so you can merge them one group at a time')}
-            style={{ ...btnGhost, height: 42, padding: '0 18px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, border: '1.5px solid ' + K.brand, color: K.brand, background: K.surface, cursor: 'pointer' }}>
-            <Icon name="search" size={15} strokeWidth={1.9} /> {T2('Find duplicates')}
-          </button>
-        )}
-        {isAdmin && (
-          <button onClick={handleCreate} disabled={creating} className="dl-btn dl-btn-brand"
-            style={{ ...btnGhost, height: 42, padding: '0 20px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#FFFFFF', boxShadow: '0 4px 14px rgba(28,61,43,.26)', cursor: creating ? 'wait' : 'pointer' }}>
-            <Icon name="plus" size={15} strokeWidth={2.2} /> {T2('New dish')}
-          </button>
-        )}
+        {segGroup('status-seg', [
+          segItem('all', filter === 'all', T2('All'), totals.total, 'all', T2('Show every dish'), function() { setFilter('all'); }),
+          segItem('sop', filter === 'sop', T2('SOP'), totals.sop, 'ok', T2('Dishes that already have a kitchen recipe'), function() { setFilter('sop'); }),
+          segItem('inv', filter === 'inv', T2('Inventory'), totals.inv, 'teal', T2('Dishes linked to a store item'), function() { setFilter('inv'); }),
+          segItem('unmapped', filter === 'unmapped', T2('Unmapped'), totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'), function() { setFilter('unmapped'); }, true),
+        ])}
+        {segGroup('usage-seg', [
+          segItem('usage-all', usageFilter === 'all', T2('Any usage'), null, 'all', T2('Show dishes whether used in a package or not'), function() { setUsageFilter('all'); }),
+          segItem('usage-used', usageFilter === 'used', T2('Used'), totals.used, 'ok', T2('Dishes that appear in at least one menu package'), function() { setUsageFilter('used'); }),
+          segItem('usage-unused', usageFilter === 'unused', T2('Unused'), totals.unused, 'idle', T2('Dishes that are not in any menu package'), function() { setUsageFilter('unused'); }, true),
+        ])}
+        <button onClick={function() { setShowRetired(!showRetired); }}
+          title={showRetired ? T2('Showing retired dishes') + ' — ' + T2('click to hide') : T2('Show retired dishes')} className="dl-chip"
+          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 42, height: 42, borderRadius: '50%', flexShrink: 0,
+            background: showRetired ? K.brandBg : K.surface, color: showRetired ? K.brand : K.textBody,
+            border: '1px solid ' + (showRetired ? K.brand : K.lineStrong), cursor: 'pointer',
+            boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
+          <Icon name="eye" size={16} strokeWidth={1.9} />
+        </button>
+      </div>
+
+      {/* row 2: the "Dot colour" legend (also the diet filter — explains the
+          coloured dot before each dish name; click a dot to show only that
+          diet, click it again or click "Dot colour" to clear it) on the
+          left, Find duplicates / New dish on the right — sharing a row now
+          that row 1 no longer has spare width for them. */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', padding: '11px 18px', fontSize: 14, color: K.text, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rPill, boxShadow: '0 1px 3px rgba(17,28,51,.10)', width: 'fit-content', maxWidth: '100%' }}>
+          <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
+            style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
+          {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
+            var active = dietFilter === it[2];
+            return (
+              <span key={it[2]} onClick={function() { setDietFilter(active ? 'all' : it[2]); }}
+                title={T2('Show only') + ' ' + it[1]}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: active ? it[0] : K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? it[0] + '14' : 'transparent' }}>
+                <span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: active ? '0 0 0 3px #FFFFFF, 0 0 0 5px ' + it[0] : '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />
+                {it[1]}
+              </span>
+            );
+          })}
+          {(function() {
+            var active = dietFilter === 'none';
+            return (
+              <span onClick={function() { setDietFilter(active ? 'all' : 'none'); }} title={T2('Show only') + ' ' + T2('Unclassified')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? K.textFaint + '22' : 'transparent' }}>
+                <span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block', boxShadow: active ? '0 0 0 3px ' + K.textFaint : 'none' }} />
+                {T2('Unclassified')}
+              </span>
+            );
+          })()}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {isAdmin && (
+            <button onClick={openDedup} className="dl-btn"
+              title={T2('Auto-cluster likely duplicate dishes so you can merge them one group at a time')}
+              style={{ ...btnGhost, height: 42, padding: '0 18px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, border: '1.5px solid ' + K.brand, color: K.brand, background: K.surface, cursor: 'pointer' }}>
+              <Icon name="search" size={15} strokeWidth={1.9} /> {T2('Find duplicates')}
+            </button>
+          )}
+          {isAdmin && (
+            <button onClick={handleCreate} disabled={creating} className="dl-btn dl-btn-brand"
+              style={{ ...btnGhost, height: 42, padding: '0 20px', borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#FFFFFF', boxShadow: '0 4px 14px rgba(28,61,43,.26)', cursor: creating ? 'wait' : 'pointer' }}>
+              <Icon name="plus" size={15} strokeWidth={2.2} /> {T2('New dish')}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* BULK ACTION BAR — rides along with the sticky toolbar wrapper above */}
@@ -1293,35 +1335,6 @@ function DishLibrary(props) {
 
       </div>
       {/* /sticky toolbar wrapper */}
-
-      {/* LEGEND — explains the coloured dot before each dish name, and doubles as a
-          diet filter: click a dot to show only that diet, click it again (or click
-          "Dot colour") to clear it back to all diets. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', margin: '0 0 12px', padding: '11px 18px', fontSize: 14, color: K.text, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rPill, boxShadow: '0 1px 3px rgba(17,28,51,.10)', width: 'fit-content', maxWidth: '100%' }}>
-        <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
-          style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
-        {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
-          var active = dietFilter === it[2];
-          return (
-            <span key={it[2]} onClick={function() { setDietFilter(active ? 'all' : it[2]); }}
-              title={T2('Show only') + ' ' + it[1]}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: active ? it[0] : K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? it[0] + '14' : 'transparent' }}>
-              <span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: active ? '0 0 0 3px #FFFFFF, 0 0 0 5px ' + it[0] : '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />
-              {it[1]}
-            </span>
-          );
-        })}
-        {(function() {
-          var active = dietFilter === 'none';
-          return (
-            <span onClick={function() { setDietFilter(active ? 'all' : 'none'); }} title={T2('Show only') + ' ' + T2('Unclassified')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? K.textFaint + '22' : 'transparent' }}>
-              <span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block', boxShadow: active ? '0 0 0 3px ' + K.textFaint : 'none' }} />
-              {T2('Unclassified')}
-            </span>
-          );
-        })()}
-      </div>
 
       {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 320px ≈ toolbar + tabs + shellscroll padding on a standard desktop; using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
       {/* DISH_TABLE_GRID_COLS — kept as one constant, not retyped per row, so the header and every row can never drift out of column alignment. */}
