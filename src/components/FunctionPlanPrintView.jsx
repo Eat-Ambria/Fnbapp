@@ -19,6 +19,7 @@ import { SALES_DEPTS, DEPT_CONFIGS, isDefaultConfigValue } from '../data/salesCo
 import { TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
 import { resolveDishDiet, getAllDishes } from '../data/recipeData.js';
 import { getAltGroupOverride } from '../data/menuPackages.js';
+import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
 
 // Veg first, then egg, then unclassified, then non-veg. resolveDishDiet
 // never guesses from the name, so an unclassified dish sits in its own
@@ -63,23 +64,6 @@ var DIFF_KIND_META = {
   addon:     { label: 'Add-on',    color: '#2A7A48', bg: '#E5F5EA' },
   deduction: { label: 'Deduction', color: '#A52828', bg: '#FAE5E5' },
   swap:      { label: 'Swap',      color: '#1858A5', bg: '#E5F0FA' },
-};
-
-// LMS's own function-type code (fiscd_function_type) — no label travels with
-// it in the synced data, so this is the LMS admin's own code list.
-var LMS_FUNCTION_TYPES = {
-  1: 'Ring Ceremony',       13: null,                   25: 'House Party',
-  2: 'Birthday',            14: 'Haldi',                26: 'Lunch Function',
-  3: 'Wedding',             15: 'Mehendi',               27: 'Breakfast Function',
-  4: 'Reception',           16: 'Roka Ceremony',         28: 'Dinner Function',
-  5: 'Kua Poojan',          17: 'Residential Wedding',   29: 'Breakfast',
-  6: 'Anniversary',         18: 'Destination Wedding',   30: 'Lunch',
-  7: 'Lagan',               19: 'Kothi Booking',         31: 'Kitty Party',
-  8: 'Sagan',               20: 'Sangeet',               32: 'Restaurant Sale',
-  9: 'Cocktail',            21: 'Baby Shower',           33: 'Lohri',
-  10: 'Religious',          22: 'Engagement',            34: 'Diwali Party',
-  11: 'Corporate',          23: 'Tender',                35: 'Get Together',
-  12: 'Proposal Ceremony',  24: 'Barat Assembly',        36: 'Mata Ki Chowki',
 };
 
 // LMS staff id (fisc_entryby, who entered the contract) -> name.
@@ -613,8 +597,8 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     pushGroup('Bhaat Function', [plainItem('bhaat_function', 'Bhaat function' + (bfParts.length ? ' — ' + bfParts.join(', ') : ''))]);
   }
 
+  var functionTypeLabel = resolveEffectiveFunctionType(event);
   var lmsRaw = event.lms_raw || null;
-  var functionTypeLabel = (lmsRaw && LMS_FUNCTION_TYPES[Number(lmsRaw.fiscd_function_type)]) || event.type || '';
   // sales_person_name (resolved at lms-sync time via LMS's get_user_list, see
   // LMS_USER_LIST_API.md) is preferred once it's populated — it covers BOTH
   // venue and catering contracts; LMS_STAFF_NAMES below only ever covered

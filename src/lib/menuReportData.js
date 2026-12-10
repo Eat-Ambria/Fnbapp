@@ -5,7 +5,7 @@
 
 import { supabase } from './supabase.js';
 import { fetchAllRows } from './db.js';
-import { resolvePkgName } from './eventItems.js';
+import { resolvePkgName, resolveEffectiveFunctionType } from './eventItems.js';
 import { resolveDeptForOverrideTarget } from './sectionDept.js';
 import { getAllDishes } from '../data/recipeData.js';
 import { MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/menuPackages.js';
@@ -133,7 +133,7 @@ export function computeEventReport(event, data) {
   // multi-home dish at its wedding-only catalogue id too, showing it as
   // present when the live Function Plan would never actually place it there.
   var catalogueIdsByPkgDishName = stripWeddingOnlyCatalogueIds(
-    buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId), pkgCatalogueInfoByCatId, event.type
+    buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId), pkgCatalogueInfoByCatId, resolveEffectiveFunctionType(event)
   );
   var allDishes = getAllDishes({ includeInactive: true });
   var noAutoSelectDishNames = buildNoAutoSelectDishNames(catalogueSections, allDishes, MENU_PACKAGE_NO_AUTO_OVERRIDES[pkgName] || {});

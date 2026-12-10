@@ -6,7 +6,7 @@
 // correctly" question that prompted both the audit and this fix.
 
 import { describe, it, expect } from 'vitest';
-import { buildEventPlacementDeptContext, resolveDeptsForDish, isKitchenTrackedDept, resolveDeptForDish } from './eventItems.js';
+import { buildEventPlacementDeptContext, resolveDeptsForDish, isKitchenTrackedDept, resolveDeptForDish, resolveEffectiveFunctionType } from './eventItems.js';
 
 describe('buildEventPlacementDeptContext', () => {
   const sections = [
@@ -139,5 +139,34 @@ describe('resolveDeptForDish', () => {
       sectionOverrideDept: { 'Hazelnut Coffee': 'kit' },
     };
     expect(resolveDeptForDish('Hazelnut Coffee', ctx)).toBe('bev');
+  });
+});
+
+describe('resolveEffectiveFunctionType', () => {
+  it('prefers the LMS raw function-type code over a stale/generic events.type', () => {
+    // Reported live, 2026-12-10: a genuine Wedding whose events.type column
+    // was still the generic lms-sync fallback ("Function") lost its
+    // Assembly/Phera Menu, even though the SAME event's own Function Plan
+    // print view correctly labeled it "Wedding" via this exact code lookup.
+    const event = { type: 'Function', lms_raw: { fiscd_function_type: 3 } };
+    expect(resolveEffectiveFunctionType(event)).toBe('Wedding');
+  });
+
+  it('falls back to events.type when there is no lms_raw at all (a manually-created, non-LMS event)', () => {
+    expect(resolveEffectiveFunctionType({ type: 'Corporate', lms_raw: null })).toBe('Corporate');
+    expect(resolveEffectiveFunctionType({ type: 'Corporate' })).toBe('Corporate');
+  });
+
+  it('falls back to events.type when the raw code has no entry in the lookup', () => {
+    expect(resolveEffectiveFunctionType({ type: 'Function', lms_raw: { fiscd_function_type: 9999 } })).toBe('Function');
+  });
+
+  it('falls back to events.type when the raw code resolves to null in the lookup (code 13)', () => {
+    expect(resolveEffectiveFunctionType({ type: 'Function', lms_raw: { fiscd_function_type: 13 } })).toBe('Function');
+  });
+
+  it('returns an empty string for a falsy event, or when neither source has a value', () => {
+    expect(resolveEffectiveFunctionType(null)).toBe('');
+    expect(resolveEffectiveFunctionType({})).toBe('');
   });
 });

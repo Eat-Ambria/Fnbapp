@@ -19,6 +19,7 @@ import { logActivity } from './ActivityLog.jsx';
 import { supabase } from '../lib/supabase.js';
 import { filterAutoSeedable, computePackageSwitchDiff } from '../lib/menuItemOps.js';
 import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
+import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
 
 const FIELD_LABEL = {...type.label,fontSize:10.5,letterSpacing:.7,color:K.hdrMeta,marginBottom:5};
 // A stable empty-array reference for "no events on this date" — returning a
@@ -433,6 +434,21 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     }
   }
   function openAdd(dt){setForm({guest:"",venue:"Ambria Pushpanjali",date:dt||"",time:"7:30 PM",type:"Wedding",pax:"",veg:"",nonveg:"",menuPackage:"",menu:"",special:"",odc_location:"",odc_address:"",odc_contact_phone:"",odc_lead:"Gopal",site_recce:"Not done",external_caterer:false,external_caterer_name:""});setOrigForm(null);setEditId(null);setShowMenuEditor(false);setMenuEditorDishes([]);setOrigMenuEditorDishes([]);setShowForm(true);}
+  // The form's `type` dropdown is seeded from events.type at openEdit time
+  // and often never touched by a human — but for an LMS-synced event,
+  // events.type itself is frequently a generic "Function" fallback
+  // (lms-sync's own resolution gap) even when the raw LMS code clearly says
+  // "Wedding". Every filterAutoSeedable call below must agree with the SAME
+  // effective type the Function Plan print view shows in its "FUNCTION"
+  // header, or a genuine Wedding can silently lose its Assembly/Phera Menu
+  // auto-selection — reported live, 2026-12-10. Looks up the full raw event
+  // row (carries lms_raw; `form` itself doesn't) for an existing event being
+  // edited; a brand-new event (no editId yet) has no lms_raw at all, so
+  // form.type (whatever the human picked) is used as-is.
+  function effectiveFormType(){
+    const rawEv = editId ? (events||[]).find(e=>e.id===editId) : null;
+    return resolveEffectiveFunctionType({ lms_raw: rawEv && rawEv.lms_raw, type: form.type });
+  }
   function openEdit(ev){const mp=ev.menuPackage||"";const resolvedPkg=MENU_PACKAGES[mp]?mp:"(Custom)";const evIsODC=ev.venue==="Outdoor Catering (ODC)";const f={guest:ev.guest||"",venue:ev.venue||"Ambria Pushpanjali",date:ev.date||"",time:ev.time||"7:30 PM",type:ev.type||"Wedding",pax:String(ev.pax||""),veg:String(ev.veg||""),nonveg:String(ev.nonveg||""),menuPackage:mp&&MENU_PACKAGES[mp]?mp:"",menu:resolvedPkg==="(Custom)"?(ev.menu||[]).join(", "):"",special:ev.special||"",odc_location:ev.odc_location||"",odc_address:ev.odc_address||"",odc_contact_phone:ev.odc_contact_phone||"",odc_lead:ev.odc_lead||"Gopal",site_recce:ev.site_recce||"Not done",external_caterer:!!ev.external_caterer,external_caterer_name:ev.external_caterer_name||""};const med=Array.isArray(ev.menu)?[...ev.menu]:[];setForm(f);setOrigForm(f);setEditId(ev.id);setShowMenuEditor(evIsODC);setMenuEditorDishes(med);setOrigMenuEditorDishes(med);setShowForm(true);}
   async function saveForm(){
     if(!form.guest||!form.date||!form.pax||savingEvent)return;
@@ -460,7 +476,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     const mi = formIsODC && showMenuEditor && menuEditorDishes.length > 0
       ? menuEditorDishes
       : form.menuPackage && MENU_PACKAGES[form.menuPackage]
-        ? await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, form.type)
+        ? await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, effectiveFormType())
         : (form.menu||"").split(",").map(s=>s.trim()).filter(Boolean);
     const d = {...form, pax:+form.pax, veg:+form.veg||0, nonveg:+form.nonveg||0, menu:mi,
       external_caterer_name: form.external_caterer ? (form.external_caterer_name||null) : null,
@@ -496,7 +512,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
       });
       setEvents(p=>(p||[]).map(e=>e.id!==editId?e:{...e,...safeD}));
       logActivity('system','Event updated: '+form.guest+' ('+editId+')','event_edit',{evId:editId,guest:form.guest,venue:form.venue,date:form.date},currentUser?.id);
-      if(form.menuPackage&&form.menuPackage!==prevPkg&&MENU_PACKAGES[form.menuPackage]) syncEventItemsOnPackageChange(editId,prevPkg,form.menuPackage,form.type);
+      if(form.menuPackage&&form.menuPackage!==prevPkg&&MENU_PACKAGES[form.menuPackage]) syncEventItemsOnPackageChange(editId,prevPkg,form.menuPackage,effectiveFormType());
     }else{const nid=genId();setEvents(p=>[...(p||[]),{id:nid,...d,extras:[]}]);logActivity('system','Event created: '+form.guest+' ('+nid+')','event_create',{evId:nid,guest:form.guest,venue:form.venue,date:form.date,pax:+form.pax},currentUser?.id);}
     setShowForm(false);setShowMenuEditor(false);setMenuEditorDishes([]);setOrigMenuEditorDishes([]);setEditId(null);setOrigForm(null);
     }finally{setSavingEvent(false);}
@@ -535,7 +551,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     if (menuEditorBusy) return;
     if (form.menuPackage && MENU_PACKAGES[form.menuPackage]) {
       setMenuEditorBusy(true);
-      try { setMenuEditorDishes(await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, form.type)); }
+      try { setMenuEditorDishes(await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, effectiveFormType())); }
       finally { setMenuEditorBusy(false); }
     } else if (menuEditorDishes.length === 0) {
       setMenuEditorDishes((form.menu||"").split(",").map(s=>s.trim()).filter(Boolean));
@@ -546,7 +562,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     if (!delta || delta.action !== 'package') { setMenuEditorDishes(dishes); return; }
     if (menuEditorBusy) return;
     setMenuEditorBusy(true);
-    try { setMenuEditorDishes(await filterAutoSeedable(dishes, delta.pkgName, form.type)); }
+    try { setMenuEditorDishes(await filterAutoSeedable(dishes, delta.pkgName, effectiveFormType())); }
     finally { setMenuEditorBusy(false); }
   }
   function delEv(id){const ev=(events||[]).find(e=>e.id===id);setEvents(p=>(p||[]).filter(e=>e.id!==id));logActivity('system','Event deleted: '+(ev?.guest||id)+' ('+id+')','event_delete',{evId:id,guest:ev?.guest||''},currentUser?.id);setDeleteId(null);}

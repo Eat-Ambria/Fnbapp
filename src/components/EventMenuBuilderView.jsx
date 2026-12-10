@@ -19,7 +19,7 @@ import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
 import * as menuItemOps from '../lib/menuItemOps.js';
 import { buildPkgCatalogueInfoByCatId, buildCatalogueIdsByPkgDishName, buildNoAutoSelectDishNames, unplacedDishNames, computeSectionDiffEntries, groupSectionDiffByDept, stripWeddingOnlyCatalogueIds } from '../lib/menuSectionDiff.js';
-import { resolveDeptForDish as resolveDeptForDishShared, resolveDeptsForDish, buildEventPlacementDeptContext, isKitchenTrackedDept } from '../lib/eventItems.js';
+import { resolveDeptForDish as resolveDeptForDishShared, resolveDeptsForDish, buildEventPlacementDeptContext, isKitchenTrackedDept, resolveEffectiveFunctionType } from '../lib/eventItems.js';
 import { clearKitchenTrackingForRemovedDishes as clearKitchenTrackingForRemovedDishesShared } from '../lib/kitchenDishKey.js';
 import { useMenuItemGrouping } from '../utils/useMenuItemGrouping.js';
 import { ItemsTab, DietChip, ComingSoonPlaceholder, SubTabStrip, LiveTotalRows } from './MenuBuilderView.jsx';
@@ -509,7 +509,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         // comment. Only applies to this fresh-from-package fallback, not to
         // an already-curated legacyMenu above (never strip an existing,
         // deliberate selection during a one-time migration).
-        seedNames = await menuItemOps.filterAutoSeedable(MENU_PACKAGES[pkgName] || [], pkgName, event.type);
+        seedNames = await menuItemOps.filterAutoSeedable(MENU_PACKAGES[pkgName] || [], pkgName, resolveEffectiveFunctionType(event));
       }
     }
     if (seedNames.length === 0) {
@@ -1247,8 +1247,8 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // event actually is a Wedding.
   var catalogueIdsByPkgDishName = useMemo(function(){
     var raw = buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId);
-    return stripWeddingOnlyCatalogueIds(raw, pkgCatalogueInfoByCatId, event && event.type);
-  }, [pkgCatalogueInfoByCatId, event && event.type]);
+    return stripWeddingOnlyCatalogueIds(raw, pkgCatalogueInfoByCatId, resolveEffectiveFunctionType(event));
+  }, [pkgCatalogueInfoByCatId, event && event.type, event && event.lms_raw]);
 
   // One-time self-heal, same idea as the V79 Kitchen-mirror self-heal
   // above: any dish selected before this session's placement-seeding
@@ -2197,7 +2197,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     if (!event || !event.id || templateInfo.dishes.length === 0 || seeding) return;
     setSeeding(true);
     try {
-      var seedDishes = await menuItemOps.filterAutoSeedable(templateInfo.dishes, templateInfo.name, event.type);
+      var seedDishes = await menuItemOps.filterAutoSeedable(templateInfo.dishes, templateInfo.name, resolveEffectiveFunctionType(event));
       var wantSet = {}; seedDishes.forEach(function(d){ wantSet[d] = true; });
       var toRemove = dishItems.filter(function(x){ return !wantSet[x.dish_name]; }).map(function(x){ return x.dish_name; });
       if (toRemove.length > 0) {
@@ -2402,7 +2402,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
             🍽 {T2("Menu for")} <span style={{ color: C.gold || "#D4A843" }}>{event.guest || T2("Function")}</span>
           </div>
           <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
-            {(event.type || T2("Event")) + " · " + (event.venue || '—') + (event.date ? ' · ' + event.date : '') + (event.pax ? ' · ' + event.pax + ' pax' : '')}
+            {(resolveEffectiveFunctionType(event) || T2("Event")) + " · " + (event.venue || '—') + (event.date ? ' · ' + event.date : '') + (event.pax ? ' · ' + event.pax + ' pax' : '')}
             {templateInfo.name && (
               <>
                 {' · '}

@@ -37,6 +37,51 @@ export function resolvePkgName(raw) {
   return idx[normalizePkgName(raw)] || null;
 }
 
+// LMS's own function-type code (fiscd_function_type) — no label travels with
+// it in the synced data, so this is the LMS admin's own code list. Moved
+// here from FunctionPlanPrintView.jsx (2026-12-10) so it has exactly ONE
+// definition — see resolveEffectiveFunctionType below for why.
+export const LMS_FUNCTION_TYPES = {
+  1: 'Ring Ceremony',       13: null,                   25: 'House Party',
+  2: 'Birthday',            14: 'Haldi',                26: 'Lunch Function',
+  3: 'Wedding',             15: 'Mehendi',               27: 'Breakfast Function',
+  4: 'Reception',           16: 'Roka Ceremony',         28: 'Dinner Function',
+  5: 'Kua Poojan',          17: 'Residential Wedding',   29: 'Breakfast',
+  6: 'Anniversary',         18: 'Destination Wedding',   30: 'Lunch',
+  7: 'Lagan',               19: 'Kothi Booking',         31: 'Kitty Party',
+  8: 'Sagan',               20: 'Sangeet',               32: 'Restaurant Sale',
+  9: 'Cocktail',            21: 'Baby Shower',           33: 'Lohri',
+  10: 'Religious',          22: 'Engagement',            34: 'Diwali Party',
+  11: 'Corporate',          23: 'Tender',                35: 'Get Together',
+  12: 'Proposal Ceremony',  24: 'Barat Assembly',        36: 'Mata Ki Chowki',
+};
+
+// `events.type` is the stored column lms-sync writes — but lms-sync falls
+// back to the literal string "Function" for the large majority of synced
+// events whenever it can't resolve a readable name for the raw numeric LMS
+// code (see this session's own live-data finding: ~900 of ~1000 events).
+// `event.lms_raw.fiscd_function_type` is the RAW numeric code itself, and
+// LMS_FUNCTION_TYPES above is a fuller, independently-maintained lookup for
+// it — the exact same resolution FunctionPlanPrintView.jsx's own "FUNCTION"
+// header cell has always used to show the real type to a human, even for an
+// event whose `type` column still says "Function". Reported live
+// (2026-12-10): the wedding-only Assembly/Phera Menu auto-deselect
+// (menuItemOps.js's filterAutoSeedable / menuSectionDiff.js's
+// stripWeddingOnlyCatalogueIds) was reading the raw `event.type` column
+// directly, so a genuine Wedding whose `type` column was still stuck on the
+// generic fallback got its Assembly/Phera Menu stripped — while the SAME
+// event's own Function Plan print view correctly labeled it "Wedding" right
+// next to the stripped section. Every caller of filterAutoSeedable/
+// stripWeddingOnlyCatalogueIds must resolve the effective type through this
+// function, not read `event.type` directly, so the two can never disagree
+// again. Falls back to `event.type` only when there's no lms_raw at all
+// (a manually-created, non-LMS event) or the raw code doesn't resolve.
+export function resolveEffectiveFunctionType(event) {
+  if (!event) return '';
+  var lmsRaw = event.lms_raw || null;
+  return (lmsRaw && LMS_FUNCTION_TYPES[Number(lmsRaw.fiscd_function_type)]) || event.type || '';
+}
+
 // Catalogue section dept, inheriting from a subsection's PARENT when its own
 // sales_dept is unset — matches useMenuItemGrouping.js's own groupedByPlacements
 // (catDeptFor) exactly, the one other place this same resolution needs to
