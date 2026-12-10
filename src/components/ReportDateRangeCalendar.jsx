@@ -9,13 +9,21 @@
 // primitive out of both; not attempted here to avoid touching a screen this
 // feature has no other reason to change.
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { K } from '../utils/theme.js';
 import { Icon } from './KitchenUI.jsx';
 import { localDateStr } from '../utils/helpers.js';
 
 var WD_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
 var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+var POPOVER_WIDTH = 290;
+// A rough worst-case height (presets row + month nav + a 6-row grid + the
+// footer) used only to decide whether the popover fits below the button —
+// an overestimate is harmless here, it just flips to "open above" a little
+// more eagerly than strictly necessary.
+var POPOVER_EST_HEIGHT = 420;
 
 function fmtShort(iso) {
   if (!iso) return "";
@@ -43,15 +51,17 @@ function monthGrid(viewYear, viewMonth) {
 }
 
 // value: { from, to } (both YYYY-MM-DD). onChange({from,to}).
-// align: 'left' (default) anchors the popover's left edge to the button,
-// opening rightward — fine when the button sits near the left of its row
-// (the Functions panel's filter bar). align: 'right' anchors the popover's
-// right edge instead, opening leftward — for a button placed at the right
-// edge of a panel header (Plates per package / FY section-churn panels),
-// where opening rightward would run the fixed-290px popover off-screen.
+// align: 'left' (default) anchors the popover's left edge under the button,
+// opening rightward; 'right' anchors its right edge instead, opening
+// leftward — for a button placed at the right edge of a panel header
+// (Plates per package / FY section-churn panels), where opening rightward
+// would run the fixed-290px popover off-screen.
 export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' }) {
   var t = T2 || function (s) { return s; };
   var [open, setOpen] = useState(false);
+  var [pos, setPos] = useState(null);
+  var btnRef = useRef(null);
+  var popRef = useRef(null);
   var today = localDateStr(new Date());
   var initial = (value && value.from) ? value.from : today;
   var ip = initial.split("-");
@@ -61,6 +71,43 @@ export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' })
   // complete (two clicks) — lets the popover show a highlighted start day
   // before the end day is chosen.
   var [pickStart, setPickStart] = useState(null);
+
+  // Portalled to document.body and positioned from the button's own
+  // getBoundingClientRect(), not a plain position:absolute child of the
+  // button — KPanel's root wrapper sets overflow:hidden (to clip its own
+  // corner watermark art), which silently clipped this popover's lower rows
+  // the moment a panel got short enough for the popover's height to exceed
+  // the panel's remaining space. Same fix already used for the date picker
+  // in StoreModule.jsx and the floating menu in DishSectionsEditor.jsx.
+  useEffect(function () {
+    if (!open) return undefined;
+    function place() {
+      if (!btnRef.current) return;
+      var r = btnRef.current.getBoundingClientRect();
+      var below = window.innerHeight - r.bottom > POPOVER_EST_HEIGHT + 12;
+      var next = below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 };
+      if (align === 'right') next.right = Math.max(8, window.innerWidth - r.right);
+      else next.left = r.left;
+      setPos(next);
+    }
+    place();
+    function onDocMouseDown(e) {
+      if (btnRef.current && btnRef.current.contains(e.target)) return;
+      if (popRef.current && popRef.current.contains(e.target)) return;
+      setOpen(false);
+    }
+    function onKey(e) { if (e.key === "Escape") setOpen(false); }
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return function () {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, align]);
 
   var cells = useMemo(function () { return monthGrid(viewYear, viewMonth); }, [viewYear, viewMonth]);
 
@@ -104,17 +151,17 @@ export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' })
 
   return (
     <div style={{ position: "relative" }}>
-      <button onClick={function () { setOpen(!open); }}
+      <button ref={btnRef} onClick={function () { setOpen(!open); }}
         style={{ display: "flex", alignItems: "center", gap: 7, padding: "8px 11px", borderRadius: 8,
           border: "1px solid " + K.lineStrong, background: K.surfaceAlt, color: K.text,
           fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: K.fontBody, whiteSpace: "nowrap" }}>
         <Icon name="calendar" size={14} strokeWidth={1.9} />{label}
         <Icon name="chevronD" size={13} strokeWidth={2} />
       </button>
-      {open && (
-        <div style={Object.assign({ position: "absolute", top: "calc(100% + 6px)", zIndex: 40,
+      {open && pos && createPortal(
+        <div ref={popRef} style={Object.assign({ position: "fixed", zIndex: 9500,
           background: K.surface, border: "1px solid " + K.line, borderRadius: 14, boxShadow: K.shadowLift,
-          padding: 14, width: 290 }, align === 'right' ? { right: 0 } : { left: 0 })}>
+          padding: 14, width: POPOVER_WIDTH }, pos)}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
             {[['thisMonth', 'This month'], ['last30', 'Last 30 days'], ['next30', 'Next 30 days'], ['thisFY', 'This FY']].map(function (p) {
               return <button key={p[0]} onClick={function () { applyPreset(p[0]); }}
@@ -162,7 +209,8 @@ export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' })
             <button onClick={function () { setOpen(false); }}
               style={{ fontSize: 11.5, fontWeight: 700, color: K.brand, background: "transparent", border: "none", cursor: "pointer" }}>{t('Done')}</button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
