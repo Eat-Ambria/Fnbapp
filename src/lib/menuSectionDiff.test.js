@@ -9,6 +9,8 @@ import {
   groupSectionDiffByDept,
   groupSectionDiffByPackageSection,
   classifyEventMenuData,
+  classifyPkgWeddingOnlyDishNames,
+  stripWeddingOnlyCatalogueIds,
 } from './menuSectionDiff.js';
 
 var SALES_DEPTS = [{ id: 'kit' }, { id: 'svc' }, { id: 'bev' }];
@@ -211,5 +213,78 @@ describe('classifyEventMenuData', function () {
   it('tiers an initialized event with unplaced dishes as "partial", else "full"', function () {
     expect(classifyEventMenuData({ pkgName: 'X', eventItemsInitialized: true, itemCount: 5, unplacedCount: 2 }).tier).toBe('partial');
     expect(classifyEventMenuData({ pkgName: 'X', eventItemsInitialized: true, itemCount: 5, unplacedCount: 0 }).tier).toBe('full');
+  });
+});
+
+describe('classifyPkgWeddingOnlyDishNames', function () {
+  it('exclusive: a dish ONLY ever listed under Assembly Menu/Phera Menu in this package', function () {
+    var secs = [{ name: 'Assembly Menu', dishes: ['Finger Sandwiches'] }];
+    var out = classifyPkgWeddingOnlyDishNames(secs);
+    expect(out.exclusive).toEqual({ 'Finger Sandwiches': true });
+    expect(out.multiHome).toEqual({});
+  });
+
+  it('multiHome: a dish ALSO listed under a different section of the same package', function () {
+    var secs = [
+      { name: 'Assembly Menu', dishes: ['Mineral Water 250ml'] },
+      { name: 'Beverages', dishes: ['Mineral Water 250ml'] },
+    ];
+    var out = classifyPkgWeddingOnlyDishNames(secs);
+    expect(out.exclusive).toEqual({});
+    expect(out.multiHome).toEqual({ 'Mineral Water 250ml': true });
+  });
+
+  it('checks subsections too, on both the wedding-only side and the "other section" side', function () {
+    var secs = [
+      { name: 'Starters', dishes: [], subsections: [{ name: 'Phera Menu', dishes: ['Namak Pare'] }] },
+      { name: 'Snacks', dishes: [], subsections: [{ name: 'Namkeen', dishes: ['Namak Pare'] }] },
+    ];
+    var out = classifyPkgWeddingOnlyDishNames(secs);
+    expect(out.multiHome).toEqual({ 'Namak Pare': true });
+  });
+
+  it('a dish never listed under Assembly Menu/Phera Menu at all appears in neither set', function () {
+    var secs = [{ name: 'Beverages', dishes: ['Cappuccino'] }];
+    var out = classifyPkgWeddingOnlyDishNames(secs);
+    expect(out.exclusive).toEqual({});
+    expect(out.multiHome).toEqual({});
+  });
+});
+
+describe('stripWeddingOnlyCatalogueIds', function () {
+  var catSecs = [
+    { id: 'cat-assembly', name: 'Assembly Menu' },
+    { id: 'cat-bev', name: 'Beverages' },
+  ];
+  var pkgSecsForInfo = [
+    { name: 'Assembly Menu', catalogue_section_id: 'cat-assembly', dishes: ['Mineral Water 250ml'] },
+    { name: 'Beverages', catalogue_section_id: 'cat-bev', dishes: ['Mineral Water 250ml'] },
+  ];
+  var info = buildPkgCatalogueInfoByCatId(pkgSecsForInfo, catSecs);
+  var rawByDish = buildCatalogueIdsByPkgDishName(info);
+
+  it('drops the Assembly Menu/Phera Menu catalogue id from a multi-home dish, keeping its other native id', function () {
+    var out = stripWeddingOnlyCatalogueIds(rawByDish, info, 'Corporate');
+    expect(out['Mineral Water 250ml']).toEqual(['cat-bev']);
+  });
+
+  it('is a pure no-op passthrough for a Wedding event', function () {
+    var out = stripWeddingOnlyCatalogueIds(rawByDish, info, 'Wedding');
+    expect(out).toBe(rawByDish);
+  });
+
+  it('is a pure no-op passthrough when no eventType is passed at all', function () {
+    var out = stripWeddingOnlyCatalogueIds(rawByDish, info, undefined);
+    expect(out).toBe(rawByDish);
+  });
+
+  it('drops a dish entirely (no key at all) when its ONLY native id was the wedding-only one', function () {
+    var exclusiveInfo = buildPkgCatalogueInfoByCatId(
+      [{ name: 'Assembly Menu', catalogue_section_id: 'cat-assembly', dishes: ['Finger Sandwiches'] }],
+      catSecs
+    );
+    var exclusiveByDish = buildCatalogueIdsByPkgDishName(exclusiveInfo);
+    var out = stripWeddingOnlyCatalogueIds(exclusiveByDish, exclusiveInfo, 'Corporate');
+    expect(Object.prototype.hasOwnProperty.call(out, 'Finger Sandwiches')).toBe(false);
   });
 });

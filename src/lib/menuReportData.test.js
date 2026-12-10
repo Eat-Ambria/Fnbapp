@@ -92,6 +92,44 @@ describe('computeEventReport', function () {
       ],
     });
   });
+
+  it('non-Wedding events never virtual-seed a multi-home dish\'s placement at Assembly Menu — only its real other section, matching the live editor\'s stripWeddingOnlyCatalogueIds', function () {
+    var catalogueSectionsWithAssembly = catalogueSections.concat([{ id: 'assembly', name: 'Assembly Menu' }, { id: 'bev', name: 'Beverages' }]);
+    hydrateMenuPackages({ 'Wedding Pkg': ['Mineral Water 250ml'] });
+    hydrateMenuPackageSections({
+      'Wedding Pkg': [
+        { name: 'Assembly Menu', catalogue_section_id: 'assembly', dishes: ['Mineral Water 250ml'] },
+        { name: 'Beverages', catalogue_section_id: 'bev', dishes: ['Mineral Water 250ml'] },
+      ],
+    });
+    var items = [{ event_id: 'E6', dish_name: 'Mineral Water 250ml' }];
+
+    var corporate = computeEventReport(
+      { id: 'E6', type: 'Corporate', menu_package: 'Wedding Pkg', event_items_initialized: true },
+      { items: items, placements: [], catalogueSections: catalogueSectionsWithAssembly }
+    );
+    var assemblySectionCorporate = corporate.diff.sections.find(function (s) { return s.label === 'Assembly Menu'; });
+    var bevSectionCorporate = corporate.diff.sections.find(function (s) { return s.label === 'Beverages'; });
+    expect(assemblySectionCorporate.removed).toEqual(['Mineral Water 250ml']);
+    expect(bevSectionCorporate.added).toEqual([]);
+    expect(bevSectionCorporate.removed).toEqual([]);
+
+    var wedding = computeEventReport(
+      { id: 'E6', type: 'Wedding', menu_package: 'Wedding Pkg', event_items_initialized: true },
+      { items: items, placements: [], catalogueSections: catalogueSectionsWithAssembly }
+    );
+    var assemblySectionWedding = wedding.diff.sections.find(function (s) { return s.label === 'Assembly Menu'; });
+    expect(assemblySectionWedding.removed).toEqual([]);
+
+    // Restore for any later test in this file.
+    hydrateMenuPackages({ 'Test Package': ['Tomato Soup', 'Dal Makhani'] });
+    hydrateMenuPackageSections({
+      'Test Package': [
+        { name: 'Soup Station', catalogue_section_id: 'soup', dishes: ['Tomato Soup'] },
+        { name: 'Indian Main Course', catalogue_section_id: 'mains', dishes: ['Dal Makhani'] },
+      ],
+    });
+  });
 });
 
 describe('quickClassifyEvent', function () {

@@ -50,6 +50,70 @@ export function buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId) {
   return out;
 }
 
+// ── Wedding-only section classification (Assembly Menu / Phera Menu) ────
+// A package's own "Assembly Menu"/"Phera Menu" section (top-level or
+// subsection, case/whitespace-insensitive name match) is a DISPLAY GROUPING
+// specific to this one package — a dish can appear there AND, independently,
+// under a totally different section of the SAME package (e.g. "Mineral
+// Water 250ml" grouped under both "Assembly Menu" and this package's own
+// "Beverages"/"Mineral Water" section) since it's a real wedding-counter
+// item that also happens to be a normal catering staple. For a non-Wedding
+// event that dish has a real OTHER home in this package — only its Assembly/
+// Phera placement should disappear, not the dish itself (user-reported,
+// 2026-12-10: the first version of this rule dropped the dish everywhere,
+// stripping it out of Beverages/Tea/Coffee too, just because it also sits
+// in Assembly Menu).
+// `exclusive`: dish names that ONLY ever appear under Assembly Menu/Phera
+// Menu in this package — nowhere else to live, so filterAutoSeedable drops
+// them from event_items entirely for a non-Wedding event (same as before).
+// `multiHome`: dish names that ALSO appear under some other section of this
+// same package — stays selected; only its placement at the real Assembly
+// Menu/Phera Menu catalogue id is suppressed, via stripWeddingOnlyCatalogueIds
+// below, while its other section's placement is seeded/kept normally.
+var WEDDING_ONLY_SECTION_NAMES = { 'assembly menu': true, 'phera menu': true };
+export function classifyPkgWeddingOnlyDishNames(pkgSecs) {
+  var weddingNames = {}, otherNames = {};
+  function visit(sec) {
+    var n = (sec && sec.name || '').toLowerCase().trim();
+    var isWedding = !!WEDDING_ONLY_SECTION_NAMES[n];
+    (sec.dishes || []).forEach(function (d) {
+      if (!d) return;
+      if (isWedding) weddingNames[d] = true; else otherNames[d] = true;
+    });
+  }
+  (pkgSecs || []).forEach(function (sec) {
+    visit(sec);
+    (sec.subsections || []).forEach(visit);
+  });
+  var exclusive = {}, multiHome = {};
+  Object.keys(weddingNames).forEach(function (name) {
+    if (otherNames[name]) multiHome[name] = true; else exclusive[name] = true;
+  });
+  return { exclusive: exclusive, multiHome: multiHome };
+}
+
+// For a non-Wedding event, drops the real catalogue id(s) that resolve to
+// "Assembly Menu"/"Phera Menu" in THIS package's own section list out of
+// every dish's native-id array — so a multi-home dish (see above) still
+// seeds/keeps its placement at its OTHER native id(s), just never at the
+// wedding-only one(s). A pure no-op passthrough for a Wedding event (or no
+// eventType at all — Proposals have no function-type concept yet).
+export function stripWeddingOnlyCatalogueIds(catalogueIdsByPkgDishName, pkgCatalogueInfoByCatId, eventType) {
+  if (!eventType || eventType === 'Wedding') return catalogueIdsByPkgDishName;
+  var weddingCatIds = {};
+  Object.keys(pkgCatalogueInfoByCatId || {}).forEach(function (catId) {
+    var n = (pkgCatalogueInfoByCatId[catId].name || '').toLowerCase().trim();
+    if (WEDDING_ONLY_SECTION_NAMES[n]) weddingCatIds[catId] = true;
+  });
+  if (Object.keys(weddingCatIds).length === 0) return catalogueIdsByPkgDishName;
+  var out = {};
+  Object.keys(catalogueIdsByPkgDishName || {}).forEach(function (name) {
+    var filtered = catalogueIdsByPkgDishName[name].filter(function (id) { return !weddingCatIds[id]; });
+    if (filtered.length > 0) out[name] = filtered;
+  });
+  return out;
+}
+
 // ── No-auto-select dish names ────────────────────────────────────────────
 // A pick-some-of-many section (Soup Station: pick 2-3 of 8-10) or an
 // individually-flagged either-or dish has no single "default" — an unpicked

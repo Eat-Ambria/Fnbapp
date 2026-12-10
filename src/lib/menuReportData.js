@@ -12,7 +12,7 @@ import { MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES } from '../data/m
 import {
   buildPkgCatalogueInfoByCatId, buildNoAutoSelectDishNames, buildCatalogueIdsByPkgDishName,
   unplacedDishNames, placementRowsToSeed, computeSectionDiffEntries, groupSectionDiffByPackageSection,
-  classifyEventMenuData,
+  classifyEventMenuData, stripWeddingOnlyCatalogueIds,
 } from './menuSectionDiff.js';
 
 // Same select list EventMenuBuilderView.jsx's own `sections` state uses — one
@@ -127,7 +127,14 @@ export function computeEventReport(event, data) {
   }
 
   var pkgCatalogueInfoByCatId = buildPkgCatalogueInfoByCatId(pkgSecs, catalogueSections);
-  var catalogueIdsByPkgDishName = buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId);
+  // Same non-Wedding Assembly Menu/Phera Menu stripping EventMenuBuilderView.jsx's
+  // live editor applies — otherwise this report's virtual seed (below, for a
+  // dish selected but never actually opened/placed live yet) would place a
+  // multi-home dish at its wedding-only catalogue id too, showing it as
+  // present when the live Function Plan would never actually place it there.
+  var catalogueIdsByPkgDishName = stripWeddingOnlyCatalogueIds(
+    buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId), pkgCatalogueInfoByCatId, event.type
+  );
   var allDishes = getAllDishes({ includeInactive: true });
   var noAutoSelectDishNames = buildNoAutoSelectDishNames(catalogueSections, allDishes, MENU_PACKAGE_NO_AUTO_OVERRIDES[pkgName] || {});
 

@@ -29,7 +29,7 @@ import { getAllDishes } from '../data/recipeData.js';
 import { MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { normalizeOverrideIds, normalizeExcludedIds, excludeMarkerFor } from './catalogueSection.js';
 import { fetchDishNamesInSections } from './dishSections.js';
-import { placementRowsToSeed } from './menuSectionDiff.js';
+import { placementRowsToSeed, classifyPkgWeddingOnlyDishNames } from './menuSectionDiff.js';
 
 // Dishes that should never be bulk-added as package "defaults" — the whole
 // point is that picking one is a deliberate choice, not a formality everyone
@@ -52,46 +52,30 @@ import { placementRowsToSeed } from './menuSectionDiff.js';
 // auto-add in a package that always wants it. See MENU_PACKAGE_NO_AUTO_OVERRIDES
 // (menuPackages.js). The override wins outright, in either direction.
 //
-// `eventType`, when passed and not exactly "Wedding", additionally drops
-// every dish that THIS PACKAGE's own structured section list (menu_packages.
-// sections, MENU_PACKAGE_SECTIONS) places under a section named "Assembly
-// Menu" or "Phera Menu" (wedding-ceremony-specific: guest assembly / the
-// phera ritual) — user-requested, 2026-12-10, corrected same day.
-// Package-scoped on purpose, NOT a catalogue-wide dish_catalogue_sections/
-// dish_section_links tag lookup (the first version of this feature used
-// that and was wrong in practice): a package's own "Assembly Menu"/"Phera
-// Menu" section is a curated DISPLAY GROUPING for that one package (e.g.
-// "Luxury Veg 2027"'s Assembly Menu section includes generic items like
-// "Ginger Tea"/"Cappuccino" that aren't catalogue-tagged Assembly Menu at
-// all), and is NOT the same set as the catalogue tag's global membership
-// (that tag can reach dishes that live under a totally different section in
-// THIS package, e.g. Snacks) — querying the catalogue tag directly excluded
-// dishes the package never even grouped under Assembly/Phera Menu, and
-// could drop a dish out of a DIFFERENT section the package actually placed
-// it in. Reading the package's own section list avoids both: only dishes
-// this specific package itself calls "Assembly Menu"/"Phera Menu" are
-// affected, matching "the package dishes in assembly and phera" per the
-// user's own correction. Includes subsections (same top-or-sub name match
-// menuSectionDiff.js's buildPkgCatalogueInfoByCatId already uses for these
-// same two section names), so a nested "Assembly Menu" subsection is caught
-// too. `eventType` is left undefined by both MenuBuilderView.jsx call sites
-// (Proposals, pre-booking — no function type exists yet), so this rule
-// applies only once a real event's type is known, never retroactively: it
-// changes what a FUTURE seed computes, not anything already in event_items.
-function pkgWeddingOnlySectionNames(pkgName) {
-  var names = {};
-  var pkgSecs = (pkgName && MENU_PACKAGE_SECTIONS[pkgName]) || [];
-  var WANTED = { 'assembly menu': true, 'phera menu': true };
-  function collect(sec) {
-    var n = (sec && sec.name || '').toLowerCase().trim();
-    if (WANTED[n]) (sec.dishes || []).forEach(function(d){ if (d) names[d] = true; });
-  }
-  pkgSecs.forEach(function(sec){
-    collect(sec);
-    (sec.subsections || []).forEach(collect);
-  });
-  return names;
-}
+// `eventType`, when passed and not exactly "Wedding", drops every dish that
+// THIS PACKAGE's own structured section list (menu_packages.sections,
+// MENU_PACKAGE_SECTIONS) places under a section named "Assembly Menu" or
+// "Phera Menu" AND NOWHERE ELSE in the same package — user-requested,
+// 2026-12-10, corrected twice same day. First correction: package-scoped,
+// not a catalogue-wide dish_catalogue_sections/dish_section_links tag
+// lookup (that reached a dish's OTHER package's tag, wrongly excluding a
+// dish this package places under a different section entirely). Second
+// correction: EXCLUSIVE-only, not every dish THIS package's own Assembly
+// Menu/Phera Menu section lists — a dish can appear there AND, separately,
+// under this same package's OWN "Beverages"/"Tea"/etc. section (e.g.
+// "Mineral Water 250ml", a real catering staple that also sits on the
+// wedding assembly counter); dropping the dish outright stripped it out of
+// that other section too. See classifyPkgWeddingOnlyDishNames
+// (menuSectionDiff.js) for the exclusive/multiHome split — only `exclusive`
+// (no other section at all) is dropped here; a `multiHome` dish stays
+// selected as normal, and EventMenuBuilderView.jsx's/menuReportData.js's own
+// stripWeddingOnlyCatalogueIds is what keeps its placement OFF the Assembly
+// Menu/Phera Menu catalogue id specifically, without touching its real
+// placement elsewhere. `eventType` is left undefined by both
+// MenuBuilderView.jsx call sites (Proposals, pre-booking — no function type
+// exists yet), so this rule applies only once a real event's type is known,
+// never retroactively: it changes what a FUTURE seed computes, not anything
+// already in event_items.
 export async function filterAutoSeedable(dishNames, pkgName, eventType) {
   if (!dishNames || dishNames.length === 0) return dishNames || [];
   var secRes = await supabase.from('dish_catalogue_sections').select('id').eq('no_auto_select', true);
@@ -104,7 +88,9 @@ export async function filterAutoSeedable(dishNames, pkgName, eventType) {
     if (d.no_auto_select) dishNoAutoSelect[d.dish_name] = true;
   });
   var overrides = (pkgName && MENU_PACKAGE_NO_AUTO_OVERRIDES[pkgName]) || {};
-  var weddingOnlyNames = (eventType && eventType !== 'Wedding') ? pkgWeddingOnlySectionNames(pkgName) : {};
+  var weddingOnlyNames = (eventType && eventType !== 'Wedding' && pkgName)
+    ? classifyPkgWeddingOnlyDishNames(MENU_PACKAGE_SECTIONS[pkgName] || []).exclusive
+    : {};
   return dishNames.filter(function(name){
     if (weddingOnlyNames[name]) return false;
     if (Object.prototype.hasOwnProperty.call(overrides, name)) return !overrides[name];

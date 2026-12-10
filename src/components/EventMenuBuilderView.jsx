@@ -18,7 +18,7 @@ import { SALES_DEPTS, SALES_DEPT_MAP, ITEM_HAVING_DEPTS, DIET_TAGS, DEFAULT_DIET
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows, dbSubscribe } from '../lib/db.js';
 import * as menuItemOps from '../lib/menuItemOps.js';
-import { buildPkgCatalogueInfoByCatId, buildCatalogueIdsByPkgDishName, buildNoAutoSelectDishNames, unplacedDishNames, computeSectionDiffEntries, groupSectionDiffByDept } from '../lib/menuSectionDiff.js';
+import { buildPkgCatalogueInfoByCatId, buildCatalogueIdsByPkgDishName, buildNoAutoSelectDishNames, unplacedDishNames, computeSectionDiffEntries, groupSectionDiffByDept, stripWeddingOnlyCatalogueIds } from '../lib/menuSectionDiff.js';
 import { resolveDeptForDish as resolveDeptForDishShared, resolveDeptsForDish, buildEventPlacementDeptContext, isKitchenTrackedDept } from '../lib/eventItems.js';
 import { clearKitchenTrackingForRemovedDishes as clearKitchenTrackingForRemovedDishesShared } from '../lib/kitchenDishKey.js';
 import { useMenuItemGrouping } from '../utils/useMenuItemGrouping.js';
@@ -1238,9 +1238,17 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // (loadPackageDefaults) without going through the per-pill
   // onTogglePlacement click — never read for anything else, so there's no
   // risk of this drifting from pkgCatalogueInfoByCatId; it's built from it.
+  // Stripped of the Assembly Menu/Phera Menu catalogue id(s) for a non-
+  // Wedding event (see stripWeddingOnlyCatalogueIds/classifyPkgWeddingOnlyDishNames
+  // in menuSectionDiff.js) — a multi-home dish (also grouped under one of
+  // THIS package's other sections, e.g. "Mineral Water 250ml" under both
+  // Assembly Menu and Beverages) still seeds/keeps its placement at that
+  // other native id; it's only ever placed at the wedding-only one when the
+  // event actually is a Wedding.
   var catalogueIdsByPkgDishName = useMemo(function(){
-    return buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId);
-  }, [pkgCatalogueInfoByCatId]);
+    var raw = buildCatalogueIdsByPkgDishName(pkgCatalogueInfoByCatId);
+    return stripWeddingOnlyCatalogueIds(raw, pkgCatalogueInfoByCatId, event && event.type);
+  }, [pkgCatalogueInfoByCatId, event && event.type]);
 
   // One-time self-heal, same idea as the V79 Kitchen-mirror self-heal
   // above: any dish selected before this session's placement-seeding

@@ -281,6 +281,25 @@ describe('filterAutoSeedable', () => {
       expect(out).toEqual(['Assorted Soft Drinks']);
     });
 
+    it('fix 2: a dish THIS package itself ALSO places under a different, real section (e.g. Beverages) stays selected — only its Assembly/Phera placement should ever disappear, not the dish itself', async () => {
+      // "Mineral Water 250ml" sits under both this package's "Assembly Menu"
+      // AND its own "Beverages" section — a real catering staple that's also
+      // put on the wedding assembly counter. The first version of this rule
+      // dropped it from event_items entirely (reported live: stripped it out
+      // of the Beverage/Mineral Water section too). classifyPkgWeddingOnlyDishNames'
+      // multiHome case means filterAutoSeedable must leave it alone — the
+      // placement-level suppression (stripWeddingOnlyCatalogueIds) is what
+      // keeps it off the Assembly Menu catalogue id specifically, tested in
+      // menuSectionDiff.test.js.
+      MENU_PACKAGE_SECTIONS[PKG_NAME] = [
+        { name: 'Assembly Menu', dishes: ['Mineral Water 250ml'] },
+        { name: 'Beverages', dishes: ['Mineral Water 250ml'] },
+      ];
+      setDishMaster({ 'Mineral Water 250ml': { is_active: true } });
+      const out = await filterAutoSeedable(['Mineral Water 250ml'], PKG_NAME, 'Corporate');
+      expect(out).toEqual(['Mineral Water 250ml']);
+    });
+
     it('a dish not present anywhere in this package\'s own sections at all (no MENU_PACKAGE_SECTIONS entry for this package) is never dropped by this rule', async () => {
       setDishMaster({ 'Finger Sandwiches': { is_active: true } });
       const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
