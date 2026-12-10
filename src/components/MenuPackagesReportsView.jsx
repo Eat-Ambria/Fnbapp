@@ -55,6 +55,23 @@ function tierTone(tier) {
   return 'info';
 }
 
+// Fixed categorical order for the "Plates per package" hero bar's top-5
+// slices — never cycled, per the dataviz convention that identity colors
+// stay stable regardless of which packages a filter leaves in the running.
+// Status tones (ok/warn/danger/info) are reserved and deliberately excluded;
+// a 6th+ package always lumps into "Other" in K.idle grey.
+var PKG_HERO_COLORS = [K.accent, K.teal, K.gold, K.sage, K.brand];
+
+// "Weekday, D Mon YYYY" group header for the Functions list — the date
+// string is already a plain YYYY-MM-DD (localDateStr), so Date.parse's
+// UTC-midnight interpretation of a date-only string formatted back out
+// through an explicit Asia/Kolkata timeZone never shifts the calendar day,
+// unlike relying on the browser's own local timezone would.
+function dateGroupLabel(dateStr) {
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '';
+  return new Date(dateStr).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+}
+
 export function MenuPackagesReportsView({ lang = "en", currentUser = null, events = [] }) {
   var T2 = useMemo(function () { return function (s) { return T(s, lang); }; }, [lang]);
 
@@ -74,6 +91,8 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   var [page, setPage] = useState(0);
   var [searchQuery, setSearchQuery] = useState('');
   var [selectedEvent, setSelectedEvent] = useState(null);
+  var [pkgListExpanded, setPkgListExpanded] = useState(false);
+  var [sectionQuery, setSectionQuery] = useState('');
 
   var [catalogueSections, setCatalogueSections] = useState([]);
   var [sectionsLoaded, setSectionsLoaded] = useState(false);
@@ -161,6 +180,23 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return rows;
   }, [filtered, T2]);
 
+  // Top 5 packages get their own identity color in the hero bar; everything
+  // past that lumps into one "Other" slice so a long tail of packages never
+  // forces a 6th+ hue into the fixed categorical order.
+  var pkgHero = useMemo(function () {
+    var top = pkgAgg.slice(0, 5);
+    var rest = pkgAgg.slice(5);
+    var restPlates = rest.reduce(function (s, r) { return s + r.plates; }, 0);
+    var restPct = rest.reduce(function (s, r) { return s + r.pct; }, 0);
+    var slices = top.map(function (r, i) {
+      return { name: r.name, plates: r.plates, pct: r.pct, color: PKG_HERO_COLORS[i] };
+    });
+    if (rest.length > 0) {
+      slices.push({ name: T2('Other') + ' (' + rest.length + ')', plates: restPlates, pct: restPct, color: K.idle });
+    }
+    return slices;
+  }, [pkgAgg, T2]);
+
   // ── Dishes added/removed per menu (package) section, for a financial year ──
   // Indian FY: Apr 1–Mar 31. fyOffset 0 is the FY containing today; the panel
   // steps ± one FY at a time. Independent of the page's own From/To `range`
@@ -237,6 +273,16 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return { rows: rows, maxVal: maxVal, totalAdded: totalAdded, totalRemoved: totalRemoved, diffableCount: diffableCount };
   }, [fySectionDiffableEvents, menuCache, catalogueSections, sectionsLoaded]);
 
+  // Free-text filter over the FY section-churn list only — scoped the same
+  // way the Functions search box is scoped to that list alone (see
+  // searchedList above): narrowing this never touches the KPIs or the
+  // "Biggest movers" hero, which always reflect every section in the FY.
+  var sectionRowsFiltered = useMemo(function () {
+    var q = sectionQuery.trim().toLowerCase();
+    if (!q) return fySectionAgg.rows;
+    return fySectionAgg.rows.filter(function (r) { return r.label.toLowerCase().indexOf(q) !== -1; });
+  }, [fySectionAgg.rows, sectionQuery]);
+
   // "Not diffable" has two real causes, not one: an Items tab that was never
   // opened (never fetched at all), AND a function that WAS fetched but still
   // produced no diff (computeEventReport returns diff:null for "no package"
@@ -295,6 +341,23 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   var pageRows = useMemo(function () {
     return searchedList.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   }, [searchedList, safePage]);
+
+  // Group the current page's rows by date for the grouped-by-date table
+  // below. sortedList orders by distance-from-today with date as the tie
+  // breaker, so every row sharing a date is already contiguous — this just
+  // clusters them, it never re-sorts pageRows.
+  var pageGroups = useMemo(function () {
+    var groups = [];
+    var cur = null;
+    pageRows.forEach(function (e) {
+      if (!cur || cur.date !== e.date) {
+        cur = { date: e.date, rows: [] };
+        groups.push(cur);
+      }
+      cur.rows.push(e);
+    });
+    return groups;
+  }, [pageRows]);
 
   // quickClassifyEvent is the EXACT SAME function computeEventReport's own
   // !event_items_initialized branch calls — so this quick, no-fetch badge
@@ -410,35 +473,68 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
 
       {/* ── Plates per package ───────────────────────────────────── */}
       <KPanel title={T2('Plates per package')} icon="chart" collapsible>
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr>
-                {[T2('Package'), T2('Functions'), T2('Plates'), T2('% of plates'), T2('Avg pax')].map(function (h, i) {
-                  return <th key={i} style={{ textAlign: i === 0 ? "left" : "right", padding: "10px 16px", borderBottom: "1px solid " + K.line, color: K.textMuted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
+        {pkgAgg.length === 0 ? (
+          <div style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</div>
+        ) : (
+          <>
+            {/* hero: top 5 + Other, the mix at a glance */}
+            <div style={{ padding: "16px 20px 4px" }}>
+              <div style={{ display: "flex", height: 28, borderRadius: 7, overflow: "hidden", gap: 2 }}>
+                {pkgHero.map(function (s, i) {
+                  return (
+                    <div key={i} title={s.name + ' — ' + s.plates.toLocaleString('en-IN') + ' (' + s.pct.toFixed(1) + '%)'}
+                      style={{
+                        width: Math.max(s.pct, 0.6) + '%', background: s.color, display: "flex", alignItems: "center",
+                        justifyContent: s.pct >= 10 ? "flex-start" : "center", paddingLeft: s.pct >= 10 ? 10 : 0,
+                        color: "#fff", fontSize: s.pct >= 10 ? 12 : 10.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden",
+                      }}>
+                      {s.pct >= 6 ? s.pct.toFixed(1) + '%' : ''}
+                    </div>
+                  );
                 })}
-              </tr>
-            </thead>
-            <tbody>
-              {pkgAgg.length === 0 && (
-                <tr><td colSpan={5} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</td></tr>
-              )}
-              {pkgAgg.map(function (r) {
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 16, padding: "10px 2px 16px", fontSize: 12, color: K.textMuted }}>
+                {pkgHero.map(function (s, i) {
+                  return (
+                    <span key={i}>
+                      <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: s.color, marginRight: 5 }} />
+                      {s.name} — {s.plates.toLocaleString('en-IN')}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ranked list: every package, one hue, click to filter — same
+                row-click behavior the old table had */}
+            <div style={{ borderTop: "1px solid " + K.lineSoft, padding: "6px 8px 14px" }}>
+              {(pkgListExpanded ? pkgAgg : pkgAgg.slice(0, 8)).map(function (r) {
                 var on = pkgFilter === r.name;
+                var widthPct = pkgAgg[0].plates ? (r.plates / pkgAgg[0].plates) * 100 : 0;
                 return (
-                  <tr key={r.name} onClick={function () { setPkgFilter(on ? null : r.name); }}
-                    style={{ cursor: "pointer", background: on ? K.accentSoft : "transparent" }}>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, fontWeight: 600, color: K.text }}>{r.name}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{r.functions}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{r.plates.toLocaleString('en-IN')}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textMuted, fontVariantNumeric: "tabular-nums" }}>{r.pct.toFixed(1)}%</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textMuted, fontVariantNumeric: "tabular-nums" }}>{r.avgPax}</td>
-                  </tr>
+                  <div key={r.name} onClick={function () { setPkgFilter(on ? null : r.name); }}
+                    style={{ display: "grid", gridTemplateColumns: "200px 1fr 220px", alignItems: "center", gap: 14, padding: "7px 12px", borderRadius: 8, cursor: "pointer", background: on ? K.accentSoft : "transparent" }}>
+                    <div title={r.name} style={{ fontSize: 13, fontWeight: 600, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
+                    <div style={{ height: 14, background: K.lineSoft, borderRadius: 999, overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: widthPct + '%', background: K.accent, borderRadius: 999 }} />
+                    </div>
+                    <div style={{ textAlign: "right", fontSize: 12.5, color: K.textMuted, fontVariantNumeric: "tabular-nums" }}>
+                      <b style={{ color: K.text }}>{r.plates.toLocaleString('en-IN')}</b> · {r.pct.toFixed(1)}% · {r.functions} {T2('functions')} · {T2('avg pax')} {r.avgPax}
+                    </div>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+              {pkgAgg.length > 8 && (
+                <div style={{ textAlign: "center", paddingTop: 6 }}>
+                  <button onClick={function () { setPkgListExpanded(!pkgListExpanded); }}
+                    style={{ border: "none", background: "none", color: K.accent, fontSize: 12.5, fontWeight: 700, cursor: "pointer", padding: 6 }}>
+                    {pkgListExpanded ? T2('Show less') : T2('Show') + ' ' + (pkgAgg.length - 8) + ' ' + T2('more packages')} {pkgListExpanded ? '▴' : '▾'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </KPanel>
 
       {/* ── Dishes added/removed per menu section, for a financial year ── */}
@@ -486,55 +582,89 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                 <KButton size="sm" variant="danger" icon="refresh" onClick={function () { fetchMenusFor(fySectionDiffableEvents.map(function (e) { return e.id; })); }}>{T2('Retry')}</KButton>
               </div>
             )}
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead>
-                  <tr>
-                    {[T2('Menu section'), T2('Added'), T2('Removed'), T2('Net')].map(function (h, i) {
-                      return <th key={i} style={{ textAlign: i === 0 ? "left" : "right", padding: "10px 20px", borderBottom: "1px solid " + K.line, color: K.textFaint, fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {fySectionAgg.rows.length === 0 && (
-                    <tr><td colSpan={4} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>
-                      {!sectionsLoaded
-                        ? (sectionsError ? T2('Dish catalogue unavailable — see the notice above.') : T2('Loading…'))
-                        : (fySectionPendingCount > 0 ? T2('Loading…') : T2('No menu changes in this financial year'))}
-                    </td></tr>
+            {fySectionAgg.rows.length === 0 ? (
+              <div style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>
+                {!sectionsLoaded
+                  ? (sectionsError ? T2('Dish catalogue unavailable — see the notice above.') : T2('Loading…'))
+                  : (fySectionPendingCount > 0 ? T2('Loading…') : T2('No menu changes in this financial year'))}
+              </div>
+            ) : (
+              <>
+                {/* biggest movers: hero small-multiples, so a long section list
+                    always leads with the handful that actually matter */}
+                {fySectionAgg.rows.length > 6 && (
+                  <>
+                    <div style={{ padding: "2px 20px 4px", fontSize: 11, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", color: K.textFaint }}>
+                      {T2('Biggest movers')} — 6 {T2('of')} {fySectionAgg.rows.length}
+                    </div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, padding: "6px 20px 16px" }}>
+                      {fySectionAgg.rows.slice(0, 6).map(function (r) {
+                        var net = r.added - r.removed;
+                        return (
+                          <div key={r.label} style={{ border: "1px solid " + K.line, borderRadius: 10, padding: "10px 12px", background: K.surface }}>
+                            <div title={r.label} style={{ fontSize: 11.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.label}</div>
+                            <div style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", margin: "8px 0 6px", background: K.lineSoft }}>
+                              <div style={{ width: (r.removed / fySectionAgg.maxVal * 50) + '%', background: K.danger }} />
+                              <div style={{ width: (r.added / fySectionAgg.maxVal * 50) + '%', background: K.ok, marginLeft: "auto" }} />
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger) }}>{net > 0 ? '+' : ''}{net}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
+                {/* search, scoped to this panel only — same pattern as the
+                    Functions list's own search box below */}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 20px", borderTop: fySectionAgg.rows.length > 6 ? "1px solid " + K.lineSoft : "none", background: K.surfaceAlt }}>
+                  <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                    <span style={{ position: "absolute", left: 10, display: "flex", color: K.textFaint, pointerEvents: "none" }}>
+                      <Icon name="search" size={12} strokeWidth={1.9} />
+                    </span>
+                    <input value={sectionQuery} onChange={function (e) { setSectionQuery(e.target.value); }}
+                      placeholder={T2('Search section…')}
+                      style={{ width: 200, padding: "6px 10px 6px 28px", borderRadius: 8, border: "1px solid " + K.lineStrong, background: K.surface, color: K.text, fontSize: 12.5, fontWeight: 600, fontFamily: K.fontBody }} />
+                  </span>
+                  <div style={{ marginLeft: "auto", fontSize: 11.5, color: K.textFaint, fontWeight: 600 }}>
+                    {sectionRowsFiltered.length} / {fySectionAgg.rows.length} {T2('sections')}
+                  </div>
+                </div>
+
+                {/* every section, one shared scale — bounded + scrollable once
+                    the list gets long enough that an unbounded page would */}
+                <div style={{ maxHeight: fySectionAgg.rows.length > 10 ? 460 : "none", overflowY: fySectionAgg.rows.length > 10 ? "auto" : "visible", padding: "4px 20px 8px" }}>
+                  {sectionRowsFiltered.length === 0 && (
+                    <div style={{ padding: 20, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No section matches that search')}</div>
                   )}
-                  {fySectionAgg.rows.map(function (r) {
+                  {sectionRowsFiltered.map(function (r) {
                     var net = r.added - r.removed;
                     return (
-                      <tr key={r.label}
+                      <div key={r.label}
                         onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
-                        onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
-                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft, fontWeight: 700, color: K.text, whiteSpace: "nowrap" }}>{r.label}</td>
-                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
-                            <div style={{ width: 90, height: 7, borderRadius: 999, background: K.lineSoft, overflow: "hidden", flexShrink: 0 }}>
-                              <div style={{ height: "100%", borderRadius: 999, background: K.ok, width: Math.round((r.added / fySectionAgg.maxVal) * 100) + '%' }} />
-                            </div>
-                            <span style={{ fontWeight: 700, color: K.ok, width: 32, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>+{r.added}</span>
-                          </div>
-                        </td>
-                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
-                            <div style={{ width: 90, height: 7, borderRadius: 999, background: K.lineSoft, overflow: "hidden", flexShrink: 0 }}>
-                              <div style={{ height: "100%", borderRadius: 999, background: K.danger, width: Math.round((r.removed / fySectionAgg.maxVal) * 100) + '%' }} />
-                            </div>
-                            <span style={{ fontWeight: 700, color: K.danger, width: 32, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{'−'}{r.removed}</span>
-                          </div>
-                        </td>
-                        <td style={{ padding: "11px 20px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right" }}>
-                          <KPill toneName={net === 0 ? 'idle' : (net > 0 ? 'ok' : 'danger')} size="sm">{net > 0 ? '+' : ''}{net}</KPill>
-                        </td>
-                      </tr>
+                        onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}
+                        style={{ display: "grid", gridTemplateColumns: "190px 1fr 1fr 60px", alignItems: "center", gap: 0, padding: "6px 8px", borderRadius: 6, borderBottom: "1px solid " + K.lineSoft }}>
+                        <div title={r.label} style={{ fontSize: 12.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", paddingRight: 8 }}>{r.label}</div>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                          <div style={{ height: 8, width: (r.removed / fySectionAgg.maxVal * 100) + '%', background: K.danger, borderRadius: "3px 0 0 3px" }} />
+                        </div>
+                        <div>
+                          <div style={{ height: 8, width: (r.added / fySectionAgg.maxVal * 100) + '%', background: K.ok, borderRadius: "0 3px 3px 0" }} />
+                        </div>
+                        <div style={{ textAlign: "right", fontSize: 12, fontWeight: 700, color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger), fontVariantNumeric: "tabular-nums" }}>
+                          {net > 0 ? '+' : ''}{net}
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </div>
+
+                <div style={{ display: "flex", justifyContent: "center", gap: 18, padding: "10px 20px 4px", fontSize: 11.5, color: K.textMuted }}>
+                  <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: K.danger, marginRight: 5 }} />{T2('Removed')}</span>
+                  <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: K.ok, marginRight: 5 }} />{T2('Added')}</span>
+                </div>
+              </>
+            )}
           </>
         )}
 
@@ -597,55 +727,65 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
               <tr>
-                {[T2('Date'), T2('Guest'), T2('Venue'), T2('Pax'), T2('Package'), T2('Sales person'), T2('Data quality')].map(function (h, i) {
-                  return <th key={i} style={{ textAlign: i === 3 ? "right" : "left", padding: "10px 16px", borderBottom: "1px solid " + K.line, color: K.textMuted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
+                {[T2('Guest'), T2('Venue'), T2('Pax'), T2('Package'), T2('Sales person'), T2('Data quality')].map(function (h, i) {
+                  return <th key={i} style={{ textAlign: i === 2 ? "right" : "left", padding: "10px 16px", borderBottom: "1px solid " + K.line, color: K.textMuted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
                 })}
               </tr>
             </thead>
             <tbody>
               {pageRows.length === 0 && (
-                <tr><td colSpan={7} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</td></tr>
+                <tr><td colSpan={6} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</td></tr>
               )}
-              {pageRows.map(function (e) {
-                var pkgName = resolvePkgName(e.menu_package || e.menuPackage);
-                var sp = salesPersonBucket(e);
-                var report = pageReports[e.id] || null;
-                var qt = quickTier(e);
-                var counts = report ? diffCounts(report.diff) : null;
+              {pageGroups.map(function (g) {
                 return (
-                  <tr key={e.id} onClick={function () { openEvent(e); }} style={{ cursor: "pointer" }}
-                    onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
-                    onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody, whiteSpace: "nowrap" }}>{e.date}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.text, fontWeight: 600 }}>
-                      {e.guest || T2('Function')}
-                      {e.lms_missing_since && <span style={{ marginLeft: 7 }}><KPill toneName="danger" size="sm">{T2('Possibly cancelled')}</KPill></span>}
-                    </td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{e.venue || ''}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{e.pax || 0}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{pkgName || <span style={{ color: K.textFaint }}>{T2('No package')}</span>}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{sp.label}</td>
-                    <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft }}>
-                      {report ? (
-                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                          <KPill toneName={tierTone(report.classification.tier)} size="sm">{report.classification.label}</KPill>
-                          {(counts.added > 0 || counts.removed > 0) && (
-                            <span style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                              {counts.added > 0 && <span style={{ color: K.ok }}>+{counts.added}</span>}
-                              {counts.added > 0 && counts.removed > 0 && ' / '}
-                              {counts.removed > 0 && <span style={{ color: K.danger }}>-{counts.removed}</span>}
-                            </span>
-                          )}
-                        </div>
-                      ) : qt ? (
-                        <KPill toneName={tierTone(qt.tier)} size="sm">{qt.label}</KPill>
-                      ) : failedIds[e.id] ? (
-                        <span style={{ fontSize: 11.5, color: K.danger }}>{T2('Couldn’t load — tap “Load menu changes” to retry')}</span>
-                      ) : (
-                        <span style={{ fontSize: 11.5, color: K.textFaint }}>{loadingIds[e.id] ? T2('Loading…') : T2('Tap “Load menu changes”')}</span>
-                      )}
-                    </td>
-                  </tr>
+                  <React.Fragment key={g.date}>
+                    <tr>
+                      <td colSpan={6} style={{ padding: "10px 16px 5px", fontSize: 11, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", color: K.textFaint, background: K.surfaceAlt, borderBottom: "1px solid " + K.lineSoft }}>
+                        {dateGroupLabel(g.date)} — {g.rows.length} {g.rows.length === 1 ? T2('function') : T2('functions')}
+                      </td>
+                    </tr>
+                    {g.rows.map(function (e) {
+                      var pkgName = resolvePkgName(e.menu_package || e.menuPackage);
+                      var sp = salesPersonBucket(e);
+                      var report = pageReports[e.id] || null;
+                      var qt = quickTier(e);
+                      var counts = report ? diffCounts(report.diff) : null;
+                      return (
+                        <tr key={e.id} onClick={function () { openEvent(e); }} style={{ cursor: "pointer" }}
+                          onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
+                          onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.text, fontWeight: 600 }}>
+                            {e.guest || T2('Function')}
+                            {e.lms_missing_since && <span style={{ marginLeft: 7 }}><KPill toneName="danger" size="sm">{T2('Possibly cancelled')}</KPill></span>}
+                          </td>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{e.venue || ''}</td>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{e.pax || 0}</td>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{pkgName || <span style={{ color: K.textFaint }}>{T2('No package')}</span>}</td>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{sp.label}</td>
+                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft }}>
+                            {report ? (
+                              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                <KPill toneName={tierTone(report.classification.tier)} size="sm">{report.classification.label}</KPill>
+                                {(counts.added > 0 || counts.removed > 0) && (
+                                  <span style={{ fontSize: 11, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+                                    {counts.added > 0 && <span style={{ color: K.ok }}>+{counts.added}</span>}
+                                    {counts.added > 0 && counts.removed > 0 && ' / '}
+                                    {counts.removed > 0 && <span style={{ color: K.danger }}>-{counts.removed}</span>}
+                                  </span>
+                                )}
+                              </div>
+                            ) : qt ? (
+                              <KPill toneName={tierTone(qt.tier)} size="sm">{qt.label}</KPill>
+                            ) : failedIds[e.id] ? (
+                              <span style={{ fontSize: 11.5, color: K.danger }}>{T2('Couldn’t load — tap “Load menu changes” to retry')}</span>
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: K.textFaint }}>{loadingIds[e.id] ? T2('Loading…') : T2('Tap “Load menu changes”')}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
                 );
               })}
             </tbody>
