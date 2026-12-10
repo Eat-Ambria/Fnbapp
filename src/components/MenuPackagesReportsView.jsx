@@ -490,7 +490,12 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       </div>
 
       {/* ── Plates per package ───────────────────────────────────── */}
-      <KPanel title={T2('Plates per package')} icon="chart" collapsible
+      {/* art disabled: this panel's row count tracks live filters (date range,
+          package click) and can collapse to just a couple of short rows, at
+          which point KPanel's corner watermark (anchored to the panel's own
+          bottom-left/top-right, not the content) overlaps the text instead of
+          sitting in empty margin — see KitchenUI.jsx's kh-cardart. */}
+      <KPanel title={T2('Plates per package')} icon="chart" collapsible art={false}
         right={<ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} align="right" />}>
         {pkgAgg.length === 0 ? (
           <div style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</div>
@@ -557,7 +562,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       </KPanel>
 
       {/* ── Dishes added/removed per menu section, for a financial year ── */}
-      <KPanel title={T2('Dishes added/removed per menu section')} icon="chart" collapsible
+      <KPanel title={T2('Dishes added/removed per menu section')} icon="chart" collapsible art={false}
         right={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <ReportDateRangeCalendar value={sectionRange} onChange={setSectionRange} T2={T2} align="right" />
