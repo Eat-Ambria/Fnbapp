@@ -43,7 +43,13 @@ function monthGrid(viewYear, viewMonth) {
 }
 
 // value: { from, to } (both YYYY-MM-DD). onChange({from,to}).
-export function ReportDateRangeCalendar({ value, onChange, T2 }) {
+// align: 'left' (default) anchors the popover's left edge to the button,
+// opening rightward — fine when the button sits near the left of its row
+// (the Functions panel's filter bar). align: 'right' anchors the popover's
+// right edge instead, opening leftward — for a button placed at the right
+// edge of a panel header (Plates per package / FY section-churn panels),
+// where opening rightward would run the fixed-290px popover off-screen.
+export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' }) {
   var t = T2 || function (s) { return s; };
   var [open, setOpen] = useState(false);
   var today = localDateStr(new Date());
@@ -106,9 +112,9 @@ export function ReportDateRangeCalendar({ value, onChange, T2 }) {
         <Icon name="chevronD" size={13} strokeWidth={2} />
       </button>
       {open && (
-        <div style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 40,
+        <div style={Object.assign({ position: "absolute", top: "calc(100% + 6px)", zIndex: 40,
           background: K.surface, border: "1px solid " + K.line, borderRadius: 14, boxShadow: K.shadowLift,
-          padding: 14, width: 290 }}>
+          padding: 14, width: 290 }, align === 'right' ? { right: 0 } : { left: 0 })}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
             {[['thisMonth', 'This month'], ['last30', 'Last 30 days'], ['next30', 'Next 30 days'], ['thisFY', 'This FY']].map(function (p) {
               return <button key={p[0]} onClick={function () { applyPreset(p[0]); }}

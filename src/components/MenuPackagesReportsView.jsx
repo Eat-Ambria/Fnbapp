@@ -491,7 +491,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
 
       {/* ── Plates per package ───────────────────────────────────── */}
       <KPanel title={T2('Plates per package')} icon="chart" collapsible
-        right={<ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} />}>
+        right={<ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} align="right" />}>
         {pkgAgg.length === 0 ? (
           <div style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</div>
         ) : (
@@ -560,7 +560,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       <KPanel title={T2('Dishes added/removed per menu section')} icon="chart" collapsible
         right={
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <ReportDateRangeCalendar value={sectionRange} onChange={setSectionRange} T2={T2} />
+            <ReportDateRangeCalendar value={sectionRange} onChange={setSectionRange} T2={T2} align="right" />
             <button disabled={sectionRangeActive} onClick={function () { setFyOffset(fyOffset - 1); }}
               style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="chevronL" size={12} />
