@@ -371,7 +371,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   // dish the admin added beyond any package) are a separate, package-
   // independent concern and are ALWAYS preserved across a switch, exactly as
   // before — they were never part of "old package stuff" to begin with.
-  async function syncEventItemsOnPackageChange(eventId, prevPkgName, nextPkgName){
+  async function syncEventItemsOnPackageChange(eventId, prevPkgName, nextPkgName, eventType){
     const newDishes = MENU_PACKAGES[nextPkgName]||[];
     if(newDishes.length===0) return;
     try{
@@ -405,7 +405,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
       // bulk-added as defaults when a package is first assigned/switched —
       // same filterAutoSeedable policy EventMenuBuilderView's initial seed
       // and "Load defaults" already follow.
-      const seedDishes = await filterAutoSeedable(newDishes, nextPkgName);
+      const seedDishes = await filterAutoSeedable(newDishes, nextPkgName, eventType);
       const {toRemove,toAdd} = computePackageSwitchDiff(existing, seedDishes);
       if(toRemove.length){
         const {error:delErr} = await supabase.from('event_items').delete().eq('event_id',eventId).in('dish_name',toRemove);
@@ -460,7 +460,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     const mi = formIsODC && showMenuEditor && menuEditorDishes.length > 0
       ? menuEditorDishes
       : form.menuPackage && MENU_PACKAGES[form.menuPackage]
-        ? await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage)
+        ? await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, form.type)
         : (form.menu||"").split(",").map(s=>s.trim()).filter(Boolean);
     const d = {...form, pax:+form.pax, veg:+form.veg||0, nonveg:+form.nonveg||0, menu:mi,
       external_caterer_name: form.external_caterer ? (form.external_caterer_name||null) : null,
@@ -496,7 +496,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
       });
       setEvents(p=>(p||[]).map(e=>e.id!==editId?e:{...e,...safeD}));
       logActivity('system','Event updated: '+form.guest+' ('+editId+')','event_edit',{evId:editId,guest:form.guest,venue:form.venue,date:form.date},currentUser?.id);
-      if(form.menuPackage&&form.menuPackage!==prevPkg&&MENU_PACKAGES[form.menuPackage]) syncEventItemsOnPackageChange(editId,prevPkg,form.menuPackage);
+      if(form.menuPackage&&form.menuPackage!==prevPkg&&MENU_PACKAGES[form.menuPackage]) syncEventItemsOnPackageChange(editId,prevPkg,form.menuPackage,form.type);
     }else{const nid=genId();setEvents(p=>[...(p||[]),{id:nid,...d,extras:[]}]);logActivity('system','Event created: '+form.guest+' ('+nid+')','event_create',{evId:nid,guest:form.guest,venue:form.venue,date:form.date,pax:+form.pax},currentUser?.id);}
     setShowForm(false);setShowMenuEditor(false);setMenuEditorDishes([]);setOrigMenuEditorDishes([]);setEditId(null);setOrigForm(null);
     }finally{setSavingEvent(false);}
@@ -535,7 +535,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     if (menuEditorBusy) return;
     if (form.menuPackage && MENU_PACKAGES[form.menuPackage]) {
       setMenuEditorBusy(true);
-      try { setMenuEditorDishes(await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage)); }
+      try { setMenuEditorDishes(await filterAutoSeedable(MENU_PACKAGES[form.menuPackage], form.menuPackage, form.type)); }
       finally { setMenuEditorBusy(false); }
     } else if (menuEditorDishes.length === 0) {
       setMenuEditorDishes((form.menu||"").split(",").map(s=>s.trim()).filter(Boolean));
@@ -546,7 +546,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     if (!delta || delta.action !== 'package') { setMenuEditorDishes(dishes); return; }
     if (menuEditorBusy) return;
     setMenuEditorBusy(true);
-    try { setMenuEditorDishes(await filterAutoSeedable(dishes, delta.pkgName)); }
+    try { setMenuEditorDishes(await filterAutoSeedable(dishes, delta.pkgName, form.type)); }
     finally { setMenuEditorBusy(false); }
   }
   function delEv(id){const ev=(events||[]).find(e=>e.id===id);setEvents(p=>(p||[]).filter(e=>e.id!==id));logActivity('system','Event deleted: '+(ev?.guest||id)+' ('+id+')','event_delete',{evId:id,guest:ev?.guest||''},currentUser?.id);setDeleteId(null);}

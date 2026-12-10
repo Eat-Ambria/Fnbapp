@@ -509,7 +509,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         // comment. Only applies to this fresh-from-package fallback, not to
         // an already-curated legacyMenu above (never strip an existing,
         // deliberate selection during a one-time migration).
-        seedNames = await menuItemOps.filterAutoSeedable(MENU_PACKAGES[pkgName] || [], pkgName);
+        seedNames = await menuItemOps.filterAutoSeedable(MENU_PACKAGES[pkgName] || [], pkgName, event.type);
       }
     }
     if (seedNames.length === 0) {
@@ -2189,7 +2189,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     if (!event || !event.id || templateInfo.dishes.length === 0 || seeding) return;
     setSeeding(true);
     try {
-      var seedDishes = await menuItemOps.filterAutoSeedable(templateInfo.dishes, templateInfo.name);
+      var seedDishes = await menuItemOps.filterAutoSeedable(templateInfo.dishes, templateInfo.name, event.type);
       var wantSet = {}; seedDishes.forEach(function(d){ wantSet[d] = true; });
       var toRemove = dishItems.filter(function(x){ return !wantSet[x.dish_name]; }).map(function(x){ return x.dish_name; });
       if (toRemove.length > 0) {

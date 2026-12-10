@@ -19,6 +19,7 @@ var dbCalls = [];
 var freshOverridesRow = {}; // menu_section_overrides the mocked "fresh read" (.select().eq().single()) returns
 var dishesMasterRows = []; // unused now addSectionFromLibrary reads dish_section_links instead — kept so the old .in().eq() mock shape still resolves if anything else exercises it
 var dishSectionLinksRows = []; // rows addSectionFromLibrary's fetchDishNamesInSections (dish_section_links) returns
+var catalogueSectionNameRows = []; // dish_catalogue_sections rows for filterAutoSeedable's wedding-only-section-by-name lookup, e.g. [{id:'cat-assembly', name:'Assembly Menu'}]
 // toggleDishItem/addDishItem's upsert+ignoreDuplicates race guard — true
 // simulates PostgREST's real response when ON CONFLICT DO NOTHING actually
 // fired (nothing inserted, so .select().maybeSingle() sees zero rows: data
@@ -47,10 +48,17 @@ vi.mock('./supabase.js', () => ({
                 },
               };
             },
-            in() {
+            in(col, values) {
               // fetchDishNamesInSections awaits select().in() directly (no .eq());
               // table-gated the same way the dish_catalogue_sections then() above is.
               if (table === 'dish_section_links') return Promise.resolve({ data: dishSectionLinksRows, error: null });
+              // filterAutoSeedable's wedding-only-section-by-name lookup:
+              // select('id').in('name', ['Assembly Menu', 'Phera Menu']) — also
+              // awaited directly, no .eq() chained after it.
+              if (table === 'dish_catalogue_sections' && col === 'name') {
+                var wanted = values || [];
+                return Promise.resolve({ data: catalogueSectionNameRows.filter(function (r) { return wanted.indexOf(r.name) !== -1; }), error: null });
+              }
               return {
                 eq() { return Promise.resolve({ data: dishesMasterRows, error: null }); },
               };
@@ -160,6 +168,8 @@ describe('filterAutoSeedable', () => {
     setDishMaster({});
     delete MENU_PACKAGE_NO_AUTO_OVERRIDES[PKG_NAME];
     noAutoSectionIds = [];
+    catalogueSectionNameRows = [];
+    dishSectionLinksRows = [];
   });
 
   it('keeps a plain dish with no no_auto_select flag anywhere', async () => {
@@ -227,6 +237,61 @@ describe('filterAutoSeedable', () => {
     expect(await filterAutoSeedable([], PKG_NAME)).toEqual([]);
     expect(await filterAutoSeedable(null, PKG_NAME)).toEqual([]);
     expect(await filterAutoSeedable(undefined, PKG_NAME)).toEqual([]);
+  });
+
+  describe('wedding-only sections (Assembly Menu / Phera Menu)', () => {
+    beforeEach(() => {
+      catalogueSectionNameRows = [{ id: 'cat-assembly', name: 'Assembly Menu' }, { id: 'cat-phera', name: 'Phera Menu' }];
+    });
+
+    it('drops a dish tagged ONLY into Assembly Menu when eventType is not Wedding', async () => {
+      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      setDishMaster({ 'Finger Sandwiches': { is_active: true } });
+      const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
+      expect(out).toEqual([]);
+    });
+
+    it('keeps the same dish when eventType is exactly "Wedding"', async () => {
+      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      setDishMaster({ 'Finger Sandwiches': { is_active: true } });
+      const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Wedding');
+      expect(out).toEqual(['Finger Sandwiches']);
+    });
+
+    it('keeps the same dish when no eventType is passed at all — old call sites (Proposals) are unaffected', async () => {
+      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      setDishMaster({ 'Finger Sandwiches': { is_active: true } });
+      const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME);
+      expect(out).toEqual(['Finger Sandwiches']);
+    });
+
+    it('ANY-membership via dish_section_links catches a dish whose only path into Phera Menu is a secondary tag, not a primary section_id', async () => {
+      // No section_id/no_auto_select on dishes_master at all — this dish's
+      // ONLY link to Phera Menu is the dish_section_links row, same as the
+      // real "Assorted Soft Drinks"-style tag-only membership.
+      dishSectionLinksRows = [{ dish_name: 'Hot Milk', section_id: 'cat-phera' }];
+      setDishMaster({ 'Hot Milk': { is_active: true } });
+      const out = await filterAutoSeedable(['Hot Milk', 'Paneer Tikka'], PKG_NAME, 'Birthday');
+      expect(out).toEqual(['Paneer Tikka']);
+    });
+
+    it('known, accepted trade-off: a dish also tagged into a normal section is still dropped outright for non-Wedding, not merely re-homed', async () => {
+      dishSectionLinksRows = [
+        { dish_name: 'Ram Laddu', section_id: 'cat-assembly' },
+        { dish_name: 'Ram Laddu', section_id: 'cat-chaat' },
+      ];
+      setDishMaster({ 'Ram Laddu': { is_active: true, section_id: 'cat-chaat' } });
+      const out = await filterAutoSeedable(['Ram Laddu'], PKG_NAME, 'Corporate');
+      expect(out).toEqual([]);
+    });
+
+    it('the wedding-only exclusion wins outright even over a package override that would otherwise force-select the dish', async () => {
+      dishSectionLinksRows = [{ dish_name: 'Finger Sandwiches', section_id: 'cat-assembly' }];
+      setDishMaster({ 'Finger Sandwiches': { is_active: true } });
+      MENU_PACKAGE_NO_AUTO_OVERRIDES[PKG_NAME] = { 'Finger Sandwiches': false };
+      const out = await filterAutoSeedable(['Finger Sandwiches'], PKG_NAME, 'Corporate');
+      expect(out).toEqual([]);
+    });
   });
 });
 
