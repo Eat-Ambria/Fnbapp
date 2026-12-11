@@ -291,6 +291,158 @@ function ManpowerCell({value, computedValue, overridden, onCommit, onReset}) {
   );
 }
 
+// The Manpower Plan's "Actual" cell — pure manual entry (how many actually
+// showed up), no computed default to fall back to and so no gold "corrected"
+// styling: just "recorded" (shown in accent) vs. "not yet recorded" (a plain
+// dash). Clearing the input (or the ✕) deletes the row via onReset, same
+// "no row = nothing recorded" invariant service_manpower_actuals' own
+// migration documents.
+function ManpowerActualCell({value, onCommit, onReset}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value===undefined||value===null ? "" : String(value));
+  const hasValue = value!==undefined && value!==null;
+  if (!editing) {
+    return (
+      <td style={{padding:"6px 8px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`,position:"relative"}}>
+        <span onClick={()=>{ setDraft(hasValue ? String(value) : ""); setEditing(true); }}
+          style={{display:"inline-flex",alignItems:"center",justifyContent:"center",minWidth:30,padding:"3px 8px",borderRadius:K.rSm,cursor:"pointer",
+            fontFamily:K.fontBody,fontSize:13,fontWeight:hasValue?700:500,
+            color:hasValue?K.accent:K.textFaint,
+            background:hasValue?K.accentSoft:"transparent",
+            border:hasValue?`1px solid ${K.accentBorder}`:"1px solid transparent"}}>
+          {hasValue?value:"–"}
+        </span>
+        {hasValue&&(
+          <button onClick={(e)=>{ e.stopPropagation(); onReset(); }} title="Clear this entry"
+            style={{marginLeft:4,width:16,height:16,borderRadius:999,border:"none",background:"transparent",color:K.textMuted,cursor:"pointer",fontSize:11,verticalAlign:"middle"}}>✕</button>
+        )}
+      </td>
+    );
+  }
+  function commit(){
+    const trimmed = draft.trim();
+    setEditing(false);
+    if (trimmed==="") { onReset(); return; }
+    const n = Math.max(0, Math.round(+trimmed) || 0);
+    onCommit(n);
+  }
+  return (
+    <td style={{padding:"4px 6px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`}}>
+      <input type="number" autoFocus value={draft} placeholder="–"
+        onChange={e=>setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e=>{ if(e.key==="Enter") commit(); if(e.key==="Escape") setEditing(false); }}
+        style={{width:46,padding:"4px 2px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:600,
+          color:K.text,border:`1.5px solid ${K.accent}`,borderRadius:K.rSm,outline:"none"}} />
+    </td>
+  );
+}
+
+// Service Manpower Plan's "Planned" (service_manpower_overrides) and
+// "Actual" (service_manpower_actuals) columns are two independent tables
+// with the exact same shape and the exact same boot-load/merge/realtime/
+// persist/reset behavior (one row per overridden-or-recorded event/
+// particular/role cell, no row meaning "nothing recorded" — see either
+// migration's own comment). Factored into one hook once a second table
+// needed the same ~70 lines the first one already had, rather than
+// copy-pasting them. `active` and `evIds` mirror dept_checks'/svcOverrides'
+// own "only (re)fetch ids not already loaded, merge loaded under local"
+// pattern elsewhere in this file.
+function useManpowerCellTable({table, active, evIds, currentUser, loadFailMsg, saveFailMsg, resetFailMsg}) {
+  const [data, setData] = useState({});
+  const warnedRef = useRef(false);
+  const loadedRef = useRef(new Set());
+  useEffect(()=>{
+    if(!active) return;
+    const ids = evIds ? evIds.split(',') : [];
+    const missing = ids.filter(id=>!loadedRef.current.has(id));
+    if(missing.length===0) return;
+    let cancelled = false;
+    supabase.from(table).select('event_id, particular_key, role, value').in('event_id', missing)
+      .then(({data: rows, error})=>{
+        if(cancelled) return;
+        if(error){
+          console.error(`[DeptView] ${table} load failed:`, error);
+          if(!warnedRef.current){ warnedRef.current = true; alert(loadFailMsg); }
+          return;
+        }
+        missing.forEach(id=>loadedRef.current.add(id));
+        const loaded = {};
+        (rows||[]).forEach(r=>{
+          if(!loaded[r.event_id]) loaded[r.event_id] = {};
+          if(!loaded[r.event_id][r.particular_key]) loaded[r.event_id][r.particular_key] = {};
+          loaded[r.event_id][r.particular_key][r.role] = r.value;
+        });
+        setData(p=>{
+          const next = {...p};
+          Object.keys(loaded).forEach(evId=>{ next[evId] = {...loaded[evId], ...(p[evId]||{})}; });
+          return next;
+        });
+      });
+    return ()=>{ cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, evIds]);
+  useEffect(()=>{
+    if(!supabase) return;
+    const chan = supabase.channel(`${table.replace(/_/g,'-')}-rt`)
+      .on('postgres_changes', { event: '*', schema: 'public', table }, (payload)=>{
+        const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
+        if(!row || !row.event_id || !row.particular_key || !row.role) return;
+        setData(p=>{
+          const next = {...p};
+          const evOv = {...(next[row.event_id]||{})};
+          const partOv = {...(evOv[row.particular_key]||{})};
+          if(payload.eventType==='DELETE') delete partOv[row.role];
+          else partOv[row.role] = payload.new.value;
+          evOv[row.particular_key] = partOv;
+          next[row.event_id] = evOv;
+          return next;
+        });
+      })
+      .subscribe();
+    return ()=>{ supabase.removeChannel(chan); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table]);
+  function persist(evId, particularKey, role, value){
+    setData(p=>{
+      const next = {...p};
+      const evOv = {...(next[evId]||{})};
+      evOv[particularKey] = {...(evOv[particularKey]||{}), [role]: value};
+      next[evId] = evOv;
+      return next;
+    });
+    dbUpsert(table, {
+      event_id: evId, particular_key: particularKey, role, value,
+      updated_by: currentUser?.staff_id || currentUser?.id || null,
+      updated_at: new Date().toISOString(),
+    }, 'event_id,particular_key,role').catch(e=>{
+      console.error(`[DeptView] ${table} persist failed:`, particularKey, role, e);
+      alert(saveFailMsg + ' ' + (e.message||e));
+    });
+  }
+  function reset(evId, particularKey, role){
+    setData(p=>{
+      const next = {...p};
+      if(!next[evId]) return p;
+      const evOv = {...next[evId]};
+      const partOv = {...(evOv[particularKey]||{})};
+      delete partOv[role];
+      evOv[particularKey] = partOv;
+      next[evId] = evOv;
+      return next;
+    });
+    supabase.from(table).delete()
+      .eq('event_id', evId).eq('particular_key', particularKey).eq('role', role)
+      .then(({error})=>{
+        if(error){
+          console.error(`[DeptView] ${table} reset failed:`, particularKey, role, error);
+          alert(resetFailMsg + ' ' + (error.message||error));
+        }
+      });
+  }
+  return [data, persist, reset];
+}
+
 function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules, checklistsCfg={}}) {
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
@@ -366,124 +518,26 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // pass, so selDate must already be initialized by the time this line runs.
   const [selDate, setSelDate] = useState(TODAY);
 
-  // Service > Manpower Plan's per-cell manual overrides — one row per
-  // overridden (event, particular, role) cell in service_manpower_overrides
-  // (see supabase/migrations/20261211010000_service_manpower_overrides.sql).
-  // No row for a cell means "use the computed value" (see
-  // applyManpowerOverrides in serviceManpowerPlan.js) — never a sentinel
-  // value to special-case. Keyed by event_id -> particular_key -> {waiter,captain}.
-  const [svcOverrides, setSvcOverrides] = useState({});
-  const svcOverridesWarnedRef = useRef(false);
-  // Tracks which event ids have been fetched at least once, same reason as
-  // dept_checks' own deptChecksLoadedRef further down: without it, switching
-  // the date picker away and back re-fetches that date's ids and REPLACES
-  // local state wholesale — silently reverting an edit (or a realtime patch)
-  // made since the first load until the slower realtime event re-patches it.
-  const svcOverridesLoadedRef = useRef(new Set());
+  // Service Manpower Plan's two per-cell manual-entry tables — Planned
+  // (overrides on top of the computed plan) and Actual (what really showed
+  // up, pure manual entry with no computed default at all). Keyed by
+  // event_id -> particular_key -> {waiter,captain}; see useManpowerCellTable
+  // above and either table's own migration for why "no row" means "nothing
+  // recorded" rather than a null/sentinel value.
   const selEvIdsForOverrides = safeArr(events).filter(e=>e.date===selDate).map(e=>e.id).join(',');
-  useEffect(()=>{
-    if(selDept!=="service") return;
-    const ids = selEvIdsForOverrides ? selEvIdsForOverrides.split(',') : [];
-    const missing = ids.filter(id=>!svcOverridesLoadedRef.current.has(id));
-    if(missing.length===0) return;
-    let cancelled = false;
-    supabase.from('service_manpower_overrides').select('event_id, particular_key, role, value').in('event_id', missing)
-      .then(({data, error})=>{
-        if(cancelled) return;
-        if(error){
-          console.error('[DeptView] service_manpower_overrides load failed:', error);
-          if(!svcOverridesWarnedRef.current){
-            svcOverridesWarnedRef.current = true;
-            alert(T2('Could not load saved manpower overrides — showing computed values only.'));
-          }
-          return;
-        }
-        missing.forEach(id=>svcOverridesLoadedRef.current.add(id));
-        const loaded = {};
-        (data||[]).forEach(r=>{
-          if(!loaded[r.event_id]) loaded[r.event_id] = {};
-          if(!loaded[r.event_id][r.particular_key]) loaded[r.event_id][r.particular_key] = {};
-          loaded[r.event_id][r.particular_key][r.role] = r.value;
-        });
-        // Loaded data first, local (already-in-state) second — a local edit
-        // or realtime patch that landed between the fetch firing and this
-        // callback running must win, same precedence dept_checks' own
-        // mergeNested uses.
-        setSvcOverrides(p=>{
-          const next = {...p};
-          Object.keys(loaded).forEach(evId=>{ next[evId] = {...loaded[evId], ...(p[evId]||{})}; });
-          return next;
-        });
-      });
-    return ()=>{ cancelled = true; };
-  }, [selDept, selEvIdsForOverrides]);
-  // Realtime — keeps every open tablet's overrides current with whatever
-  // another tablet just edited or reset, same one-row-per-cell pattern as
-  // dept_checks' own subscription further down (safe to patch directly from
-  // the payload, no re-fetch needed).
-  useEffect(()=>{
-    if(!supabase) return;
-    const chan = supabase.channel('service-manpower-overrides-rt')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_manpower_overrides' }, (payload)=>{
-        const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
-        if(!row || !row.event_id || !row.particular_key || !row.role) return;
-        setSvcOverrides(p=>{
-          const next = {...p};
-          const evOv = {...(next[row.event_id]||{})};
-          const partOv = {...(evOv[row.particular_key]||{})};
-          if(payload.eventType==='DELETE') delete partOv[row.role];
-          else partOv[row.role] = payload.new.value;
-          evOv[row.particular_key] = partOv;
-          next[row.event_id] = evOv;
-          return next;
-        });
-      })
-      .subscribe();
-    return ()=>{ supabase.removeChannel(chan); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[]);
-  // Writes (or deletes, for a reset-to-computed) one overridden cell.
-  // Optimistic local update first (same instant feedback as persistCheck
-  // above); the realtime subscription above reconciles this tab with
-  // whatever the write actually resolved to, and with whatever any OTHER
-  // tablet does to the same cell.
-  function persistManpowerOverride(evId, particularKey, role, value){
-    setSvcOverrides(p=>{
-      const next = {...p};
-      const evOv = {...(next[evId]||{})};
-      evOv[particularKey] = {...(evOv[particularKey]||{}), [role]: value};
-      next[evId] = evOv;
-      return next;
-    });
-    dbUpsert('service_manpower_overrides', {
-      event_id: evId, particular_key: particularKey, role, value,
-      updated_by: currentUser?.staff_id || currentUser?.id || null,
-      updated_at: new Date().toISOString(),
-    }, 'event_id,particular_key,role').catch(e=>{
-      console.error('[DeptView] persistManpowerOverride failed:', particularKey, role, e);
-      alert(T2('Could not save that manpower override — check your connection.') + ' ' + (e.message||e));
-    });
-  }
-  function resetManpowerOverride(evId, particularKey, role){
-    setSvcOverrides(p=>{
-      const next = {...p};
-      if(!next[evId]) return p;
-      const evOv = {...next[evId]};
-      const partOv = {...(evOv[particularKey]||{})};
-      delete partOv[role];
-      evOv[particularKey] = partOv;
-      next[evId] = evOv;
-      return next;
-    });
-    supabase.from('service_manpower_overrides').delete()
-      .eq('event_id', evId).eq('particular_key', particularKey).eq('role', role)
-      .then(({error})=>{
-        if(error){
-          console.error('[DeptView] resetManpowerOverride failed:', particularKey, role, error);
-          alert(T2('Could not reset that manpower override — check your connection.') + ' ' + (error.message||error));
-        }
-      });
-  }
+  const svcOverridesActive = selDept==="service";
+  const [svcOverrides, persistManpowerOverride, resetManpowerOverride] = useManpowerCellTable({
+    table: 'service_manpower_overrides', active: svcOverridesActive, evIds: selEvIdsForOverrides, currentUser,
+    loadFailMsg: T2('Could not load saved manpower overrides — showing computed values only.'),
+    saveFailMsg: T2('Could not save that manpower override — check your connection.'),
+    resetFailMsg: T2('Could not reset that manpower override — check your connection.'),
+  });
+  const [svcActuals, persistManpowerActual, resetManpowerActual] = useManpowerCellTable({
+    table: 'service_manpower_actuals', active: svcOverridesActive, evIds: selEvIdsForOverrides, currentUser,
+    loadFailMsg: T2('Could not load saved manpower actuals — showing nothing recorded.'),
+    saveFailMsg: T2('Could not save that manpower actual — check your connection.'),
+    resetFailMsg: T2('Could not clear that manpower actual — check your connection.'),
+  });
 
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
@@ -1046,37 +1100,66 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                             : T2("Guest count is above every configured pax tier — showing the highest tier (")+sel.plan.tierPax+T2(" pax).")}
                           sub={T2("Add a bigger tier under Access Manager → Masters to pin down the exact number.")} />
                       )}
-                      <div style={{fontFamily:K.fontBody,fontSize:11,color:K.textFaint,marginBottom:8}}>{T2("Tap a number to correct it — a corrected cell turns gold with a ↺ to reset.")}</div>
-                      <table style={{borderCollapse:"collapse",width:"100%",maxWidth:480}}>
-                        <thead>
-                          <tr>
-                            <th style={{padding:"8px 10px",textAlign:"left",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Particular")}</th>
-                            {SERVICE_MANPOWER_ROLES.map(r=>(
-                              <th key={r.key} style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sel.plan.rows.map((row,ri)=>(
-                            <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
-                              <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:600,color:K.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
-                              <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
-                                onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
-                                onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
-                              <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
-                                onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
-                                onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr>
-                            <td style={{padding:"8px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text,borderTop:`2px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Total")}</td>
-                            <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.waiter}</td>
-                            <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.captain}</td>
-                          </tr>
-                        </tfoot>
-                      </table>
+                      <div style={{fontFamily:K.fontBody,fontSize:11,color:K.textFaint,marginBottom:8}}>{T2("Tap a Planned number to correct it (turns gold, ↺ resets) — tap an Actual cell to record who actually showed up (✕ clears).")}</div>
+                      {(()=>{
+                        const selActuals = svcActuals[selected.id] || {};
+                        const actualTotals = sel.plan.rows.reduce((acc,row)=>{
+                          const a = selActuals[row.key] || {};
+                          acc.waiter += (+a.waiter)||0;
+                          acc.captain += (+a.captain)||0;
+                          return acc;
+                        }, {waiter:0, captain:0});
+                        return (
+                          <table style={{borderCollapse:"collapse",width:"100%",maxWidth:620}}>
+                            <thead>
+                              <tr>
+                                <th rowSpan={2} style={{padding:"8px 10px",textAlign:"left",verticalAlign:"bottom",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Particular")}</th>
+                                <th colSpan={2} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textMuted,letterSpacing:0.4,textTransform:"uppercase",borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Planned")}</th>
+                                <th colSpan={2} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textMuted,letterSpacing:0.4,textTransform:"uppercase",borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Actual")}</th>
+                              </tr>
+                              <tr>
+                                {SERVICE_MANPOWER_ROLES.map(r=>(
+                                  <th key={`planned-${r.key}`} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
+                                ))}
+                                {SERVICE_MANPOWER_ROLES.map(r=>(
+                                  <th key={`actual-${r.key}`} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sel.plan.rows.map((row,ri)=>{
+                                const rowActual = selActuals[row.key] || {};
+                                return (
+                                  <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
+                                    <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:600,color:K.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
+                                    <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
+                                      onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
+                                      onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
+                                    <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
+                                      onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
+                                      onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
+                                    <ManpowerActualCell key={`${selected.id}-${row.key}-actual-waiter`} value={rowActual.waiter}
+                                      onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'waiter', n)}
+                                      onReset={()=>resetManpowerActual(selected.id, row.key, 'waiter')} />
+                                    <ManpowerActualCell key={`${selected.id}-${row.key}-actual-captain`} value={rowActual.captain}
+                                      onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'captain', n)}
+                                      onReset={()=>resetManpowerActual(selected.id, row.key, 'captain')} />
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot>
+                              <tr>
+                                <td style={{padding:"8px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text,borderTop:`2px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Total")}</td>
+                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.waiter}</td>
+                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.captain}</td>
+                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{actualTotals.waiter}</td>
+                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{actualTotals.captain}</td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        );
+                      })()}
                     </>
                   )}
                 </div>
