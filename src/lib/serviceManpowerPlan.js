@@ -27,8 +27,8 @@ export var SERVICE_MANPOWER_FIELDS = [
   { key: 'food_pickup',     label: 'Food Pick-Up' },
   { key: 'hard_drink',      label: 'Hard Drink' },
   { key: 'food_testing',    label: 'Food Testing' },
-  { key: 'manager',         label: 'Manager' },
-  { key: 'captain',         label: 'Captain' },
+  { key: 'live',            label: 'Live' },
+  { key: 'fruit',           label: 'Fruit' },
   { key: 'chaat',           label: 'Chaat' },
 ];
 

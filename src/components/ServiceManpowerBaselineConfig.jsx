@@ -298,6 +298,26 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang }) {
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr>
+                      <td style={{ position: "sticky", left: 0, background: C.darkCard, padding: "8px 12px", fontSize: 12, fontWeight: 700, color: C.text, borderRight: "1px solid " + C.border, borderTop: "2px solid " + C.border, whiteSpace: "nowrap" }}>
+                        {PT("Total")}
+                      </td>
+                      {active.pax_breakpoints.map(function (_, i) {
+                        return SERVICE_MANPOWER_ROLES.map(function (r) {
+                          var total = SERVICE_MANPOWER_FIELDS.reduce(function (sum, field) {
+                            var fieldVal = active.values[field.key] || emptyRoleValues(active.pax_breakpoints.length);
+                            return sum + (+fieldVal[r.key][i] || 0);
+                          }, 0);
+                          return (
+                            <td key={i + "-" + r.key} style={{ padding: "8px 8px", textAlign: "center", fontSize: 13, fontWeight: 700, color: C.gold, background: C.darkCard, borderTop: "2px solid " + C.border, borderLeft: r.key === "waiter" ? "1px solid " + C.border : "none" }}>
+                              {total}
+                            </td>
+                          );
+                        });
+                      })}
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </div>
