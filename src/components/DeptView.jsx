@@ -358,6 +358,14 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     return ()=>{ cancelled = true; };
   }, [selDept, svcBaselines]);
 
+  // Hoisted up from its original spot further down (with todayEvs/selEvs)
+  // because the svcOverrides block right below needs selDate in scope —
+  // declaring it after that block is a TDZ ReferenceError on every render,
+  // not just a hook-order smell: selEvIdsForOverrides calls safeArr(events)
+  // .filter(e=>e.date===selDate) itself, immediately, on the same render
+  // pass, so selDate must already be initialized by the time this line runs.
+  const [selDate, setSelDate] = useState(TODAY);
+
   // Service > Manpower Plan's per-cell manual overrides — one row per
   // overridden (event, particular, role) cell in service_manpower_overrides
   // (see supabase/migrations/20261211010000_service_manpower_overrides.sql).
@@ -486,8 +494,8 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // not just today. Kitchen/Transport/ODC are untouched — they keep reading
   // todayEvs directly. D-1 Store Req tabs keep their own wider "any upcoming
   // function" scope (upcomingEvs below), since picking a day doesn't change
-  // what hasn't happened yet.
-  const [selDate, setSelDate] = useState(TODAY);
+  // what hasn't happened yet. (selDate itself is declared further up now —
+  // see the comment there.)
   const selEvs = safeArr(events).filter(e=>e.date===selDate);
   // Switching the date always re-picks the Manpower Plan's selected function
   // — the old selection almost never belongs to the new date's list. Defaults
