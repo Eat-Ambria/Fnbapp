@@ -732,7 +732,9 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                       <>
                         {plan.exceedsConfiguredTiers&&(
                           <div style={{fontSize:11,color:C.amber,marginBottom:8}}>
-                            ⚠ {T2("Guest count is above every configured pax tier — showing the highest tier (")}{plan.tierPax} {T2("pax). Add a bigger tier under Access Manager → Masters for more accuracy.")}
+                            {plan.extrapolated
+                              ? <>⚠ {T2("Guest count is above every configured pax tier — scaled up from the trend between the")} {plan.trendFromPax} {T2("and")} {plan.tierPax} {T2("pax tiers. Add a bigger tier under Access Manager → Masters to pin down the exact number.")}</>
+                              : <>⚠ {T2("Guest count is above every configured pax tier — showing the highest tier (")}{plan.tierPax} {T2("pax). Add a second tier under Access Manager → Masters so the system can scale beyond it.")}</>}
                           </div>
                         )}
                         <table style={{borderCollapse:"collapse",width:"100%",maxWidth:480}}>

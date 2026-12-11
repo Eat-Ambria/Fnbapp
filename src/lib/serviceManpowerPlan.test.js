@@ -94,10 +94,68 @@ describe('computeServiceManpowerPlan', () => {
     expect(plan.totals).toEqual({ waiter: 6 + 3, captain: 1 + 0 });
   });
 
-  it('flags exceedsConfiguredTiers and uses the highest tier beyond every breakpoint', () => {
+  it('extrapolates past the highest tier from the trend between the two highest tiers', () => {
     var plan = computeServiceManpowerPlan(baselineRow, 900);
     expect(plan.tierIndex).toBe(2);
+    expect(plan.tierPax).toBe(600);
     expect(plan.exceedsConfiguredTiers).toBe(true);
+    expect(plan.extrapolated).toBe(true);
+    expect(plan.trendFromPax).toBe(400);
+    // floor: waiter [4,6,8] -> slope (8-6)/(600-400)=0.01/pax -> 8+0.01*300=11
+    // floor: captain [1,1,2] -> slope (2-1)/200=0.005/pax -> 2+0.005*300=3.5 -> 4
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 11, captain: 4 });
+    // chaat: waiter [2,3,4] -> slope (4-3)/200=0.005/pax -> 4+0.005*300=5.5 -> 6
+    // chaat: captain [0,0,1] -> slope (1-0)/200=0.005/pax -> 1+0.005*300=2.5 -> 3
+    var chaatRow = plan.rows.filter(function (r) { return r.key === 'chaat'; })[0];
+    expect(chaatRow).toEqual({ key: 'chaat', label: 'Chaat', waiter: 6, captain: 3 });
+    // an unconfigured field has a flat 0/0 trend -> stays 0, never goes negative
+    var unconfigured = plan.rows.filter(function (r) { return r.key === 'soft_drink'; })[0];
+    expect(unconfigured).toEqual({ key: 'soft_drink', label: 'Soft Drink', waiter: 0, captain: 0 });
+    expect(plan.totals).toEqual({ waiter: 11 + 6, captain: 4 + 3 });
+  });
+
+  it('never extrapolates below the highest configured tier\'s own value', () => {
+    // A field with a flat or DECREASING trend between its two highest tiers
+    // must never drop below what the highest tier itself says.
+    var flatRow = {
+      pax_breakpoints: [200, 400],
+      values: { floor: { waiter: [5, 5], captain: [2, 1] } },
+    };
+    var plan = computeServiceManpowerPlan(flatRow, 1000);
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow.waiter).toBe(5); // flat trend, no change
+    expect(floorRow.captain).toBe(1); // decreasing trend clamped at the top tier's own value
+  });
+
+  it('falls back to flatly reusing the highest tier when only one tier is configured', () => {
+    var oneTierRow = {
+      pax_breakpoints: [300],
+      values: { floor: { waiter: [5], captain: [2] } },
+    };
+    var plan = computeServiceManpowerPlan(oneTierRow, 900);
+    expect(plan.exceedsConfiguredTiers).toBe(true);
+    expect(plan.extrapolated).toBe(false);
+    expect(plan.trendFromPax).toBeNull();
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 5, captain: 2 });
+  });
+
+  it('treats a duplicate top tier (zero span) as unextrapolatable, with trendFromPax null to match', () => {
+    // Two breakpoints share the same pax value, so there's no slope to take
+    // (zero-width span) — must not divide by zero, and `trendFromPax` must
+    // stay null in lockstep with `extrapolated` being false, not leak the
+    // second-highest tier's pax just because a loTier object happened to exist.
+    var dupTopRow = {
+      pax_breakpoints: [200, 600, 600],
+      values: { floor: { waiter: [4, 8, 8], captain: [1, 2, 2] } },
+    };
+    var plan = computeServiceManpowerPlan(dupTopRow, 900);
+    expect(plan.exceedsConfiguredTiers).toBe(true);
+    expect(plan.extrapolated).toBe(false);
+    expect(plan.trendFromPax).toBeNull();
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 8, captain: 2 });
   });
 
   it('returns null when the row has no pax tiers configured', () => {

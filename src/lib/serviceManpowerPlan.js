@@ -70,8 +70,8 @@ export function resolveServiceManpowerProfile(pkgName) {
 // ([200,400,600], no 0 tier) and its column label ("{pax} pax", never
 // "{pax}+ pax"). So this picks the first breakpoint >= pax; a pax count
 // bigger than every configured tier falls back to the highest tier
-// (flagged via `exceedsConfiguredTiers`) since this feature has no per-100
-// extrapolation, only "the admin adds another pax tier" to cover it.
+// (flagged via `exceedsConfiguredTiers` on computeServiceManpowerPlan's
+// result below, which also extrapolates past it when it can).
 export function resolvePaxTierIndex(breakpoints, pax) {
   if (!Array.isArray(breakpoints) || breakpoints.length === 0) return -1;
   var sorted = breakpoints.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return a.p - b.p; });
@@ -86,22 +86,56 @@ export function resolvePaxTierIndex(breakpoints, pax) {
 // same { pax_breakpoints, values } shape service_manpower_baselines
 // stores). Returns null when the row has no pax tiers configured yet (no
 // migration-seeded row, or an admin cleared every tier).
+//
+// A pax count ABOVE every configured tier doesn't just flatly reuse the
+// highest tier's numbers (a 700-pax function needs more staff than a
+// 450-pax one, even if the admin never typed in a 700 column) -- it
+// extrapolates each field/role independently from the trend between the
+// two highest configured tiers (plain two-point slope, same idea as
+// staffAllocation.js's calcTierStaff per100/per50 extrapolation, just
+// auto-derived from the admin's own data instead of a separately-entered
+// rate, since asking an admin to fill in a per-100-pax rate for every one
+// of 13 particulars x 2 roles would be its own editor). Needs at least 2
+// configured tiers to have a trend to extend from; with only one tier
+// there's nothing to extrapolate, so it still just flatly reuses that one
+// tier (`extrapolated: false` tells the caller which case it got, so the UI
+// can suggest "add a bigger tier" vs. "add a second tier to enable scaling").
+// Pax counts AT OR BELOW every configured tier are unaffected -- those
+// still read the admin's exact entered value for that tier, no interpolation.
 export function computeServiceManpowerPlan(baselineRow, pax) {
   var breakpoints = (baselineRow && baselineRow.pax_breakpoints) || [];
   var idx = resolvePaxTierIndex(breakpoints, pax);
   if (idx === -1) return null;
   var values = (baselineRow && baselineRow.values) || {};
+  var maxPax = Math.max.apply(null, breakpoints);
+  var exceeds = pax > maxPax;
+  var sorted = breakpoints.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return a.p - b.p; });
+  var hiTier = sorted[sorted.length - 1];
+  var loTier = sorted.length >= 2 ? sorted[sorted.length - 2] : null;
+  var canExtrapolate = exceeds && !!loTier && (hiTier.p - loTier.p) > 0;
+
   var rows = SERVICE_MANPOWER_FIELDS.map(function (f) {
     var v = values[f.key] || {};
-    var waiter = Math.max(0, Math.round(+((Array.isArray(v.waiter) ? v.waiter[idx] : 0)) || 0));
-    var captain = Math.max(0, Math.round(+((Array.isArray(v.captain) ? v.captain[idx] : 0)) || 0));
+    function at(i) { return Math.max(0, Math.round(+((Array.isArray(v.waiter) ? v.waiter[i] : 0)) || 0)); }
+    function atCaptain(i) { return Math.max(0, Math.round(+((Array.isArray(v.captain) ? v.captain[i] : 0)) || 0)); }
+    var waiter = at(idx);
+    var captain = atCaptain(idx);
+    if (canExtrapolate) {
+      var span = hiTier.p - loTier.p;
+      var wSlope = (at(hiTier.i) - at(loTier.i)) / span;
+      var cSlope = (atCaptain(hiTier.i) - atCaptain(loTier.i)) / span;
+      waiter = Math.max(at(hiTier.i), Math.round(at(hiTier.i) + wSlope * (pax - hiTier.p)));
+      captain = Math.max(atCaptain(hiTier.i), Math.round(atCaptain(hiTier.i) + cSlope * (pax - hiTier.p)));
+    }
     return { key: f.key, label: f.label, waiter: waiter, captain: captain };
   });
   var totals = rows.reduce(function (acc, r) { acc.waiter += r.waiter; acc.captain += r.captain; return acc; }, { waiter: 0, captain: 0 });
   return {
     tierIndex: idx,
     tierPax: breakpoints[idx],
-    exceedsConfiguredTiers: pax > Math.max.apply(null, breakpoints),
+    exceedsConfiguredTiers: exceeds,
+    extrapolated: canExtrapolate,
+    trendFromPax: canExtrapolate ? loTier.p : null,
     rows: rows,
     totals: totals,
   };
