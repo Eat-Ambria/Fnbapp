@@ -46,7 +46,7 @@ function normalizeValues(values, breakpointCount) {
   return out;
 }
 
-export function ServiceManpowerBaselineConfig({ open, onClose, lang }) {
+export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = false }) {
   var PT = function (s) { return T(s, lang || "en"); };
   var [loading, setLoading] = React.useState(true);
   var [err, setErr] = React.useState("");
@@ -192,9 +192,14 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang }) {
 
   if (!open) return null;
 
+  var shellStyle = embedded ? {} : { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(12,20,16,.5)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" };
+  var panelStyle = embedded
+    ? { background: C.surface, borderRadius: 16, width: "100%", border: "1px solid " + C.border }
+    : { background: C.surface, borderRadius: 16, width: "100%", maxWidth: 1180, border: "1px solid " + C.border, boxShadow: "0 20px 60px rgba(0,0,0,.25)" };
+
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(12,20,16,.5)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
-      <div onClick={function (e) { e.stopPropagation(); }} style={{ background: C.surface, borderRadius: 16, width: "100%", maxWidth: 1180, border: "1px solid " + C.border, boxShadow: "0 20px 60px rgba(0,0,0,.25)" }}>
+    <div onClick={embedded ? undefined : onClose} style={shellStyle}>
+      <div onClick={embedded ? undefined : function (e) { e.stopPropagation(); }} style={panelStyle}>
         <div style={{ padding: "20px 24px", borderBottom: "1px solid " + C.border, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
             <div style={{ fontSize: 17, fontWeight: 600, color: C.text, fontFamily: "var(--font-display)" }}>🍽 {PT("Service Manpower Baselines")}</div>
@@ -204,11 +209,11 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang }) {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
             {saving && <span style={{ fontSize: 11, color: C.muted, fontStyle: "italic" }}>{PT("Saving…")}</span>}
-            <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, background: C.darkCard, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer" }}>{PT("Close")}</button>
+            {!embedded && <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, background: C.darkCard, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer" }}>{PT("Close")}</button>}
           </div>
         </div>
 
-        <div style={{ padding: "18px 24px", maxHeight: "76vh", overflowY: "auto" }}>
+        <div style={{ padding: "18px 24px", maxHeight: embedded ? "none" : "76vh", overflowY: embedded ? "visible" : "auto" }}>
           {loading && <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
           {!loading && err && <div style={{ fontSize: 12, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{err}</div>}
 

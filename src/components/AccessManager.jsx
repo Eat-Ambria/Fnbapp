@@ -14,9 +14,18 @@ import { ManpowerRulesConfig } from './ManpowerRulesConfig.jsx';
 import { SectionTimingConfig } from './SectionTimingConfig.jsx';
 import { ServiceManpowerBaselineConfig } from './ServiceManpowerBaselineConfig.jsx';
 
-// ── Shared modal backdrop ──
-function Modal({open, onClose, wide, children}) {
+// ── Shared modal backdrop — or, with `embedded`, plain inline content (used
+// by the Access Manager's "Masters" tab so these same editors render as tab
+// panels instead of popup overlays) ──
+function Modal({open, onClose, wide, embedded, children}) {
   if (!open) return null;
+  if (embedded) {
+    return (
+      <div style={{background:C.surface,borderRadius:16,width:"100%",border:`1px solid ${C.border}`}}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div onClick={onClose} style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(12,20,16,.5)",display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"40px 16px",overflowY:"auto"}}>
       <div onClick={e=>e.stopPropagation()} style={{background:C.surface,borderRadius:16,width:"100%",maxWidth:wide?640:480,border:`1px solid ${C.border}`,boxShadow:"0 20px 60px rgba(0,0,0,.25)",animation:"fadeInUp .25s ease both"}}>
@@ -37,6 +46,11 @@ function PToggle({on, onChange}) {
 
 function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServer=null, checklistsCfg={}, setChecklistsCfg=null}) {
   const T2 = s => T(s, lang);
+  // ── Top-level tabs: Staff Directory vs. Masters (the admin-only master
+  // control editors below, each its own Masters subtab instead of a row of
+  // buttons cluttering the header) ──
+  const [topTab, setTopTab] = useState('staff');
+  const [mastersSubtab, setMastersSubtab] = useState('sections');
   // Curated order/wording for the roles with special routing elsewhere in the
   // app (tablet shell, gate kiosk, admin bypass...) — kept as a fixed list so
   // their position/wording in the dropdown doesn't shuffle as roles are
@@ -61,7 +75,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   const ROLE_MAP = Object.fromEntries(Object.keys(PRESET_ROLES).map(k=>[k,(PRESET_ROLES[k].icon||'')+' '+PRESET_ROLES[k].label]));
 
   // ── Master data: departments/sections (team_departments + team_sections) and home venues ──
-  const [showMasterData, setShowMasterData] = useState(false);
   const [masterTick, setMasterTick] = useState(0); // bump to force a re-render after mutating the module-level arrays below
   const bump = () => setMasterTick(t => t + 1);
   const [newDeptLabel, setNewDeptLabel] = useState("");
@@ -72,7 +85,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   const [newVenueCode, setNewVenueCode] = useState("");
 
   // ── Role Manager (V93) ──
-  const [showRoleManager, setShowRoleManager] = useState(false);
   const [roleEditKey, setRoleEditKey] = useState(null); // null = list view, "" = creating, else editing that key
   const [roleForm, setRoleForm] = useState({label:"",icon:"🧩",tier:2,screens:[]});
   function slugifyRoleKey(s){ return (s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,''); }
@@ -123,7 +135,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // What IS editable: label, icon, which group header it falls under
   // (reorder/regroup), and whether it's hidden app-wide. The full list is
   // saved as one batch, same pattern as the Service Checklist Manager below.
-  const [showScreenManager, setShowScreenManager] = useState(false);
   const [screenItems, setScreenItems] = useState([]); // [{screen_key,label,icon,group,hidden}]
   const [screenSaving, setScreenSaving] = useState(false);
   function openScreenManager(){
@@ -131,7 +142,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
       var sp = SCREEN_PERMISSIONS[k];
       return {screen_key:k, label:sp.label, icon:sp.icon||'', group:sp.group||'', hidden:!!sp.hidden};
     }));
-    setShowScreenManager(true);
   }
   function moveScreenItem(idx,dir){
     setScreenItems(function(p){
@@ -164,7 +174,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
       if(error) throw error;
       setScreenDefinitions(rows);
       logActivity('access','Screens updated ('+rows.length+' items)','screens_update',{},currentUser?.id);
-      setShowScreenManager(false);
     }catch(e){ window.alert('Save failed: '+e.message); }
     setScreenSaving(false);
   }
@@ -186,10 +195,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     {item_key:"vip_table",label_en:"VIP / Host Table Ready",label_hi:"VIP / होस्ट टेबल तैयार",icon:"⭐"},
     {item_key:"final_walkthrough",label_en:"Final Walkthrough Done",label_hi:"अंतिम निरीक्षण पूर्ण",icon:"✅"},
   ];
-  const [showManpowerRules, setShowManpowerRules] = useState(false);
-  const [showServiceManpowerBaselines, setShowServiceManpowerBaselines] = useState(false);
-  const [showSectionTimingMap, setShowSectionTimingMap] = useState(false);
-  const [showChecklistManager, setShowChecklistManager] = useState(false);
   const [checklistItems, setChecklistItems] = useState([]);
   const [checklistSaving, setChecklistSaving] = useState(false);
   const [newCkLabel, setNewCkLabel] = useState("");
@@ -201,7 +206,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     var src = rows.length>0 ? rows : CHECKLIST_FALLBACK;
     setChecklistItems(src.map(function(r,i){return {item_key:r.item_key,label_en:r.label_en,label_hi:r.label_hi||"",icon:r.icon||"📋",sort_order:i+1};}));
     setNewCkLabel(""); setNewCkHindi(""); setNewCkIcon("📋");
-    setShowChecklistManager(true);
   }
   function addChecklistItem(){
     var label = newCkLabel.trim();
@@ -233,9 +237,33 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
       if(error) throw error;
       if(setChecklistsCfg) setChecklistsCfg(function(p){return {...p,service:rows};});
       logActivity('access','Service checklist updated ('+rows.length+' items)','checklist_update',{},currentUser?.id);
-      setShowChecklistManager(false);
     }catch(e){ window.alert('Save failed: '+e.message); }
     setChecklistSaving(false);
+  }
+
+  // ── Masters tab subtabs — mutually exclusive, each subtab's own content
+  // visible purely because `mastersSubtab` names it (never re-derived from a
+  // show/hide flag an editor's own Save/Cancel button also touches — that
+  // used to blank the tab right after a successful save). Switching subtabs
+  // reuses each editor's own existing open-logic (openScreenManager/
+  // openChecklistManager populate their edit buffers; the others have none
+  // to populate) exactly once per subtab click — never re-run just from
+  // switching the Staff Directory/Masters top-level tab, which would
+  // silently discard an in-progress edit. ──
+  const MASTERS_TABS = [
+    {key:'sections', icon:'🗂', label:T2("Sections & Venues")},
+    {key:'roles', icon:'🧩', label:T2("Roles")},
+    {key:'screens', icon:'🧭', label:T2("Screens")},
+    {key:'checklist', icon:'📋', label:T2("Service Checklist")},
+    {key:'manpowerRules', icon:'🍽', label:T2("Manpower Plan Rules")},
+    {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
+    {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
+  ];
+  function selectMastersSubtab(key){
+    setMastersSubtab(key);
+    if(key==='roles') setRoleEditKey(null);
+    if(key==='screens') openScreenManager();
+    if(key==='checklist') openChecklistManager();
   }
 
   // ── FP re-open code — a shared code staff must enter to unlock a Function
@@ -770,16 +798,279 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
             </label>
           )}
           <button onClick={exportCSV} disabled={staff.length===0} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:staff.length===0?C.faint:C.muted,fontSize:13,fontWeight:600,cursor:staff.length===0?"not-allowed":"pointer"}}>⬇ {T2("Export CSV")}</button>
-          {canAdd&&<button onClick={()=>setShowMasterData(true)} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🗂 {T2("Manage Sections & Venues")}</button>}
-          {canAdd&&<button onClick={()=>{setShowRoleManager(true);setRoleEditKey(null);}} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🧩 {T2("Manage Roles")}</button>}
-          {canAdd&&<button onClick={openScreenManager} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🧭 {T2("Manage Screens")}</button>}
-          {canAdd&&<button onClick={openChecklistManager} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>📋 {T2("Manage Service Checklist")}</button>}
-          {canAdd&&<button onClick={()=>setShowManpowerRules(true)} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🍽 {T2("Manpower Plan Rules")}</button>}
-          {canAdd&&<button onClick={()=>setShowServiceManpowerBaselines(true)} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>🧑‍🍳 {T2("Service Manpower Baselines")}</button>}
-          {canAdd&&<button onClick={()=>setShowSectionTimingMap(true)} style={{padding:"10px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,fontWeight:600,cursor:"pointer"}}>⏱ {T2("Day Sheet Section Timings")}</button>}
           {canAdd&&<button onClick={openAdd} style={{padding:"10px 20px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer"}}>+ {T2("Add Staff")}</button>}
         </div>
       </div>
+
+      {/* ══════ TOP-LEVEL TABS: Staff Directory / Masters ══════ */}
+      {canAdd&&(
+        <div style={{display:"flex",gap:6,marginBottom:16,borderBottom:`1px solid ${C.border}`}}>
+          {[{key:'staff',icon:'👥',label:T2("Staff Directory")},{key:'masters',icon:'🗂',label:T2("Masters")}].map(t=>(
+            <button key={t.key} onClick={()=>setTopTab(t.key)}
+              style={{padding:"10px 18px",borderRadius:"10px 10px 0 0",border:"none",borderBottom:`2px solid ${topTab===t.key?C.gold:"transparent"}`,background:topTab===t.key?C.goldBg:"transparent",color:topTab===t.key?C.gold:C.muted,fontSize:13,fontWeight:600,cursor:"pointer",marginBottom:-1}}>
+              {t.icon} {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ══════ MASTERS TAB ══════ */}
+      {canAdd&&topTab==='masters'&&(
+        <div style={{marginBottom:16}}>
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
+            {MASTERS_TABS.map(t=>(
+              <button key={t.key} onClick={()=>selectMastersSubtab(t.key)}
+                style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${mastersSubtab===t.key?C.gold:C.border}`,background:mastersSubtab===t.key?C.goldBg:C.darkCard,color:mastersSubtab===t.key?C.gold:C.muted,fontSize:12,fontWeight:600,cursor:"pointer"}}>
+                {t.icon} {t.label}
+              </button>
+            ))}
+          </div>
+
+          <Modal open={mastersSubtab==='sections'} onClose={()=>{}} wide embedded>
+            <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
+              <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🗂 {T2("Manage Sections & Venues")}</div>
+              <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Controls the Section dropdowns and the venue master (Home Venue picker + every event-venue dropdown) — add, rename or remove without touching code.")}</div>
+            </div>
+            <div style={{padding:"20px 24px"}}>
+
+              {/* ── Departments & Sections ── */}
+              <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:10}}>{T2("Departments & Sections")}</div>
+              {TEAM_DEPTS.map(d=>(
+                <div key={d.id+'_'+masterTick} style={{border:`1px solid ${C.border}`,borderRadius:12,padding:14,marginBottom:10,background:C.bg}}>
+                  <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:10}}>
+                    <input defaultValue={d.icon} onBlur={e=>updateDept(d.id,{icon:e.target.value})} style={{width:42,textAlign:"center",padding:"8px 4px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:16,background:C.surface}}/>
+                    <input defaultValue={d.label} onBlur={e=>updateDept(d.id,{label:e.target.value})} style={{flex:1,padding:"8px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,fontWeight:600,color:C.text,background:C.surface}}/>
+                    <button onClick={()=>deleteDept(d.id)} title={T2("Delete department")} style={{padding:"7px 11px",borderRadius:8,border:`1px solid ${C.redBorder}`,background:C.redBg,color:C.red,cursor:"pointer",fontSize:12}}>🗑</button>
+                  </div>
+                  <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
+                    {(d.sections||[]).map(sec=>(
+                      <div key={sec} style={{display:"flex",alignItems:"center",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,paddingLeft:10}}>
+                        <input defaultValue={sec} onBlur={e=>{if(e.target.value.trim()!==sec) renameSection(d.id,sec,e.target.value);}} size={Math.max(6,sec.length)} style={{border:"none",background:"transparent",fontSize:12,color:C.text,padding:"6px 2px"}}/>
+                        <button onClick={()=>deleteSection(d.id,sec)} title={T2("Delete section")} style={{border:"none",background:"transparent",color:C.faint,cursor:"pointer",fontSize:12,padding:"6px 8px"}}>✕</button>
+                      </div>
+                    ))}
+                    {(d.sections||[]).length===0&&<span style={{fontSize:11,color:C.faint,fontStyle:"italic"}}>{T2("No sections yet")}</span>}
+                  </div>
+                  <div style={{display:"flex",gap:6}}>
+                    <input value={newSectionBuf[d.id]||""} onChange={e=>setNewSectionBuf(p=>({...p,[d.id]:e.target.value}))}
+                      onKeyDown={e=>{if(e.key==='Enter') addSection(d.id,newSectionBuf[d.id]);}}
+                      placeholder={T2("+ Add section")+"…"} style={{flex:1,padding:"7px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:12,background:C.surface}}/>
+                    <button onClick={()=>addSection(d.id,newSectionBuf[d.id])} style={{padding:"7px 14px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:600,cursor:"pointer"}}>+ {T2("Add")}</button>
+                  </div>
+                </div>
+              ))}
+              <div style={{display:"flex",gap:8,marginBottom:24}}>
+                <input value={newDeptIcon} onChange={e=>setNewDeptIcon(e.target.value)} placeholder="🏢" style={{width:52,textAlign:"center",padding:"9px 4px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
+                <input value={newDeptLabel} onChange={e=>setNewDeptLabel(e.target.value)}
+                  onKeyDown={e=>{if(e.key==='Enter') addDept(newDeptLabel,newDeptIcon);}}
+                  placeholder={T2("New department name")+"…"} style={{flex:1,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
+                <button onClick={()=>addDept(newDeptLabel,newDeptIcon)} style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("Add Department")}</button>
+              </div>
+
+              {/* ── Venues — one master behind both the staff Home Venue picker
+                  (short name) and the event-venue dropdowns (full name). ── */}
+              <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:4}}>{T2("Venues")}</div>
+              <div style={{fontSize:11,color:C.faint,marginBottom:10}}>{T2("Short name feeds staff Home Venue; full name feeds the event-venue dropdowns (Edit Function, vendor booking…).")}</div>
+              <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10}}>
+                {HOME_VENUES.map(v=>(
+                  <div key={v.id+'_'+masterTick} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,background:C.bg,border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 10px"}}>
+                    <div style={{display:"flex",flexDirection:"column",gap:1}}>
+                      <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Short")}</span>
+                      <input defaultValue={v.name} onBlur={e=>updateVenue(v.id,'name',e.target.value)} size={Math.max(6,v.name.length)} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px"}}/>
+                    </div>
+                    <div style={{display:"flex",flexDirection:"column",gap:1,flex:1,minWidth:140}}>
+                      <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Full name")}</span>
+                      <input defaultValue={v.fullName} onBlur={e=>updateVenue(v.id,'fullName',e.target.value)} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px",width:"100%",boxSizing:"border-box"}}/>
+                    </div>
+                    <div style={{display:"flex",flexDirection:"column",gap:1}}>
+                      <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Code")}</span>
+                      <input defaultValue={v.code} onBlur={e=>updateVenue(v.id,'code',e.target.value)} size={4} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px",textAlign:"center",textTransform:"uppercase"}}/>
+                    </div>
+                    <label style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:C.muted,cursor:"pointer"}}>
+                      <input type="checkbox" checked={v.isStaffHome} onChange={()=>updateVenue(v.id,'isStaffHome')}/>{T2("Home Venue")}
+                    </label>
+                    <label style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:C.muted,cursor:"pointer"}}>
+                      <input type="checkbox" checked={v.isEventVenue} onChange={()=>updateVenue(v.id,'isEventVenue')}/>{T2("Event venue")}
+                    </label>
+                    <button onClick={()=>deleteVenue(v.id)} title={T2("Delete venue")} style={{marginLeft:"auto",border:"none",background:"transparent",color:C.faint,cursor:"pointer",fontSize:13,padding:"6px 8px"}}>✕</button>
+                  </div>
+                ))}
+                {HOME_VENUES.length===0&&<span style={{fontSize:11,color:C.faint,fontStyle:"italic"}}>{T2("No venues yet")}</span>}
+              </div>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                <input value={newVenueName} onChange={e=>setNewVenueName(e.target.value)}
+                  placeholder={T2("Short name")+"…"} style={{width:120,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
+                <input value={newVenueFull} onChange={e=>setNewVenueFull(e.target.value)}
+                  placeholder={T2("Full name (e.g. Ambria X)")+"…"} style={{flex:1,minWidth:160,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
+                <input value={newVenueCode} onChange={e=>setNewVenueCode(e.target.value)}
+                  onKeyDown={e=>{if(e.key==='Enter') addVenue(newVenueName,newVenueFull,newVenueCode);}}
+                  placeholder={T2("Code")+"…"} style={{width:70,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,textTransform:"uppercase"}}/>
+                <button onClick={()=>addVenue(newVenueName,newVenueFull,newVenueCode)} style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("Add Venue")}</button>
+              </div>
+            </div>
+          </Modal>
+
+          <Modal open={mastersSubtab==='roles'} onClose={()=>setRoleEditKey(null)} wide embedded>
+            <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+              <div>
+                <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🧩 {T2("Manage Roles")}</div>
+                <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Each role is a bundle of tabs. Create a new role or edit what an existing one includes — changes apply to everyone with that role.")}</div>
+              </div>
+              {roleEditKey===null&&<button onClick={openRoleCreate} style={{padding:"9px 16px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("New Role")}</button>}
+            </div>
+            <div style={{padding:"18px 24px"}}>
+              {roleEditKey===null ? (
+                /* ── List view ── */
+                <div style={{display:"flex",flexDirection:"column",gap:8}} key={masterTick}>
+                  {Object.keys(PRESET_ROLES).sort((a,b)=>(PRESET_ROLES[b].tier||0)-(PRESET_ROLES[a].tier||0)||a.localeCompare(b)).map(function(key){
+                    var r = PRESET_ROLES[key];
+                    var count = safeArr(empDb).filter(function(s){return s.role===key;}).length;
+                    var isBuiltin = !!PRESET_ROLES_DEFAULT[key] || !!r.isBuiltin;
+                    var isAdmin = key==='admin';
+                    return (
+                      <div key={key} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",borderRadius:10,border:`1px solid ${C.border}`,background:C.bg}}>
+                        <span style={{fontSize:20}}>{r.icon||'🧩'}</span>
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                            <span style={{fontSize:13,fontWeight:700,color:C.text}}>{r.label}</span>
+                            {isBuiltin&&<span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.darkCard,color:C.muted}}>{T2("SYSTEM")}</span>}
+                          </div>
+                          <div style={{fontSize:11,color:C.muted,marginTop:2}}>
+                            {isAdmin?T2("Always full access"):((r.screens||[]).length+' '+T2("tabs"))} · {count} {count===1?T2("staff member"):T2("staff members")}
+                          </div>
+                        </div>
+                        {!isAdmin&&<button onClick={function(){openRoleEdit(key);}} style={{padding:"7px 14px",borderRadius:8,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:11,fontWeight:600,cursor:"pointer"}}>✏️ {T2("Edit")}</button>}
+                        {!isBuiltin&&<button onClick={function(){confirmDeleteRole(key);}} title={T2("Delete role")} style={{padding:"7px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,fontWeight:600,cursor:"pointer"}}>🗑</button>}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* ── Create/Edit form ── */
+                <div>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 90px",gap:12,marginBottom:16}}>
+                    <div>
+                      <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:5}}>{T2("Role name")} *</div>
+                      <input value={roleForm.label} onChange={function(e){setRoleForm(function(p){return {...p,label:e.target.value};});}} placeholder="e.g. Sales Rep" style={fld}/>
+                      {roleEditKey===""&&roleForm.label.trim()&&<div style={{fontSize:10,color:C.faint,marginTop:4}}>{T2("Key")}: {slugifyRoleKey(roleForm.label)||'—'}</div>}
+                    </div>
+                    <div>
+                      <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:5}}>{T2("Icon")}</div>
+                      <input value={roleForm.icon} onChange={function(e){setRoleForm(function(p){return {...p,icon:e.target.value};});}} maxLength={4} style={{...fld,textAlign:"center",fontSize:18}}/>
+                    </div>
+                  </div>
+                  <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:10,textTransform:"uppercase",letterSpacing:.6}}>{T2("Tab access")}</div>
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:16}}>
+                    {Object.keys(SCREEN_PERMISSIONS).map(function(sid){
+                      var screen = SCREEN_PERMISSIONS[sid];
+                      var isOn = (roleForm.screens||[]).includes(sid);
+                      return (
+                        <div key={sid} onClick={function(){setRoleForm(function(p){var cur=p.screens||[];return {...p,screens:isOn?cur.filter(function(s){return s!==sid;}):cur.concat([sid])};});}}
+                          style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:10,border:`1px solid ${isOn?C.green+"40":C.borderLight}`,background:isOn?C.greenBg+"20":"transparent",cursor:"pointer",transition:"all .15s"}}>
+                          <PToggle on={isOn} onChange={function(){}}/>
+                          <span style={{fontSize:16}}>{screen.icon}</span>
+                          <span style={{fontSize:12,fontWeight:isOn?600:400,color:isOn?C.green:C.faint}}>{screen.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {roleEditKey!==""&&safeArr(empDb).some(function(s){return s.role===roleEditKey;})&&
+                    <div style={{fontSize:11,color:C.amber,marginBottom:14}}>⚠ {T2("Changes apply immediately to everyone currently assigned this role.")}</div>}
+                  <div style={{display:"flex",gap:10}}>
+                    <button onClick={saveRole} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer"}}>✓ {T2("Save Role")}</button>
+                    <button onClick={function(){setRoleEditKey(null);}} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </Modal>
+
+          <Modal open={mastersSubtab==='screens'} onClose={()=>{}} wide embedded>
+            <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
+              <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🧭 {T2("Manage Screens")}</div>
+              <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Reorder, rename, regroup, or hide any tab in the app — this is the same list every login (department, section tablet, sales, management) builds its sidebar from. A screen's key is tied to real app code, so there's no add/delete here — \"Hide\" is how you remove one for everybody without touching code.")}</div>
+            </div>
+            <div style={{padding:"18px 24px"}}>
+              <div style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
+                <span></span><span>{T2("Icon")}</span><span>{T2("Label")}</span><span>{T2("Group")}</span><span>{T2("Visible")}</span><span></span>
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+                {screenItems.map(function(it,idx){
+                  var isBuiltin = !!(SCREEN_PERMISSIONS_DEFAULT[it.screen_key]);
+                  return (
+                    <div key={it.screen_key} style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,alignItems:"center",padding:"8px 4px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
+                      <div style={{display:"flex",gap:3}}>
+                        <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>
+                        <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>
+                      </div>
+                      <input value={it.icon} onChange={function(e){updateScreenItem(idx,{icon:e.target.value});}} maxLength={4} style={{...fld,minHeight:34,padding:"6px",textAlign:"center",fontSize:16}}/>
+                      <div>
+                        <input value={it.label} onChange={function(e){updateScreenItem(idx,{label:e.target.value});}} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
+                        {!isBuiltin&&<div style={{fontSize:9,color:C.faint,marginTop:2}}>{it.screen_key}</div>}
+                      </div>
+                      <input value={it.group} onChange={function(e){updateScreenItem(idx,{group:e.target.value});}} placeholder={T2("(ungrouped)")} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
+                      <div style={{display:"flex",justifyContent:"center"}}>
+                        <PToggle on={!it.hidden} onChange={function(){updateScreenItem(idx,{hidden:!it.hidden});}}/>
+                      </div>
+                      <div style={{fontSize:10,color:it.hidden?C.red:C.faint,textAlign:"right",paddingRight:4}}>{it.hidden?T2("Hidden"):""}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{fontSize:11,color:C.amber,marginBottom:14}}>⚠ {T2("Hiding a screen removes it for everyone except Admin — Admin can always come back here to turn it back on.")}</div>
+              <div style={{display:"flex",gap:10}}>
+                <button onClick={saveScreenItems} disabled={screenSaving} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer",opacity:screenSaving?.6:1}}>{screenSaving?T2("Saving…"):"✓ "+T2("Save Screens")}</button>
+                <button onClick={openScreenManager} title={T2("Discard unsaved changes and reload")} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
+              </div>
+            </div>
+          </Modal>
+
+          <Modal open={mastersSubtab==='checklist'} onClose={()=>{}} wide embedded>
+            <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
+              <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>📋 {T2("Manage Service Checklist")}</div>
+              <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("These items show for every function on Service Ops' Checklist tab. Reorder, add, or remove — changes apply everywhere immediately on save.")}</div>
+            </div>
+            <div style={{padding:"18px 24px"}}>
+              <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+                {checklistItems.map(function(it,idx){
+                  return (
+                    <div key={it.item_key} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:`1px solid ${C.border}`,background:C.bg}}>
+                      <span style={{fontSize:18,flexShrink:0}}>{it.icon}</span>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:13,fontWeight:600,color:C.text}}>{it.label_en}</div>
+                        {it.label_hi&&<div style={{fontSize:11,color:C.muted,marginTop:1}}>{it.label_hi}</div>}
+                      </div>
+                      <button onClick={function(){moveChecklistItem(idx,-1);}} disabled={idx===0} style={{padding:"6px 9px",borderRadius:7,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:12,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>
+                      <button onClick={function(){moveChecklistItem(idx,1);}} disabled={idx===checklistItems.length-1} style={{padding:"6px 9px",borderRadius:7,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===checklistItems.length-1?C.faint:C.muted,fontSize:12,cursor:idx===checklistItems.length-1?"not-allowed":"pointer"}}>↓</button>
+                      <button onClick={function(){removeChecklistItem(idx);}} title={T2("Remove")} style={{padding:"6px 10px",borderRadius:7,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,fontWeight:600,cursor:"pointer"}}>🗑</button>
+                    </div>
+                  );
+                })}
+                {checklistItems.length===0&&<div style={{textAlign:"center",padding:20,color:C.muted,fontSize:12,fontStyle:"italic"}}>{T2("No items yet — add one below.")}</div>}
+              </div>
+
+              <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:.6}}>{T2("Add item")}</div>
+              <div style={{display:"grid",gridTemplateColumns:"56px 1fr 1fr",gap:8,marginBottom:14}}>
+                <input value={newCkIcon} onChange={function(e){setNewCkIcon(e.target.value);}} maxLength={4} style={{...fld,textAlign:"center",fontSize:18}}/>
+                <input value={newCkLabel} onChange={function(e){setNewCkLabel(e.target.value);}} placeholder={T2("English label")} style={fld}/>
+                <input value={newCkHindi} onChange={function(e){setNewCkHindi(e.target.value);}} placeholder={T2("Hindi label (optional)")} style={fld}/>
+              </div>
+              <button onClick={addChecklistItem} style={{padding:"9px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:12,fontWeight:600,cursor:"pointer",marginBottom:16}}>+ {T2("Add to list")}</button>
+
+              <div style={{display:"flex",gap:10}}>
+                <button onClick={saveChecklistItems} disabled={checklistSaving} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer",opacity:checklistSaving?.6:1}}>{checklistSaving?T2("Saving…"):"✓ "+T2("Save Checklist")}</button>
+                <button onClick={openChecklistManager} title={T2("Discard unsaved changes and reload")} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
+              </div>
+            </div>
+          </Modal>
+
+          <ManpowerRulesConfig open={mastersSubtab==='manpowerRules'} onClose={()=>{}} lang={lang} embedded />
+          <ServiceManpowerBaselineConfig open={mastersSubtab==='serviceBaselines'} onClose={()=>{}} lang={lang} embedded />
+          <SectionTimingConfig open={mastersSubtab==='sectionTimings'} onClose={()=>{}} lang={lang} embedded />
+        </div>
+      )}
+
+      {(topTab==='staff'||!canAdd)&&(<React.Fragment>
 
       {/* ══════ STATS ══════ */}
       <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,marginBottom:14}}>
@@ -1171,258 +1462,6 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
         </div>
       </Modal>
 
-      {/* ══════ MASTER DATA: DEPARTMENTS / SECTIONS / HOME VENUES ══════ */}
-      <Modal open={showMasterData} onClose={()=>setShowMasterData(false)} wide>
-        <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
-          <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🗂 {T2("Manage Sections & Venues")}</div>
-          <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Controls the Section dropdowns and the venue master (Home Venue picker + every event-venue dropdown) — add, rename or remove without touching code.")}</div>
-        </div>
-        <div style={{padding:"20px 24px",maxHeight:"70vh",overflowY:"auto"}}>
-
-          {/* ── Departments & Sections ── */}
-          <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:10}}>{T2("Departments & Sections")}</div>
-          {TEAM_DEPTS.map(d=>(
-            <div key={d.id+'_'+masterTick} style={{border:`1px solid ${C.border}`,borderRadius:12,padding:14,marginBottom:10,background:C.bg}}>
-              <div style={{display:"flex",gap:8,alignItems:"center",marginBottom:10}}>
-                <input defaultValue={d.icon} onBlur={e=>updateDept(d.id,{icon:e.target.value})} style={{width:42,textAlign:"center",padding:"8px 4px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:16,background:C.surface}}/>
-                <input defaultValue={d.label} onBlur={e=>updateDept(d.id,{label:e.target.value})} style={{flex:1,padding:"8px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,fontWeight:600,color:C.text,background:C.surface}}/>
-                <button onClick={()=>deleteDept(d.id)} title={T2("Delete department")} style={{padding:"7px 11px",borderRadius:8,border:`1px solid ${C.redBorder}`,background:C.redBg,color:C.red,cursor:"pointer",fontSize:12}}>🗑</button>
-              </div>
-              <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:8}}>
-                {(d.sections||[]).map(sec=>(
-                  <div key={sec} style={{display:"flex",alignItems:"center",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,paddingLeft:10}}>
-                    <input defaultValue={sec} onBlur={e=>{if(e.target.value.trim()!==sec) renameSection(d.id,sec,e.target.value);}} size={Math.max(6,sec.length)} style={{border:"none",background:"transparent",fontSize:12,color:C.text,padding:"6px 2px"}}/>
-                    <button onClick={()=>deleteSection(d.id,sec)} title={T2("Delete section")} style={{border:"none",background:"transparent",color:C.faint,cursor:"pointer",fontSize:12,padding:"6px 8px"}}>✕</button>
-                  </div>
-                ))}
-                {(d.sections||[]).length===0&&<span style={{fontSize:11,color:C.faint,fontStyle:"italic"}}>{T2("No sections yet")}</span>}
-              </div>
-              <div style={{display:"flex",gap:6}}>
-                <input value={newSectionBuf[d.id]||""} onChange={e=>setNewSectionBuf(p=>({...p,[d.id]:e.target.value}))}
-                  onKeyDown={e=>{if(e.key==='Enter') addSection(d.id,newSectionBuf[d.id]);}}
-                  placeholder={T2("+ Add section")+"…"} style={{flex:1,padding:"7px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:12,background:C.surface}}/>
-                <button onClick={()=>addSection(d.id,newSectionBuf[d.id])} style={{padding:"7px 14px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:600,cursor:"pointer"}}>+ {T2("Add")}</button>
-              </div>
-            </div>
-          ))}
-          <div style={{display:"flex",gap:8,marginBottom:24}}>
-            <input value={newDeptIcon} onChange={e=>setNewDeptIcon(e.target.value)} placeholder="🏢" style={{width:52,textAlign:"center",padding:"9px 4px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
-            <input value={newDeptLabel} onChange={e=>setNewDeptLabel(e.target.value)}
-              onKeyDown={e=>{if(e.key==='Enter') addDept(newDeptLabel,newDeptIcon);}}
-              placeholder={T2("New department name")+"…"} style={{flex:1,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
-            <button onClick={()=>addDept(newDeptLabel,newDeptIcon)} style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("Add Department")}</button>
-          </div>
-
-          {/* ── Venues — one master behind both the staff Home Venue picker
-              (short name) and the event-venue dropdowns (full name). ── */}
-          <div style={{fontSize:12,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:4}}>{T2("Venues")}</div>
-          <div style={{fontSize:11,color:C.faint,marginBottom:10}}>{T2("Short name feeds staff Home Venue; full name feeds the event-venue dropdowns (Edit Function, vendor booking…).")}</div>
-          <div style={{display:"flex",flexDirection:"column",gap:8,marginBottom:10}}>
-            {HOME_VENUES.map(v=>(
-              <div key={v.id+'_'+masterTick} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,background:C.bg,border:`1px solid ${C.border}`,borderRadius:10,padding:"8px 10px"}}>
-                <div style={{display:"flex",flexDirection:"column",gap:1}}>
-                  <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Short")}</span>
-                  <input defaultValue={v.name} onBlur={e=>updateVenue(v.id,'name',e.target.value)} size={Math.max(6,v.name.length)} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px"}}/>
-                </div>
-                <div style={{display:"flex",flexDirection:"column",gap:1,flex:1,minWidth:140}}>
-                  <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Full name")}</span>
-                  <input defaultValue={v.fullName} onBlur={e=>updateVenue(v.id,'fullName',e.target.value)} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px",width:"100%",boxSizing:"border-box"}}/>
-                </div>
-                <div style={{display:"flex",flexDirection:"column",gap:1}}>
-                  <span style={{fontSize:9,color:C.faint,textTransform:"uppercase",letterSpacing:.3}}>{T2("Code")}</span>
-                  <input defaultValue={v.code} onBlur={e=>updateVenue(v.id,'code',e.target.value)} size={4} style={{border:`1px solid ${C.border}`,borderRadius:6,background:C.surface,fontSize:12,color:C.text,padding:"5px 6px",textAlign:"center",textTransform:"uppercase"}}/>
-                </div>
-                <label style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:C.muted,cursor:"pointer"}}>
-                  <input type="checkbox" checked={v.isStaffHome} onChange={()=>updateVenue(v.id,'isStaffHome')}/>{T2("Home Venue")}
-                </label>
-                <label style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:C.muted,cursor:"pointer"}}>
-                  <input type="checkbox" checked={v.isEventVenue} onChange={()=>updateVenue(v.id,'isEventVenue')}/>{T2("Event venue")}
-                </label>
-                <button onClick={()=>deleteVenue(v.id)} title={T2("Delete venue")} style={{marginLeft:"auto",border:"none",background:"transparent",color:C.faint,cursor:"pointer",fontSize:13,padding:"6px 8px"}}>✕</button>
-              </div>
-            ))}
-            {HOME_VENUES.length===0&&<span style={{fontSize:11,color:C.faint,fontStyle:"italic"}}>{T2("No venues yet")}</span>}
-          </div>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-            <input value={newVenueName} onChange={e=>setNewVenueName(e.target.value)}
-              placeholder={T2("Short name")+"…"} style={{width:120,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
-            <input value={newVenueFull} onChange={e=>setNewVenueFull(e.target.value)}
-              placeholder={T2("Full name (e.g. Ambria X)")+"…"} style={{flex:1,minWidth:160,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface}}/>
-            <input value={newVenueCode} onChange={e=>setNewVenueCode(e.target.value)}
-              onKeyDown={e=>{if(e.key==='Enter') addVenue(newVenueName,newVenueFull,newVenueCode);}}
-              placeholder={T2("Code")+"…"} style={{width:70,padding:"9px 10px",borderRadius:8,border:`1px solid ${C.border}`,background:C.surface,textTransform:"uppercase"}}/>
-            <button onClick={()=>addVenue(newVenueName,newVenueFull,newVenueCode)} style={{padding:"9px 16px",borderRadius:8,background:C.gold,color:"#fff",border:"none",fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("Add Venue")}</button>
-          </div>
-        </div>
-        <div style={{padding:"14px 24px",borderTop:`1px solid ${C.border}`,display:"flex",justifyContent:"flex-end"}}>
-          <button onClick={()=>setShowMasterData(false)} style={{padding:"9px 18px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Close")}</button>
-        </div>
-      </Modal>
-
-      {/* ══════ ROLE MANAGER (V93) ══════ */}
-      <Modal open={showRoleManager} onClose={()=>{setShowRoleManager(false);setRoleEditKey(null);}} wide>
-        <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
-          <div>
-            <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🧩 {T2("Manage Roles")}</div>
-            <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Each role is a bundle of tabs. Create a new role or edit what an existing one includes — changes apply to everyone with that role.")}</div>
-          </div>
-          {roleEditKey===null&&<button onClick={openRoleCreate} style={{padding:"9px 16px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>+ {T2("New Role")}</button>}
-        </div>
-        <div style={{padding:"18px 24px",maxHeight:"70vh",overflowY:"auto"}}>
-          {roleEditKey===null ? (
-            /* ── List view ── */
-            <div style={{display:"flex",flexDirection:"column",gap:8}} key={masterTick}>
-              {Object.keys(PRESET_ROLES).sort((a,b)=>(PRESET_ROLES[b].tier||0)-(PRESET_ROLES[a].tier||0)||a.localeCompare(b)).map(function(key){
-                var r = PRESET_ROLES[key];
-                var count = safeArr(empDb).filter(function(s){return s.role===key;}).length;
-                var isBuiltin = !!PRESET_ROLES_DEFAULT[key] || !!r.isBuiltin;
-                var isAdmin = key==='admin';
-                return (
-                  <div key={key} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",borderRadius:10,border:`1px solid ${C.border}`,background:C.bg}}>
-                    <span style={{fontSize:20}}>{r.icon||'🧩'}</span>
-                    <div style={{flex:1,minWidth:0}}>
-                      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                        <span style={{fontSize:13,fontWeight:700,color:C.text}}>{r.label}</span>
-                        {isBuiltin&&<span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.darkCard,color:C.muted}}>{T2("SYSTEM")}</span>}
-                      </div>
-                      <div style={{fontSize:11,color:C.muted,marginTop:2}}>
-                        {isAdmin?T2("Always full access"):((r.screens||[]).length+' '+T2("tabs"))} · {count} {count===1?T2("staff member"):T2("staff members")}
-                      </div>
-                    </div>
-                    {!isAdmin&&<button onClick={function(){openRoleEdit(key);}} style={{padding:"7px 14px",borderRadius:8,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:11,fontWeight:600,cursor:"pointer"}}>✏️ {T2("Edit")}</button>}
-                    {!isBuiltin&&<button onClick={function(){confirmDeleteRole(key);}} title={T2("Delete role")} style={{padding:"7px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,fontWeight:600,cursor:"pointer"}}>🗑</button>}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* ── Create/Edit form ── */
-            <div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 90px",gap:12,marginBottom:16}}>
-                <div>
-                  <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:5}}>{T2("Role name")} *</div>
-                  <input value={roleForm.label} onChange={function(e){setRoleForm(function(p){return {...p,label:e.target.value};});}} placeholder="e.g. Sales Rep" style={fld}/>
-                  {roleEditKey===""&&roleForm.label.trim()&&<div style={{fontSize:10,color:C.faint,marginTop:4}}>{T2("Key")}: {slugifyRoleKey(roleForm.label)||'—'}</div>}
-                </div>
-                <div>
-                  <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:5}}>{T2("Icon")}</div>
-                  <input value={roleForm.icon} onChange={function(e){setRoleForm(function(p){return {...p,icon:e.target.value};});}} maxLength={4} style={{...fld,textAlign:"center",fontSize:18}}/>
-                </div>
-              </div>
-              <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:10,textTransform:"uppercase",letterSpacing:.6}}>{T2("Tab access")}</div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:16}}>
-                {Object.keys(SCREEN_PERMISSIONS).map(function(sid){
-                  var screen = SCREEN_PERMISSIONS[sid];
-                  var isOn = (roleForm.screens||[]).includes(sid);
-                  return (
-                    <div key={sid} onClick={function(){setRoleForm(function(p){var cur=p.screens||[];return {...p,screens:isOn?cur.filter(function(s){return s!==sid;}):cur.concat([sid])};});}}
-                      style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:10,border:`1px solid ${isOn?C.green+"40":C.borderLight}`,background:isOn?C.greenBg+"20":"transparent",cursor:"pointer",transition:"all .15s"}}>
-                      <PToggle on={isOn} onChange={function(){}}/>
-                      <span style={{fontSize:16}}>{screen.icon}</span>
-                      <span style={{fontSize:12,fontWeight:isOn?600:400,color:isOn?C.green:C.faint}}>{screen.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              {roleEditKey!==""&&safeArr(empDb).some(function(s){return s.role===roleEditKey;})&&
-                <div style={{fontSize:11,color:C.amber,marginBottom:14}}>⚠ {T2("Changes apply immediately to everyone currently assigned this role.")}</div>}
-              <div style={{display:"flex",gap:10}}>
-                <button onClick={saveRole} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer"}}>✓ {T2("Save Role")}</button>
-                <button onClick={function(){setRoleEditKey(null);}} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
-
-      {/* ══════ SCREEN MANAGER ("Manage Screens") ══════ */}
-      <Modal open={showScreenManager} onClose={()=>setShowScreenManager(false)} wide>
-        <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
-          <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🧭 {T2("Manage Screens")}</div>
-          <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Reorder, rename, regroup, or hide any tab in the app — this is the same list every login (department, section tablet, sales, management) builds its sidebar from. A screen's key is tied to real app code, so there's no add/delete here — \"Hide\" is how you remove one for everybody without touching code.")}</div>
-        </div>
-        <div style={{padding:"18px 24px",maxHeight:"70vh",overflowY:"auto"}}>
-          <div style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
-            <span></span><span>{T2("Icon")}</span><span>{T2("Label")}</span><span>{T2("Group")}</span><span>{T2("Visible")}</span><span></span>
-          </div>
-          <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
-            {screenItems.map(function(it,idx){
-              var isBuiltin = !!(SCREEN_PERMISSIONS_DEFAULT[it.screen_key]);
-              return (
-                <div key={it.screen_key} style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,alignItems:"center",padding:"8px 4px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
-                  <div style={{display:"flex",gap:3}}>
-                    <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>
-                    <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>
-                  </div>
-                  <input value={it.icon} onChange={function(e){updateScreenItem(idx,{icon:e.target.value});}} maxLength={4} style={{...fld,minHeight:34,padding:"6px",textAlign:"center",fontSize:16}}/>
-                  <div>
-                    <input value={it.label} onChange={function(e){updateScreenItem(idx,{label:e.target.value});}} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
-                    {!isBuiltin&&<div style={{fontSize:9,color:C.faint,marginTop:2}}>{it.screen_key}</div>}
-                  </div>
-                  <input value={it.group} onChange={function(e){updateScreenItem(idx,{group:e.target.value});}} placeholder={T2("(ungrouped)")} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
-                  <div style={{display:"flex",justifyContent:"center"}}>
-                    <PToggle on={!it.hidden} onChange={function(){updateScreenItem(idx,{hidden:!it.hidden});}}/>
-                  </div>
-                  <div style={{fontSize:10,color:it.hidden?C.red:C.faint,textAlign:"right",paddingRight:4}}>{it.hidden?T2("Hidden"):""}</div>
-                </div>
-              );
-            })}
-          </div>
-          <div style={{fontSize:11,color:C.amber,marginBottom:14}}>⚠ {T2("Hiding a screen removes it for everyone except Admin — Admin can always come back here to turn it back on.")}</div>
-          <div style={{display:"flex",gap:10}}>
-            <button onClick={saveScreenItems} disabled={screenSaving} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer",opacity:screenSaving?.6:1}}>{screenSaving?T2("Saving…"):"✓ "+T2("Save Screens")}</button>
-            <button onClick={function(){setShowScreenManager(false);}} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ══════ SERVICE CHECKLIST MANAGER ══════ */}
-      <Modal open={showChecklistManager} onClose={()=>setShowChecklistManager(false)} wide>
-        <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
-          <div style={{fontSize:17,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>📋 {T2("Manage Service Checklist")}</div>
-          <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("These items show for every function on Service Ops' Checklist tab. Reorder, add, or remove — changes apply everywhere immediately on save.")}</div>
-        </div>
-        <div style={{padding:"18px 24px",maxHeight:"70vh",overflowY:"auto"}}>
-          <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
-            {checklistItems.map(function(it,idx){
-              return (
-                <div key={it.item_key} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:10,border:`1px solid ${C.border}`,background:C.bg}}>
-                  <span style={{fontSize:18,flexShrink:0}}>{it.icon}</span>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{fontSize:13,fontWeight:600,color:C.text}}>{it.label_en}</div>
-                    {it.label_hi&&<div style={{fontSize:11,color:C.muted,marginTop:1}}>{it.label_hi}</div>}
-                  </div>
-                  <button onClick={function(){moveChecklistItem(idx,-1);}} disabled={idx===0} style={{padding:"6px 9px",borderRadius:7,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:12,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>
-                  <button onClick={function(){moveChecklistItem(idx,1);}} disabled={idx===checklistItems.length-1} style={{padding:"6px 9px",borderRadius:7,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===checklistItems.length-1?C.faint:C.muted,fontSize:12,cursor:idx===checklistItems.length-1?"not-allowed":"pointer"}}>↓</button>
-                  <button onClick={function(){removeChecklistItem(idx);}} title={T2("Remove")} style={{padding:"6px 10px",borderRadius:7,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,fontWeight:600,cursor:"pointer"}}>🗑</button>
-                </div>
-              );
-            })}
-            {checklistItems.length===0&&<div style={{textAlign:"center",padding:20,color:C.muted,fontSize:12,fontStyle:"italic"}}>{T2("No items yet — add one below.")}</div>}
-          </div>
-
-          <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:.6}}>{T2("Add item")}</div>
-          <div style={{display:"grid",gridTemplateColumns:"56px 1fr 1fr",gap:8,marginBottom:14}}>
-            <input value={newCkIcon} onChange={function(e){setNewCkIcon(e.target.value);}} maxLength={4} style={{...fld,textAlign:"center",fontSize:18}}/>
-            <input value={newCkLabel} onChange={function(e){setNewCkLabel(e.target.value);}} placeholder={T2("English label")} style={fld}/>
-            <input value={newCkHindi} onChange={function(e){setNewCkHindi(e.target.value);}} placeholder={T2("Hindi label (optional)")} style={fld}/>
-          </div>
-          <button onClick={addChecklistItem} style={{padding:"9px 16px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:12,fontWeight:600,cursor:"pointer",marginBottom:16}}>+ {T2("Add to list")}</button>
-
-          <div style={{display:"flex",gap:10}}>
-            <button onClick={saveChecklistItems} disabled={checklistSaving} style={{flex:1,padding:"12px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer",opacity:checklistSaving?.6:1}}>{checklistSaving?T2("Saving…"):"✓ "+T2("Save Checklist")}</button>
-            <button onClick={function(){setShowChecklistManager(false);}} style={{padding:"12px 20px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>{T2("Cancel")}</button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* ══════ MANPOWER PLAN RULES ══════ */}
-      <ManpowerRulesConfig open={showManpowerRules} onClose={()=>setShowManpowerRules(false)} lang={lang} />
-      <ServiceManpowerBaselineConfig open={showServiceManpowerBaselines} onClose={()=>setShowServiceManpowerBaselines(false)} lang={lang} />
-
-      {/* ══════ DAY SHEET SECTION TIMINGS ══════ */}
-      <SectionTimingConfig open={showSectionTimingMap} onClose={()=>setShowSectionTimingMap(false)} lang={lang} />
-
       {/* ══════ STAFF LIST ══════ */}
       {staff.map(s=>{
         const roleLabel = ROLE_MAP[s.role||"section_tablet"] || s.role || "—";
@@ -1490,6 +1529,8 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           <button onClick={()=>setSelected(new Set())} style={{padding:"8px 14px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:12,cursor:"pointer",marginLeft:"auto"}}>{T2("Cancel")}</button>
         </div>
       )}
+
+      </React.Fragment>)}
     </div>
   );
 }
