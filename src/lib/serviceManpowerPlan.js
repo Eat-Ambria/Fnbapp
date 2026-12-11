@@ -140,3 +140,39 @@ export function computeServiceManpowerPlan(baselineRow, pax) {
     totals: totals,
   };
 }
+
+// Phase 3 — layers a function's manual Waiter/Captain corrections
+// (service_manpower_overrides, one row per event/particular/role) on top of
+// a computed plan. Kept as its own pure function, separate from
+// computeServiceManpowerPlan, so the baseline computation stays testable
+// with no knowledge of overrides at all, and this merge step stays testable
+// with no knowledge of baselines/extrapolation at all.
+//
+// `overridesForEvent` is { [particularKey]: { waiter?: number, captain?: number } }
+// -- only the overridden role(s) of a particular are present, matching how
+// the overrides table itself is read back (one row per overridden cell, no
+// row at all for a cell left at its computed default). Returns a new plan
+// object (never mutates `plan`); rows gain `waiterOverridden`/
+// `captainOverridden` flags so the UI can badge an edited cell, and totals
+// are recomputed from the final (possibly overridden) per-row values.
+export function applyManpowerOverrides(plan, overridesForEvent) {
+  if (!plan) return plan;
+  var overrides = overridesForEvent || {};
+  var rows = plan.rows.map(function (row) {
+    var ov = overrides[row.key] || {};
+    var waiterOverridden = ov.waiter !== undefined && ov.waiter !== null;
+    var captainOverridden = ov.captain !== undefined && ov.captain !== null;
+    return {
+      key: row.key,
+      label: row.label,
+      waiter: waiterOverridden ? +ov.waiter : row.waiter,
+      captain: captainOverridden ? +ov.captain : row.captain,
+      computedWaiter: row.waiter,
+      computedCaptain: row.captain,
+      waiterOverridden: waiterOverridden,
+      captainOverridden: captainOverridden,
+    };
+  });
+  var totals = rows.reduce(function (acc, r) { acc.waiter += r.waiter; acc.captain += r.captain; return acc; }, { waiter: 0, captain: 0 });
+  return Object.assign({}, plan, { rows: rows, totals: totals });
+}

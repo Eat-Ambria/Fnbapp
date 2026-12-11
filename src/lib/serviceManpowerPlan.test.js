@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SERVICE_MANPOWER_FIELDS, SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, resolvePaxTierIndex, computeServiceManpowerPlan } from './serviceManpowerPlan.js';
+import { SERVICE_MANPOWER_FIELDS, SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, resolvePaxTierIndex, computeServiceManpowerPlan, applyManpowerOverrides } from './serviceManpowerPlan.js';
 
 describe('SERVICE_MANPOWER_FIELDS', () => {
   it('has 13 particulars with unique keys', () => {
@@ -161,5 +161,57 @@ describe('computeServiceManpowerPlan', () => {
   it('returns null when the row has no pax tiers configured', () => {
     expect(computeServiceManpowerPlan({ pax_breakpoints: [], values: {} }, 300)).toBeNull();
     expect(computeServiceManpowerPlan(null, 300)).toBeNull();
+  });
+});
+
+describe('applyManpowerOverrides', () => {
+  var baselineRow = {
+    pax_breakpoints: [200, 400, 600],
+    values: {
+      floor: { waiter: [4, 6, 8], captain: [1, 1, 2] },
+      chaat: { waiter: [2, 3, 4], captain: [0, 0, 1] },
+    },
+  };
+  var plan = computeServiceManpowerPlan(baselineRow, 250); // tier 1: floor 6/1, chaat 3/0
+
+  it('passes every row through unchanged with no overrides', () => {
+    var merged = applyManpowerOverrides(plan, {});
+    var floorRow = merged.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 6, captain: 1, computedWaiter: 6, computedCaptain: 1, waiterOverridden: false, captainOverridden: false });
+    expect(merged.totals).toEqual(plan.totals);
+  });
+
+  it('substitutes only the overridden role, keeping the computed value for the other', () => {
+    var merged = applyManpowerOverrides(plan, { floor: { waiter: 9 } });
+    var floorRow = merged.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow.waiter).toBe(9);
+    expect(floorRow.waiterOverridden).toBe(true);
+    expect(floorRow.captain).toBe(1); // untouched role keeps the computed value
+    expect(floorRow.captainOverridden).toBe(false);
+    expect(floorRow.computedWaiter).toBe(6); // the pre-override value is preserved for a reset/badge
+  });
+
+  it('recomputes totals from the final (overridden where present) values', () => {
+    var merged = applyManpowerOverrides(plan, { floor: { waiter: 9 }, chaat: { captain: 5 } });
+    expect(merged.totals).toEqual({ waiter: 9 + 3, captain: 1 + 5 });
+  });
+
+  it('treats null/undefined override fields as "not overridden", not as an override to 0', () => {
+    var merged = applyManpowerOverrides(plan, { floor: { waiter: null, captain: undefined } });
+    var floorRow = merged.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow.waiter).toBe(6);
+    expect(floorRow.waiterOverridden).toBe(false);
+    expect(floorRow.captain).toBe(1);
+    expect(floorRow.captainOverridden).toBe(false);
+  });
+
+  it('is a no-op pass-through for a null plan', () => {
+    expect(applyManpowerOverrides(null, { floor: { waiter: 9 } })).toBeNull();
+  });
+
+  it('does not mutate the plan passed in', () => {
+    var before = JSON.stringify(plan);
+    applyManpowerOverrides(plan, { floor: { waiter: 9 } });
+    expect(JSON.stringify(plan)).toBe(before);
   });
 });

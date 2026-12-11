@@ -21,7 +21,9 @@ import { FruitSelectionPicker } from './FruitSelectionPicker.jsx';
 const KitchenHub = React.lazy(() => import('./KitchenHub.jsx').then(function(m){ return { default: m.KitchenHub }; }));
 import { getExplicitCatIdForDish, isFruitSelectionDish, fmtT, getFullSteps, getStepsForDish, getIngrForDish } from '../data/recipeData.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
-import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, computeServiceManpowerPlan } from '../lib/serviceManpowerPlan.js';
+import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, computeServiceManpowerPlan, applyManpowerOverrides } from '../lib/serviceManpowerPlan.js';
+import { K, tone } from '../utils/theme.js';
+import { KPanel, KStat, KPill, KBanner, Icon } from './KitchenUI.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -173,6 +175,122 @@ function DeptDatePicker({selDate, onSelectDate, events, deptColor, T2}) {
   );
 }
 
+// Service Ops' own K-themed calendar — month grid picker visually matching
+// Kitchen Hub's Planning calendar (KitchenHub.jsx's .kh-an-cal block) instead
+// of DeptDatePicker's C-themed one above: Service Ops was restyled to the
+// app's warm K design system on its own, while Crockery/Beverages/Fruits
+// keep the original C-themed picker unchanged. Module-level for the same
+// remount-avoidance reason DeptDatePicker is.
+function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
+  const sp = selDate.split("-");
+  const [viewYr, setViewYr] = useState(+sp[0]);
+  const [viewMo, setViewMo] = useState((+sp[1])-1);
+
+  const prevMo = () => { if(viewMo===0){ setViewMo(11); setViewYr(y=>y-1); } else setViewMo(m=>m-1); };
+  const nextMo = () => { if(viewMo===11){ setViewMo(0); setViewYr(y=>y+1); } else setViewMo(m=>m+1); };
+  const goToday = () => { const t=new Date(); setViewYr(t.getFullYear()); setViewMo(t.getMonth()); onSelectDate(TODAY); };
+
+  const pad = n => String(n).padStart(2,"0");
+  const first = new Date(viewYr,viewMo,1).getDay();
+  const dim = new Date(viewYr,viewMo+1,0).getDate();
+  const prevDim = new Date(viewYr,viewMo,0).getDate();
+  const cells = [];
+  for(let i=first-1;i>=0;i--) cells.push({d:prevDim-i,c:false});
+  for(let i=1;i<=dim;i++) cells.push({d:i,c:true});
+  while(cells.length<42) cells.push({d:cells.length-first-dim+1,c:false});
+  const cellDate = cell => cell.c ? `${viewYr}-${pad(viewMo+1)}-${pad(cell.d)}` : null;
+  const evsOnDate = dt => safeArr(events).filter(e=>e.date===dt);
+
+  return (
+    <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:K.rXl,overflow:"hidden",boxShadow:K.shadowCard}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,padding:"14px 18px",flexWrap:"wrap"}}>
+        <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:"#F0EEE7",color:K.brand,display:"flex",alignItems:"center",justifyContent:"center",marginRight:2}}>
+          <Icon name="calendarDays" size={17} strokeWidth={1.8} />
+        </span>
+        <div style={{fontFamily:K.fontDisplay,fontSize:20,fontWeight:700,color:K.text,letterSpacing:"-0.3px",marginRight:4}}>{T2(CAL_MONTHS[viewMo])} {viewYr}</div>
+        <button onClick={prevMo} className="kh-calnav" aria-label={T2("Previous month")} style={{width:30,height:30,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronL" size={13} strokeWidth={2.1}/></button>
+        <button onClick={nextMo} className="kh-calnav" aria-label={T2("Next month")} style={{width:30,height:30,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronR" size={13} strokeWidth={2.1}/></button>
+        <button onClick={goToday} className="kh-calnav" style={{marginLeft:4,padding:"6px 14px",borderRadius:999,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
+        {CAL_WEEKDAYS.map(d=>(<div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:600,color:K.textMuted,padding:"7px 0"}}>{T2(d)}</div>))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
+        {cells.map((cell,i)=>{
+          const dt = cellDate(cell);
+          const evsHere = dt ? evsOnDate(dt) : [];
+          const isToday = dt===TODAY;
+          const isSel = dt===selDate;
+          return (
+            <div key={i} onClick={()=>{ if(dt) onSelectDate(dt); }}
+              className={dt?"kh-calcell":undefined}
+              style={{minHeight:52,padding:3,cursor:dt?"pointer":"default",minWidth:0,
+                borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
+                opacity:cell.c?1:.32}}>
+              <div style={{height:"100%",borderRadius:9,padding:"3px 4px",overflow:"hidden",boxSizing:"border-box",
+                background:isSel?K.sageSel:isToday?"#F6EFDD":"transparent",
+                border:`1px solid ${isToday&&!isSel?K.goldSoft:"transparent"}`}}>
+                <span style={{display:"inline-flex",minWidth:18,height:18,padding:"0 4px",borderRadius:999,boxSizing:"border-box",
+                  alignItems:"center",justifyContent:"center",fontFamily:K.fontBody,fontSize:11.5,fontWeight:isToday||isSel?700:500,
+                  color:isSel?K.sageText:isToday?K.gold:K.textBody}}>{cell.d}</span>
+                {evsHere.length>0&&(
+                  <div style={{marginTop:2,display:"flex",justifyContent:"center",gap:2,flexWrap:"wrap"}}>
+                    {evsHere.slice(0,3).map(ev=>(<span key={ev.id} style={{width:5,height:5,borderRadius:"50%",background:isSel?K.sageText:K.brand,flexShrink:0}}/>))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// One click-to-edit Waiter/Captain cell in the Manpower Plan detail table.
+// Module-level (not nested inside DeptView's render) for the same
+// fresh-identity/remount reason as ServiceKCalendar above — this one also
+// carries its own per-cell useState, so nesting it would be an outright
+// hooks-in-a-loop violation, not just a remount annoyance.
+function ManpowerCell({value, computedValue, overridden, onCommit, onReset}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+  if (!editing) {
+    return (
+      <td style={{padding:"6px 8px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`,position:"relative"}}>
+        <span onClick={()=>{ setDraft(String(value)); setEditing(true); }}
+          style={{display:"inline-flex",alignItems:"center",justifyContent:"center",minWidth:30,padding:"3px 8px",borderRadius:K.rSm,cursor:"pointer",
+            fontFamily:K.fontBody,fontSize:13,fontWeight:overridden?700:500,
+            color:overridden?K.gold:K.text,
+            background:overridden?"#F6EFDD":"transparent",
+            border:overridden?`1px solid ${K.goldSoft}`:"1px solid transparent"}}>
+          {value}
+        </span>
+        {overridden&&(
+          <button onClick={(e)=>{ e.stopPropagation(); onReset(); }} title="Reset to computed value"
+            style={{marginLeft:4,width:16,height:16,borderRadius:999,border:"none",background:"transparent",color:K.textMuted,cursor:"pointer",fontSize:11,verticalAlign:"middle"}}>↺</button>
+        )}
+      </td>
+    );
+  }
+  function commit(){
+    const n = Math.max(0, Math.round(+draft) || 0);
+    setEditing(false);
+    if (n === computedValue) onReset();
+    else onCommit(n);
+  }
+  return (
+    <td style={{padding:"4px 6px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`}}>
+      <input type="number" autoFocus value={draft}
+        onChange={e=>setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e=>{ if(e.key==="Enter") commit(); if(e.key==="Escape") setEditing(false); }}
+        style={{width:46,padding:"4px 2px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:600,
+          color:K.text,border:`1.5px solid ${K.accent}`,borderRadius:K.rSm,outline:"none"}} />
+    </td>
+  );
+}
+
 function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules, checklistsCfg={}}) {
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
@@ -239,6 +357,126 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     });
     return ()=>{ cancelled = true; };
   }, [selDept, svcBaselines]);
+
+  // Service > Manpower Plan's per-cell manual overrides — one row per
+  // overridden (event, particular, role) cell in service_manpower_overrides
+  // (see supabase/migrations/20261211010000_service_manpower_overrides.sql).
+  // No row for a cell means "use the computed value" (see
+  // applyManpowerOverrides in serviceManpowerPlan.js) — never a sentinel
+  // value to special-case. Keyed by event_id -> particular_key -> {waiter,captain}.
+  const [svcOverrides, setSvcOverrides] = useState({});
+  const svcOverridesWarnedRef = useRef(false);
+  // Tracks which event ids have been fetched at least once, same reason as
+  // dept_checks' own deptChecksLoadedRef further down: without it, switching
+  // the date picker away and back re-fetches that date's ids and REPLACES
+  // local state wholesale — silently reverting an edit (or a realtime patch)
+  // made since the first load until the slower realtime event re-patches it.
+  const svcOverridesLoadedRef = useRef(new Set());
+  const selEvIdsForOverrides = safeArr(events).filter(e=>e.date===selDate).map(e=>e.id).join(',');
+  useEffect(()=>{
+    if(selDept!=="service") return;
+    const ids = selEvIdsForOverrides ? selEvIdsForOverrides.split(',') : [];
+    const missing = ids.filter(id=>!svcOverridesLoadedRef.current.has(id));
+    if(missing.length===0) return;
+    let cancelled = false;
+    supabase.from('service_manpower_overrides').select('event_id, particular_key, role, value').in('event_id', missing)
+      .then(({data, error})=>{
+        if(cancelled) return;
+        if(error){
+          console.error('[DeptView] service_manpower_overrides load failed:', error);
+          if(!svcOverridesWarnedRef.current){
+            svcOverridesWarnedRef.current = true;
+            alert(T2('Could not load saved manpower overrides — showing computed values only.'));
+          }
+          return;
+        }
+        missing.forEach(id=>svcOverridesLoadedRef.current.add(id));
+        const loaded = {};
+        (data||[]).forEach(r=>{
+          if(!loaded[r.event_id]) loaded[r.event_id] = {};
+          if(!loaded[r.event_id][r.particular_key]) loaded[r.event_id][r.particular_key] = {};
+          loaded[r.event_id][r.particular_key][r.role] = r.value;
+        });
+        // Loaded data first, local (already-in-state) second — a local edit
+        // or realtime patch that landed between the fetch firing and this
+        // callback running must win, same precedence dept_checks' own
+        // mergeNested uses.
+        setSvcOverrides(p=>{
+          const next = {...p};
+          Object.keys(loaded).forEach(evId=>{ next[evId] = {...loaded[evId], ...(p[evId]||{})}; });
+          return next;
+        });
+      });
+    return ()=>{ cancelled = true; };
+  }, [selDept, selEvIdsForOverrides]);
+  // Realtime — keeps every open tablet's overrides current with whatever
+  // another tablet just edited or reset, same one-row-per-cell pattern as
+  // dept_checks' own subscription further down (safe to patch directly from
+  // the payload, no re-fetch needed).
+  useEffect(()=>{
+    if(!supabase) return;
+    const chan = supabase.channel('service-manpower-overrides-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_manpower_overrides' }, (payload)=>{
+        const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
+        if(!row || !row.event_id || !row.particular_key || !row.role) return;
+        setSvcOverrides(p=>{
+          const next = {...p};
+          const evOv = {...(next[row.event_id]||{})};
+          const partOv = {...(evOv[row.particular_key]||{})};
+          if(payload.eventType==='DELETE') delete partOv[row.role];
+          else partOv[row.role] = payload.new.value;
+          evOv[row.particular_key] = partOv;
+          next[row.event_id] = evOv;
+          return next;
+        });
+      })
+      .subscribe();
+    return ()=>{ supabase.removeChannel(chan); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+  // Writes (or deletes, for a reset-to-computed) one overridden cell.
+  // Optimistic local update first (same instant feedback as persistCheck
+  // above); the realtime subscription above reconciles this tab with
+  // whatever the write actually resolved to, and with whatever any OTHER
+  // tablet does to the same cell.
+  function persistManpowerOverride(evId, particularKey, role, value){
+    setSvcOverrides(p=>{
+      const next = {...p};
+      const evOv = {...(next[evId]||{})};
+      evOv[particularKey] = {...(evOv[particularKey]||{}), [role]: value};
+      next[evId] = evOv;
+      return next;
+    });
+    dbUpsert('service_manpower_overrides', {
+      event_id: evId, particular_key: particularKey, role, value,
+      updated_by: currentUser?.staff_id || currentUser?.id || null,
+      updated_at: new Date().toISOString(),
+    }, 'event_id,particular_key,role').catch(e=>{
+      console.error('[DeptView] persistManpowerOverride failed:', particularKey, role, e);
+      alert(T2('Could not save that manpower override — check your connection.') + ' ' + (e.message||e));
+    });
+  }
+  function resetManpowerOverride(evId, particularKey, role){
+    setSvcOverrides(p=>{
+      const next = {...p};
+      if(!next[evId]) return p;
+      const evOv = {...next[evId]};
+      const partOv = {...(evOv[particularKey]||{})};
+      delete partOv[role];
+      evOv[particularKey] = partOv;
+      next[evId] = evOv;
+      return next;
+    });
+    supabase.from('service_manpower_overrides').delete()
+      .eq('event_id', evId).eq('particular_key', particularKey).eq('role', role)
+      .then(({error})=>{
+        if(error){
+          console.error('[DeptView] resetManpowerOverride failed:', particularKey, role, error);
+          alert(T2('Could not reset that manpower override — check your connection.') + ' ' + (error.message||error));
+        }
+      });
+  }
+
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
 
@@ -251,9 +489,15 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // what hasn't happened yet.
   const [selDate, setSelDate] = useState(TODAY);
   const selEvs = safeArr(events).filter(e=>e.date===selDate);
-  // Switching the date always closes whichever function's Manpower Plan was
-  // expanded — the old selection almost never belongs to the new date's list.
-  useEffect(()=>{ setExpandedSvcEvId(null); }, [selDate]);
+  // Switching the date always re-picks the Manpower Plan's selected function
+  // — the old selection almost never belongs to the new date's list. Defaults
+  // to the first function on the new date (so the detail panel below the
+  // rail always has something to show) rather than closing to nothing.
+  useEffect(()=>{
+    const evsOnDate = safeArr(events).filter(e=>e.date===selDate);
+    setExpandedSvcEvId(evsOnDate.length>0 ? evsOnDate[0].id : null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selDate]);
   // events.menu is a KITCHEN-only mirror of the real event_items table (see
   // EventMenuBuilderView.jsx's mirrorKitchenMenu) — Beverage/Bakery/Fruits
   // selections never land in it at all. Beverages Ops needs the same
@@ -401,7 +645,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     {id:"kitchen",name:"Kitchen",icon:"👨‍🍳",color:"#D4A843",bg:"#1E1A10",
       desc:"Food preparation across all sections",descHi:"सभी विभागों में भोजन तैयारी",
       sections:KITCHEN_SECTIONS, staffFilter:s=>KITCHEN_SECTIONS.includes(s.section)},
-    {id:"service",name:"Service",icon:"🍽️",color:"#5B8FD0",bg:"#EEF4FD",
+    {id:"service",name:"Service",icon:"🍽️",color:K.brand,bg:K.brandBg,
       desc:"Guest service, table setup, event coordination",descHi:"अतिथि सेवा, टेबल सेटअप, इवेंट समन्वय",
       sections:["Service"], staffFilter:s=>s.section==="Service"},
     {id:"crockery",name:"Crockery",icon:"🍶",color:"#8A70C8",bg:"#14101E",
@@ -601,9 +845,12 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         </div>
       </div>
 
-      {/* ── Date picker (Service/Crockery/Beverages/Fruits only) — replaces the
-          old hardcoded "today" assumption so staff can check/prep any day. ── */}
-      {["service","crockery","beverages","fruits"].includes(selDept)&&(
+      {/* ── Date picker (Crockery/Beverages/Fruits) — replaces the old
+          hardcoded "today" assumption so staff can check/prep any day.
+          Service Ops renders its own K-themed calendar+rail instead (below,
+          inside the Manpower Plan tab) — this plain C-themed picker doesn't
+          match the app's warm Kitchen Hub theme Service was restyled to. ── */}
+      {["crockery","beverages","fruits"].includes(selDept)&&(
         <DeptDatePicker selDate={selDate} onSelectDate={setSelDate} events={events} deptColor={dept.color} T2={T2} />
       )}
 
@@ -688,90 +935,148 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         </div>
       )}
 
-      {/* ══════ SERVICE: Manpower Plan ══════ */}
-      {selDept==="service"&&activeTab==="manpower"&&(
-        <div>
-          <div style={{fontSize:14,fontWeight:700,color:C.text,marginBottom:4}}>{T2("Service Manpower Plan")}</div>
-          <div style={{fontSize:12,color:C.muted,marginBottom:16}}>{T2("Tap a function to see its Waiter/Captain plan, computed from its menu package and guest count against the admin-set Service Manpower Baselines.")}</div>
-          {svcBaselinesErr&&<div style={{fontSize:12,color:C.red,background:C.redBg,border:`1px solid ${C.redBorder}`,borderRadius:8,padding:"10px 12px",marginBottom:12}}>{T2("Could not load Service Manpower Baselines: ")}{svcBaselinesErr}</div>}
-          {selEvs.length===0&&<div style={{textAlign:"center",padding:24,background:C.surface,borderRadius:12,border:`1px solid ${C.border}`,color:C.muted,fontSize:12}}>{T2("No events on this date")}</div>}
-          {selEvs.map(ev=>{
-            const isOpen = expandedSvcEvId===ev.id;
-            const pkg = ev.menuPackage||"";
-            const pax = +ev.pax||0;
-            const profileKey = resolveServiceManpowerProfile(pkg);
-            const profileMeta = SERVICE_MANPOWER_PROFILES.find(p=>p.key===profileKey);
-            const baselineRow = svcBaselines && svcBaselines[profileKey];
-            const plan = baselineRow ? computeServiceManpowerPlan(baselineRow, pax) : null;
-            return (
-              <Card key={ev.id} style={{marginBottom:10,padding:0,overflow:"hidden"}}>
-                <div onClick={()=>setExpandedSvcEvId(isOpen?null:ev.id)}
-                  style={{padding:"14px 16px",background:C.bg,borderBottom:isOpen?`1px solid ${C.border}`:"none",display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer"}}>
-                  <div>
-                    <div style={{fontSize:14,fontWeight:700,color:C.text}}>{ev.guest}</div>
-                    <div style={{fontSize:12,color:C.muted,marginTop:2}}>{ev.venue} · {ev.time} · {pax} {T2("pax")} · 📜 {pkg||T2("Custom")}</div>
-                    {ev.special&&<div style={{fontSize:11,color:C.amber,marginTop:2}}>⚠ {ev.special}</div>}
+      {/* ══════ SERVICE: Manpower Plan — K-themed calendar+rail picker, one
+          selected function, one detail panel (the "Dashboard Grid" design
+          iterated as a mockup and approved before this was built). The rail
+          beside the calendar is the SOLE function picker — no second,
+          duplicate list of the same functions below it — and
+          expandedSvcEvId doubles as "which function is selected", defaulting
+          to the first function on the picked date (see the selDate effect
+          above). Every Waiter/Captain cell is click-to-edit; an edit writes
+          to service_manpower_overrides (persistManpowerOverride) so it
+          survives a refresh and reaches every other tablet via that table's
+          realtime subscription, same as every other per-cell editable state
+          in this app. ══════ */}
+      {selDept==="service"&&activeTab==="manpower"&&(()=>{
+        const planFor = (ev) => {
+          const pkg = ev.menuPackage||"";
+          const pax = +ev.pax||0;
+          const profileKey = resolveServiceManpowerProfile(pkg);
+          const baselineRow = svcBaselines && svcBaselines[profileKey];
+          const basePlan = baselineRow ? computeServiceManpowerPlan(baselineRow, pax) : null;
+          const plan = basePlan ? applyManpowerOverrides(basePlan, svcOverrides[ev.id]||{}) : null;
+          return { pkg, pax, profileKey, profileMeta: SERVICE_MANPOWER_PROFILES.find(p=>p.key===profileKey), plan };
+        };
+        const dayTotals = selEvs.reduce((acc,ev)=>{
+          const {plan} = planFor(ev);
+          if(plan){ acc.waiter += plan.totals.waiter; acc.captain += plan.totals.captain; }
+          acc.pax += (+ev.pax||0);
+          return acc;
+        }, {waiter:0, captain:0, pax:0});
+        const selected = selEvs.find(e=>e.id===expandedSvcEvId) || null;
+        const sel = selected ? planFor(selected) : null;
+        return (
+          <div className="kh-scope">
+            <div style={{fontFamily:K.fontDisplay,fontSize:20,fontWeight:700,color:K.text,marginBottom:4}}>{T2("Service Manpower Plan")}</div>
+            <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,marginBottom:16}}>{T2("Pick a function to see its Waiter/Captain plan, computed from its menu package and guest count against the admin-set Service Manpower Baselines — tap any number to correct it.")}</div>
+            {svcBaselinesErr&&(
+              <KBanner toneName="danger" icon="alert" title={T2("Could not load Service Manpower Baselines")} sub={svcBaselinesErr} compact style={{marginBottom:14}} />
+            )}
+            <div className="kh-an" style={{marginBottom:16}}>
+              <div className="kh-an-row">
+                <div className="kh-an-cal" style={{minWidth:0}}>
+                  <ServiceKCalendar selDate={selDate} onSelectDate={setSelDate} events={events} T2={T2} />
+                </div>
+                <div className="kh-an-rail" style={{minWidth:0,display:"flex",flexDirection:"column",gap:12}}>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+                    <KStat icon="calendarDays" value={selEvs.length} label={T2("Functions")} toneName="brand" />
+                    <KStat icon="users" value={dayTotals.pax} label={T2("Total pax")} toneName="accent" />
+                    <KStat icon="users" value={dayTotals.waiter+dayTotals.captain} label={T2("Staff needed")} toneName="warn" />
                   </div>
-                  <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
-                    <span style={{fontSize:11,fontWeight:700,color:C.gold,padding:"3px 10px",borderRadius:999,background:C.goldBg,border:`1px solid ${C.gold}`,whiteSpace:"nowrap"}}>
-                      {T2(profileMeta?profileMeta.label:profileKey)}
-                    </span>
-                    {plan&&<span style={{fontSize:20,fontWeight:800,color:C.gold}}>{plan.totals.waiter+plan.totals.captain}</span>}
-                    <span style={{fontSize:16,color:C.muted}}>{isOpen?"▾":"▸"}</span>
+                  <KPanel title={T2("Functions on this date")} icon="calendarDays" bodyPad={0}>
+                    {selEvs.length===0&&(
+                      <div style={{padding:"18px 16px",textAlign:"center",fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted}}>{T2("No events on this date")}</div>
+                    )}
+                    {selEvs.map((ev,ei)=>{
+                      const {pax, profileMeta, plan} = planFor(ev);
+                      const isSel = expandedSvcEvId===ev.id;
+                      return (
+                        <div key={ev.id} onClick={()=>setExpandedSvcEvId(ev.id)}
+                          className="kh-pressrow"
+                          style={{padding:"12px 16px",cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,
+                            borderTop:ei>0?`1px solid ${K.lineSoft}`:"none",
+                            background:isSel?K.brandSoft:"transparent"}}>
+                          <div style={{minWidth:0}}>
+                            <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:isSel?K.brand:K.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</div>
+                            <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.textMuted,marginTop:2}}>{ev.time} · {pax} {T2("pax")} · {T2(profileMeta?profileMeta.label:"")}</div>
+                          </div>
+                          {plan&&<KPill toneName={isSel?"brand":"idle"} size="sm">{plan.totals.waiter+plan.totals.captain}</KPill>}
+                        </div>
+                      );
+                    })}
+                  </KPanel>
+                </div>
+              </div>
+            </div>
+
+            {selected&&sel&&(
+              <KPanel bodyPad={0}>
+                <div style={{padding:"16px 20px",borderBottom:`1px solid ${K.lineSoft}`,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap"}}>
+                  <div>
+                    <div style={{fontFamily:K.fontDisplay,fontSize:19,fontWeight:700,color:K.text}}>{selected.guest}</div>
+                    <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,marginTop:3}}>{selected.venue} · {selected.time} · {sel.pax} {T2("pax")} · 📜 {sel.pkg||T2("Custom")}</div>
+                    {selected.special&&<div style={{fontFamily:K.fontBody,fontSize:11.5,color:tone("warn").fg,marginTop:3}}>⚠ {selected.special}</div>}
+                  </div>
+                  <div style={{display:"flex",alignItems:"center",gap:10}}>
+                    <KPill toneName="brand">{T2(sel.profileMeta?sel.profileMeta.label:sel.profileKey)}</KPill>
+                    {sel.plan&&<div style={{fontFamily:K.fontDisplay,fontSize:28,fontWeight:800,color:K.gold}}>{sel.plan.totals.waiter+sel.plan.totals.captain}</div>}
                   </div>
                 </div>
-                {isOpen&&(
-                  <div style={{padding:"14px 16px"}}>
-                    {svcBaselines===null&&<div style={{fontSize:12,color:C.muted,fontStyle:"italic"}}>{T2("Loading…")}</div>}
-                    {svcBaselines!==null&&!plan&&(
-                      <div style={{fontSize:12.5,color:C.muted,fontStyle:"italic"}}>
-                        {T2("No Service Manpower Baseline is set up for this package's profile yet — ask an admin to fill one in under Access Manager → Masters → Service Manpower Baselines.")}
-                      </div>
-                    )}
-                    {plan&&(
-                      <>
-                        {plan.exceedsConfiguredTiers&&(
-                          <div style={{fontSize:11,color:C.amber,marginBottom:8}}>
-                            {plan.extrapolated
-                              ? <>⚠ {T2("Guest count is above every configured pax tier — scaled up from the trend between the")} {plan.trendFromPax} {T2("and")} {plan.tierPax} {T2("pax tiers. Add a bigger tier under Access Manager → Masters to pin down the exact number.")}</>
-                              : <>⚠ {T2("Guest count is above every configured pax tier — showing the highest tier (")}{plan.tierPax} {T2("pax). Add a second tier under Access Manager → Masters so the system can scale beyond it.")}</>}
-                          </div>
-                        )}
-                        <table style={{borderCollapse:"collapse",width:"100%",maxWidth:480}}>
-                          <thead>
-                            <tr>
-                              <th style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:C.muted,borderBottom:`1px solid ${C.border}`,background:C.darkCard}}>{T2("Particular")}</th>
-                              {SERVICE_MANPOWER_ROLES.map(r=>(
-                                <th key={r.key} style={{padding:"8px 10px",textAlign:"center",fontSize:11,fontWeight:700,color:C.muted,borderBottom:`1px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{T2(r.label)}</th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {plan.rows.map((row,ri)=>(
-                              <tr key={row.key} style={{background:ri%2===1?C.bg:C.surface}}>
-                                <td style={{padding:"6px 10px",fontSize:12,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
-                                <td style={{padding:"6px 10px",textAlign:"center",fontSize:13,color:C.text,borderLeft:`1px solid ${C.border}`}}>{row.waiter}</td>
-                                <td style={{padding:"6px 10px",textAlign:"center",fontSize:13,color:C.text,borderLeft:`1px solid ${C.border}`}}>{row.captain}</td>
-                              </tr>
+                <div style={{padding:"16px 20px"}}>
+                  {svcBaselines===null&&<div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,fontStyle:"italic"}}>{T2("Loading…")}</div>}
+                  {svcBaselines!==null&&!sel.plan&&(
+                    <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,fontStyle:"italic"}}>
+                      {T2("No Service Manpower Baseline is set up for this package's profile yet — ask an admin to fill one in under Access Manager → Masters → Service Manpower Baselines.")}
+                    </div>
+                  )}
+                  {sel.plan&&(
+                    <>
+                      {sel.plan.exceedsConfiguredTiers&&(
+                        <KBanner toneName="warn" icon="alert" compact style={{marginBottom:12}}
+                          title={sel.plan.extrapolated
+                            ? T2("Guest count is above every configured pax tier — scaled up from the trend between the ")+sel.plan.trendFromPax+T2(" and ")+sel.plan.tierPax+T2(" pax tiers.")
+                            : T2("Guest count is above every configured pax tier — showing the highest tier (")+sel.plan.tierPax+T2(" pax).")}
+                          sub={T2("Add a bigger tier under Access Manager → Masters to pin down the exact number.")} />
+                      )}
+                      <div style={{fontFamily:K.fontBody,fontSize:11,color:K.textFaint,marginBottom:8}}>{T2("Tap a number to correct it — a corrected cell turns gold with a ↺ to reset.")}</div>
+                      <table style={{borderCollapse:"collapse",width:"100%",maxWidth:480}}>
+                        <thead>
+                          <tr>
+                            <th style={{padding:"8px 10px",textAlign:"left",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Particular")}</th>
+                            {SERVICE_MANPOWER_ROLES.map(r=>(
+                              <th key={r.key} style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
                             ))}
-                          </tbody>
-                          <tfoot>
-                            <tr>
-                              <td style={{padding:"8px 10px",fontSize:12,fontWeight:700,color:C.text,borderTop:`2px solid ${C.border}`,background:C.darkCard}}>{T2("Total")}</td>
-                              <td style={{padding:"8px 10px",textAlign:"center",fontSize:13,fontWeight:700,color:C.gold,borderTop:`2px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{plan.totals.waiter}</td>
-                              <td style={{padding:"8px 10px",textAlign:"center",fontSize:13,fontWeight:700,color:C.gold,borderTop:`2px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{plan.totals.captain}</td>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sel.plan.rows.map((row,ri)=>(
+                            <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
+                              <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:600,color:K.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
+                              <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
+                                onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
+                                onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
+                              <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
+                                onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
+                                onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
                             </tr>
-                          </tfoot>
-                        </table>
-                      </>
-                    )}
-                  </div>
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr>
+                            <td style={{padding:"8px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text,borderTop:`2px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Total")}</td>
+                            <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.waiter}</td>
+                            <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.captain}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </>
+                  )}
+                </div>
+              </KPanel>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ══════ SERVICE: Checklist ══════ */}
       {selDept==="service"&&activeTab==="checklist"&&(
