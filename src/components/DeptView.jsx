@@ -82,6 +82,97 @@ function calcDispatch(time){
   return `${String(dH<0?dH+24:dH).padStart(2,"0")}:${String(m).padStart(2,"0")}`;
 }
 
+var CAL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+var CAL_WEEKDAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+// Service/Crockery/Beverages/Fruits Ops' date picker — a real month calendar
+// with a per-day function-count preview, same layout as Kitchen Hub's own
+// Planning tab calendar (KitchenHub.jsx), just simplified to single-day
+// select (this screen has no use for Kitchen Hub's date-RANGE picking) and
+// restyled with this file's own C tokens instead of Kitchen Hub's K theme,
+// since DeptView doesn't share that design system. Module-level, not nested
+// inside DeptView's render body — a component defined inside another
+// component's render body gets a fresh function identity every render, so
+// React remounts it (not just re-renders it) on every DeptView re-render,
+// which would reset this calendar's own month-navigation state constantly
+// (same reasoning ManpowerPlanEdit.jsx's header comment gives for its own
+// module-level Field/CounterCell/AdjCell).
+function DeptDatePicker({selDate, onSelectDate, events, deptColor, T2}) {
+  const sp = selDate.split("-");
+  const [viewYr, setViewYr] = useState(+sp[0]);
+  const [viewMo, setViewMo] = useState((+sp[1])-1);
+
+  const prevMo = () => { if(viewMo===0){ setViewMo(11); setViewYr(y=>y-1); } else setViewMo(m=>m-1); };
+  const nextMo = () => { if(viewMo===11){ setViewMo(0); setViewYr(y=>y+1); } else setViewMo(m=>m+1); };
+  const goToday = () => { const t=new Date(); setViewYr(t.getFullYear()); setViewMo(t.getMonth()); onSelectDate(TODAY); };
+
+  const pad = n => String(n).padStart(2,"0");
+  const first = new Date(viewYr,viewMo,1).getDay();
+  const dim = new Date(viewYr,viewMo+1,0).getDate();
+  const prevDim = new Date(viewYr,viewMo,0).getDate();
+  const cells = [];
+  for(let i=first-1;i>=0;i--) cells.push({d:prevDim-i,c:false});
+  for(let i=1;i<=dim;i++) cells.push({d:i,c:true});
+  while(cells.length<42) cells.push({d:cells.length-first-dim+1,c:false});
+  const cellDate = cell => cell.c ? `${viewYr}-${pad(viewMo+1)}-${pad(cell.d)}` : null;
+  const evsOnDate = dt => safeArr(events).filter(e=>e.date===dt);
+
+  return (
+    <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:16,overflow:"hidden",marginBottom:14}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,padding:"12px 14px",flexWrap:"wrap"}}>
+        <span style={{width:34,height:34,borderRadius:10,flexShrink:0,background:deptColor+"15",color:deptColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16}}>📅</span>
+        <div style={{fontSize:16,fontWeight:700,color:C.text,fontFamily:"var(--font-display)",marginRight:4}}>{T2(CAL_MONTHS[viewMo])} {viewYr}</div>
+        <button onClick={prevMo} aria-label={T2("Previous month")} style={{width:28,height:28,borderRadius:999,border:`1px solid ${C.border}`,background:C.bg,cursor:"pointer",color:C.muted,fontSize:13}}>‹</button>
+        <button onClick={nextMo} aria-label={T2("Next month")} style={{width:28,height:28,borderRadius:999,border:`1px solid ${C.border}`,background:C.bg,cursor:"pointer",color:C.muted,fontSize:13}}>›</button>
+        <button onClick={goToday} style={{marginLeft:4,padding:"6px 14px",borderRadius:999,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:12,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:C.bg,borderTop:`1px solid ${C.border}`,borderBottom:`1px solid ${C.border}`}}>
+        {CAL_WEEKDAYS.map(d=>(
+          <div key={d} style={{textAlign:"center",fontSize:11,fontWeight:700,color:C.muted,padding:"7px 0"}}>{T2(d)}</div>
+        ))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
+        {cells.map((cell,i)=>{
+          const dt = cellDate(cell);
+          const evsHere = dt ? evsOnDate(dt) : [];
+          const isToday = dt===TODAY;
+          const isSel = dt===selDate;
+          const shown = evsHere.slice(0,1);
+          return (
+            <div key={i} onClick={()=>{ if(dt) onSelectDate(dt); }}
+              style={{minHeight:56,padding:3,cursor:dt?"pointer":"default",minWidth:0,
+                borderBottom:`1px solid ${C.borderLight}`,borderRight:(i%7)<6?`1px solid ${C.borderLight}`:"none",
+                opacity:cell.c?1:.32}}>
+              <div style={{height:"100%",borderRadius:9,padding:"3px 4px",overflow:"hidden",boxSizing:"border-box",
+                background:isSel?deptColor:isToday?deptColor+"15":"transparent",
+                border:`1px solid ${isToday&&!isSel?deptColor+"60":"transparent"}`}}>
+                <span style={{display:"inline-flex",minWidth:18,height:18,padding:"0 4px",borderRadius:999,boxSizing:"border-box",
+                  alignItems:"center",justifyContent:"center",fontSize:11.5,fontWeight:isToday||isSel?700:500,
+                  color:isSel?"#fff":isToday?deptColor:C.text}}>{cell.d}</span>
+                <div style={{display:"flex",flexDirection:"column",gap:2,marginTop:2}}>
+                  {shown.map(ev=>(
+                    <div key={ev.id} title={`${ev.guest||""} · ${ev.time||""}`}
+                      style={{fontSize:9.5,fontWeight:600,padding:"1px 4px",borderRadius:5,minWidth:0,boxSizing:"border-box",
+                        background:isSel?"rgba(255,255,255,.25)":deptColor+"15",
+                        color:isSel?"#fff":deptColor,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                      {ev.guest||T2("Function")}
+                    </div>
+                  ))}
+                  {evsHere.length>shown.length&&(
+                    <span style={{fontSize:9,fontWeight:700,color:isSel?"rgba(255,255,255,.85)":C.muted}}>
+                      +{evsHere.length-shown.length} {T2("more")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules, checklistsCfg={}}) {
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
@@ -513,15 +604,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       {/* ── Date picker (Service/Crockery/Beverages/Fruits only) — replaces the
           old hardcoded "today" assumption so staff can check/prep any day. ── */}
       {["service","crockery","beverages","fruits"].includes(selDept)&&(
-        <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,flexWrap:"wrap"}}>
-          <div style={{display:"flex",borderRadius:20,overflow:"hidden",border:`1px solid ${C.border}`,background:C.bg}}>
-            <button onClick={()=>setSelDate(TODAY)} style={{padding:"8px 16px",fontSize:12,fontWeight:700,cursor:"pointer",border:"none",background:selDate===TODAY?dept.color:"transparent",color:selDate===TODAY?"#fff":C.muted,minHeight:40}}>{T2("Today")}</button>
-            <button onClick={()=>setSelDate(TOMORROW)} style={{padding:"8px 16px",fontSize:12,fontWeight:700,cursor:"pointer",border:"none",background:selDate===TOMORROW?dept.color:"transparent",color:selDate===TOMORROW?"#fff":C.muted,minHeight:40}}>{T2("Tomorrow")}</button>
-          </div>
-          <input type="date" value={selDate} onChange={e=>e.target.value&&setSelDate(e.target.value)}
-            style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${C.border}`,background:C.bg,color:C.text,fontSize:12,fontWeight:700,cursor:"pointer",minHeight:40}}/>
-          {selDate!==TODAY&&<span style={{fontSize:11,color:C.muted}}>{new Date(selDate+"T00:00").toLocaleDateString(lang==="hi"?"hi-IN":"en-IN",{weekday:"short",day:"numeric",month:"short"})}</span>}
-        </div>
+        <DeptDatePicker selDate={selDate} onSelectDate={setSelDate} events={events} deptColor={dept.color} T2={T2} />
       )}
 
       {/* ── TABS (tablet: large touch targets) ── */}
