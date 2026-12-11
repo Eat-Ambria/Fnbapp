@@ -21,8 +21,7 @@ import { FruitSelectionPicker } from './FruitSelectionPicker.jsx';
 const KitchenHub = React.lazy(() => import('./KitchenHub.jsx').then(function(m){ return { default: m.KitchenHub }; }));
 import { getExplicitCatIdForDish, isFruitSelectionDish, fmtT, getFullSteps, getStepsForDish, getIngrForDish } from '../data/recipeData.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
-import { DEPT_CONFIGS } from '../data/salesConfig.js';
-import { calcTierStaff } from '../lib/staffAllocation.js';
+import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, computeServiceManpowerPlan } from '../lib/serviceManpowerPlan.js';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -121,16 +120,34 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       }
     });
   }
-  // Service > Staff Allocation's admin rule editor — lifted here from a nested
-  // IIFE that only runs when selDept==="service" && activeTab==="staffing" &&
-  // currentUser is admin. useState INSIDE that conditional closure meant these
-  // three hooks simply didn't exist on renders where the condition was false,
-  // so switching tabs changed the total hook count render-to-render — exactly
-  // React's "rendered more/fewer hooks than previous render" crash (minified
-  // error #310), which is what threw opening this tab at all.
-  const [editRule,setEditRule_]=useState(null);
-  const [ruleForm,setRuleForm_]=useState({per100:6,per50:3,ref:[]});
-  const [ruleSaving,setRuleSaving_]=useState(false);
+  // Service > Manpower Plan's baseline cache — profile_key -> the saved
+  // { pax_breakpoints, values } row from service_manpower_baselines (see
+  // ServiceManpowerBaselineConfig.jsx, the admin editor that writes it, and
+  // src/lib/serviceManpowerPlan.js's computeServiceManpowerPlan, the pure
+  // function that turns one of these rows + a function's pax into its
+  // Waiter/Captain plan). null = not loaded yet, {} once loaded (even if
+  // empty) — lifted to top level and gated on selDept only (not activeTab,
+  // which isn't computed until after this component's early returns); a hook
+  // can't live inside the per-tab block this feature renders from without
+  // risking React's "rendered more/fewer hooks than previous render" crash
+  // on a tab switch (the exact bug the old Staff Allocation tab this one
+  // replaces used to hit — see its admin-rule-editor hooks, removed here).
+  const [svcBaselines, setSvcBaselines] = useState(null);
+  const [svcBaselinesErr, setSvcBaselinesErr] = useState("");
+  const [expandedSvcEvId, setExpandedSvcEvId] = useState(null);
+  useEffect(()=>{
+    if(selDept!=="service") return;
+    if(svcBaselines!==null) return;
+    let cancelled = false;
+    supabase.from('service_manpower_baselines').select('*').then(({data,error})=>{
+      if(cancelled) return;
+      if(error){ setSvcBaselinesErr(error.message||String(error)); setSvcBaselines({}); return; }
+      const byProfile = {};
+      (data||[]).forEach(r=>{ byProfile[r.profile_key] = r; });
+      setSvcBaselines(byProfile);
+    });
+    return ()=>{ cancelled = true; };
+  }, [selDept, svcBaselines]);
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
 
@@ -143,6 +160,9 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // what hasn't happened yet.
   const [selDate, setSelDate] = useState(TODAY);
   const selEvs = safeArr(events).filter(e=>e.date===selDate);
+  // Switching the date always closes whichever function's Manpower Plan was
+  // expanded — the old selection almost never belongs to the new date's list.
+  useEffect(()=>{ setExpandedSvcEvId(null); }, [selDate]);
   // events.menu is a KITCHEN-only mirror of the real event_items table (see
   // EventMenuBuilderView.jsx's mirrorKitchenMenu) — Beverage/Bakery/Fruits
   // selections never land in it at all. Beverages Ops needs the same
@@ -278,37 +298,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
 
-  // Service > Staff Allocation: the saved Waiters Ratio config (event_configs,
-  // dept_id='svc', config_key='waiter_ratio') for the picked date's events,
-  // so the tab can use the real per-event ratio when one's been set instead of
-  // only ever guessing from the menu package. Fetched once per visit to the
-  // Service dept, keyed by event id (undefined = not loaded yet). Gated on
-  // selDept only, not activeTab — activeTab isn't computed until after this
-  // component's early returns (kiosk mode, dept selector), and a hook can't
-  // reference it without being skipped on those renders, which is exactly the
-  // "hooks ran a different number of times" crash fixed elsewhere in this file.
-  const [waiterRatioByEv, setWaiterRatioByEv] = useState({});
-  const staffingEvIds = selEvs.map(e=>e.id).join(',');
-  useEffect(()=>{
-    if(selDept!=="service") return;
-    const ids = staffingEvIds ? staffingEvIds.split(',') : [];
-    const missing = ids.filter(id=>waiterRatioByEv[id]===undefined);
-    if(missing.length===0) return;
-    let cancelled = false;
-    supabase.from('event_configs').select('event_id, config_value').eq('dept_id','svc').eq('config_key','waiter_ratio').in('event_id', missing)
-      .then(({data,error})=>{
-        if(cancelled || error) return;
-        setWaiterRatioByEv(p=>{
-          const next = {...p};
-          missing.forEach(id=>{ next[id] = null; }); // seen, nothing saved
-          (data||[]).forEach(r=>{ next[r.event_id] = r.config_value; });
-          return next;
-        });
-      });
-    return ()=>{ cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selDept, staffingEvIds]);
-
   // Kitchen section names from Supabase recipe categories (replaces hardcoded SECTIONS)
   // Beverages gets its own dedicated Ops dept below, so it's excluded here —
   // otherwise its staff would double up under Kitchen's list too. Fruits has
@@ -410,12 +399,13 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       <div style={{fontSize:13,color:C.muted,marginBottom:32}}>{T2("Each tablet is locked to its department")}</div>
 
       <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:16,maxWidth:780,width:"100%"}}>
-        {/* Service & Crockery Ops are temporarily disabled (being rebuilt) —
-            filtered out of the picker here; DEPTS itself still has both
-            entries intact (icon/name/color still needed if someone reaches
-            them via forceDept routing — see the "being rebuilt" guard
-            below). */}
-        {DEPTS.filter(d=>d.id!=="service"&&d.id!=="crockery").map(dept=>{
+        {/* Crockery Ops is still temporarily disabled (being rebuilt) —
+            filtered out of the picker here; DEPTS itself still has the
+            entry intact (icon/name/color still needed if someone reaches
+            it via forceDept routing — see the "being rebuilt" guard
+            below). Service Ops was re-enabled once its Manpower Plan tab
+            replaced the old per-package Staff Allocation estimate. */}
+        {DEPTS.filter(d=>d.id!=="crockery").map(dept=>{
           const odcCount = todayEvs.filter(e=>(e.venue||"").includes("ODC")).length;
           const DEPT_SCREEN = {kitchen:"kitchen",service:"dept_service",crockery:"dept_crockery",beverages:"dept_beverages",fruits:"dept_fruits",transport:"transport",odc:"dept_odc"};
           const hasAccess = canAccessScreen(currentUser, DEPT_SCREEN[dept.id]||dept.id);
@@ -453,14 +443,16 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // ── DEPARTMENT DATA ──
   const dept = DEPTS.find(d=>d.id===selDept)||DEPTS[0];
 
-  // Service & Crockery Ops are being rebuilt — disabled rather than reachable
-  // with half-finished logic. The picker grid above already excludes them;
+  // Crockery Ops is still being rebuilt — disabled rather than reachable
+  // with half-finished logic. The picker grid above already excludes it;
   // this covers the other way in (forceDept routed straight from the
-  // sidebar — App.jsx's dept_service/dept_crockery cases). Everything these
-  // two used to render is still below, just unreachable now that selDept can
-  // never actually be "service"/"crockery" past this point — nothing was
-  // deleted, so restoring them later is just removing this block.
-  if (selDept==="service" || selDept==="crockery") {
+  // sidebar — App.jsx's dept_crockery case). Everything it used to render
+  // is still below, just unreachable now that selDept can never actually be
+  // "crockery" past this point — nothing was deleted, so restoring it later
+  // is just removing this block. (Service Ops used to be disabled here too;
+  // it was re-enabled once the new Service Manpower Plan tab replaced its
+  // old half-finished Staff Allocation tab.)
+  if (selDept==="crockery") {
     return (
       <div style={{padding:"4px 0"}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
@@ -488,7 +480,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // Tabs per department
   const DEPT_TABS = {
     kitchen:  [{v:"kitchen",l:`👨‍🍳 ${T2("Kitchen Tasks")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
-    service:  [{v:"staffing",l:`👥 ${T2("Staff Allocation")}`},{v:"checklist",l:`📋 ${T2("Service Checklist")}`}],
+    service:  [{v:"manpower",l:`👥 ${T2("Manpower Plan")}`},{v:"checklist",l:`📋 ${T2("Service Checklist")}`}],
     crockery: [{v:"requirements",l:`📦 ${T2("Requirements")}`},{v:"dispatch",l:`🚛 ${T2("Dispatch")}`}],
     beverages:[{v:"store_req",l:`📦 ${T2("Store Req")}`},{v:"live_prep",l:`🥤 ${T2("Live Prep")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
     fruits:   [{v:"store_req",l:`📦 ${T2("D-1 Store Req")}`},{v:"live_prep",l:`🍓 ${T2("Live Prep")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
@@ -613,214 +605,88 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         </div>
       )}
 
-      {/* ══════ SERVICE: Staff Allocation ══════ */}
-      {selDept==="service"&&activeTab==="staffing"&&(()=>{
-        // Staff allocation — prefer Supabase rules, fall back to hardcoded
-        const ALLOC_FALLBACK = {
-          "Magnum Veg":        {ref:[{pax:100,staff:17},{pax:200,staff:26}],per100:6,per50:3},
-          "Magnum Non-Veg":    {ref:[{pax:100,staff:18},{pax:200,staff:28}],per100:6,per50:3},
-          "Double Magnum Veg": {ref:[{pax:100,staff:20},{pax:200,staff:29}],per100:6,per50:3},
-          "Double Magnum Non-Veg":{ref:[{pax:100,staff:21},{pax:200,staff:29}],per100:6,per50:3},
-          "Multi-Cuisine Veg": {ref:[{pax:300,staff:36},{pax:400,staff:42},{pax:500,staff:49}],per100:6,per50:3},
-          "Multi-Cuisine Non-Veg":{ref:[{pax:300,staff:37},{pax:400,staff:43},{pax:500,staff:49}],per100:6,per50:3},
-          "Luxury Veg":        {ref:[{pax:300,staff:46},{pax:400,staff:53},{pax:500,staff:60}],per100:7,per50:4},
-          "Luxury Non-Veg":    {ref:[{pax:300,staff:47},{pax:400,staff:54},{pax:500,staff:61}],per100:7,per50:4},
-        };
-        const ALLOC_BASE = (allocRules && Object.keys(allocRules).length > 0) ? allocRules : ALLOC_FALLBACK;
-        function calcStaff(pkg,pax){
-          const ab=ALLOC_BASE[pkg];if(!ab)return{staff:null,note:T2("No allocation data for this menu")};
-          return calcTierStaff(ab,pax);
-        }
-        const allEvs=selEvs;
-        let grandTotal=0;
-        // Prefer the event's own saved Waiters Ratio config (Build Menu /
-        // Booked Functions > Service > Configs) over the package/pax formula
-        // below when one's been set — ConfigsPanel.jsx now defaults every
-        // event to "Standard" the first time its Configs tab is opened, so
-        // this should be populated for anything touched since that change.
-        // calcStaff/ALLOC_BASE stay exactly as they were: events with no
-        // saved config yet (or an unmapped package) still fall back to them.
-        const waiterCfgDef = (DEPT_CONFIGS.svc||[]).find(c=>c.key==='waiter_ratio');
-        function fromWaiterConfig(ev){
-          const saved = waiterRatioByEv[ev.id];
-          if(!saved||!saved.ratio_id||!waiterCfgDef) return null;
-          const ratio = (waiterCfgDef.ratios||[]).find(r=>r.id===saved.ratio_id);
-          if(!ratio) return null;
-          const pax = +ev.pax||0;
-          const extras = saved.extras||0;
-          const staff = Math.ceil(pax/ratio.den)*ratio.num + extras;
-          return {staff, fromConfig:true, ratioLabel:ratio.label, num:ratio.num, den:ratio.den, extras};
-        }
-        return(
-          <div>
-            <div style={{fontSize:14,fontWeight:700,color:C.text,marginBottom:4}}>{T2("Service Staff Allocation")}</div>
-            <div style={{fontSize:12,color:C.muted,marginBottom:16}}>{T2("Uses the event's Waiters Ratio config when set, otherwise estimated from menu package and guest count")}</div>
-            {allEvs.length===0&&<div style={{textAlign:"center",padding:24,background:C.surface,borderRadius:12,border:`1px solid ${C.border}`,color:C.muted,fontSize:12}}>{T2("No events on this date")}</div>}
-            {allEvs.map(ev=>{
-              const pkg=ev.menuPackage||"";
-              const pax=+ev.pax||0;
-              const result=fromWaiterConfig(ev)||calcStaff(pkg,pax);
-              if(result.staff)grandTotal+=result.staff;
-              return(
-                <Card key={ev.id} style={{marginBottom:10,padding:0,overflow:"hidden"}}>
-                  <div style={{padding:"14px 16px",background:C.bg,borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                    <div>
-                      <div style={{display:"flex",gap:8,alignItems:"center"}}>
-                        <span style={{fontSize:14,fontWeight:700,color:C.text}}>{ev.guest}</span>
-                      </div>
-                      <div style={{fontSize:12,color:C.muted,marginTop:2}}>{ev.venue} · {ev.time} · {pax} {T2("pax")} · 📜 {pkg||T2("Custom")}</div>
-                      {ev.special&&<div style={{fontSize:11,color:C.amber,marginTop:2}}>⚠ {ev.special}</div>}
-                    </div>
-                    <div style={{textAlign:"center",flexShrink:0}}>
-                      <div style={{fontSize:28,fontWeight:800,color:result.staff?C.gold:C.muted}}>{result.staff||"—"}</div>
-                      <div style={{fontSize:10,color:C.muted}}>{T2("staff needed")}</div>
-                    </div>
+      {/* ══════ SERVICE: Manpower Plan ══════ */}
+      {selDept==="service"&&activeTab==="manpower"&&(
+        <div>
+          <div style={{fontSize:14,fontWeight:700,color:C.text,marginBottom:4}}>{T2("Service Manpower Plan")}</div>
+          <div style={{fontSize:12,color:C.muted,marginBottom:16}}>{T2("Tap a function to see its Waiter/Captain plan, computed from its menu package and guest count against the admin-set Service Manpower Baselines.")}</div>
+          {svcBaselinesErr&&<div style={{fontSize:12,color:C.red,background:C.redBg,border:`1px solid ${C.redBorder}`,borderRadius:8,padding:"10px 12px",marginBottom:12}}>{T2("Could not load Service Manpower Baselines: ")}{svcBaselinesErr}</div>}
+          {selEvs.length===0&&<div style={{textAlign:"center",padding:24,background:C.surface,borderRadius:12,border:`1px solid ${C.border}`,color:C.muted,fontSize:12}}>{T2("No events on this date")}</div>}
+          {selEvs.map(ev=>{
+            const isOpen = expandedSvcEvId===ev.id;
+            const pkg = ev.menuPackage||"";
+            const pax = +ev.pax||0;
+            const profileKey = resolveServiceManpowerProfile(pkg);
+            const profileMeta = SERVICE_MANPOWER_PROFILES.find(p=>p.key===profileKey);
+            const baselineRow = svcBaselines && svcBaselines[profileKey];
+            const plan = baselineRow ? computeServiceManpowerPlan(baselineRow, pax) : null;
+            return (
+              <Card key={ev.id} style={{marginBottom:10,padding:0,overflow:"hidden"}}>
+                <div onClick={()=>setExpandedSvcEvId(isOpen?null:ev.id)}
+                  style={{padding:"14px 16px",background:C.bg,borderBottom:isOpen?`1px solid ${C.border}`:"none",display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer"}}>
+                  <div>
+                    <div style={{fontSize:14,fontWeight:700,color:C.text}}>{ev.guest}</div>
+                    <div style={{fontSize:12,color:C.muted,marginTop:2}}>{ev.venue} · {ev.time} · {pax} {T2("pax")} · 📜 {pkg||T2("Custom")}</div>
+                    {ev.special&&<div style={{fontSize:11,color:C.amber,marginTop:2}}>⚠ {ev.special}</div>}
                   </div>
-                  {result.staff&&result.fromConfig&&(
-                    <div style={{padding:"12px 16px"}}>
-                      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:10}}>
-                        <div style={{background:C.bg,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.muted}}>{T2("Ratio")}</div>
-                          <div style={{fontSize:16,fontWeight:700,color:C.text}}>{result.num}:{result.den}</div>
-                          <div style={{fontSize:10,color:C.muted}}>{result.ratioLabel}</div>
-                        </div>
-                        <div style={{background:C.bg,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.muted}}>{T2("Extra")}</div>
-                          <div style={{fontSize:16,fontWeight:700,color:C.amber}}>+{result.extras}</div>
-                          <div style={{fontSize:10,color:C.muted}}>{T2("staff")}</div>
-                        </div>
-                        <div style={{background:C.goldBg,border:`1px solid ${C.goldBorder}`,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.gold}}>{T2("Total")}</div>
-                          <div style={{fontSize:20,fontWeight:800,color:C.gold}}>{result.staff}</div>
-                          <div style={{fontSize:10,color:C.gold}}>{T2("staff")}</div>
-                        </div>
-                      </div>
-                      <div style={{fontSize:11,color:C.muted,background:C.bg,borderRadius:8,padding:"8px 12px"}}>
-                        ⚙ {T2("From this function's Waiters Ratio config")} ({T2(result.ratioLabel)})
-                      </div>
-                    </div>
-                  )}
-                  {result.staff&&!result.fromConfig&&(
-                    <div style={{padding:"12px 16px"}}>
-                      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:10,marginBottom:10}}>
-                        <div style={{background:C.bg,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.muted}}>{T2("Base")}</div>
-                          <div style={{fontSize:16,fontWeight:700,color:C.text}}>{result.base}</div>
-                          <div style={{fontSize:10,color:C.muted}}>@ {result.basePax} {T2("pax")}</div>
-                        </div>
-                        <div style={{background:C.bg,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.muted}}>{T2("Extra")}</div>
-                          <div style={{fontSize:16,fontWeight:700,color:C.amber}}>+{result.extraStaff}</div>
-                          <div style={{fontSize:10,color:C.muted}}>+{result.extraPax} {T2("pax")}</div>
-                        </div>
-                        <div style={{background:C.goldBg,border:`1px solid ${C.goldBorder}`,borderRadius:10,padding:"8px 12px",textAlign:"center"}}>
-                          <div style={{fontSize:10,color:C.gold}}>{T2("Total")}</div>
-                          <div style={{fontSize:20,fontWeight:800,color:C.gold}}>{result.staff}</div>
-                          <div style={{fontSize:10,color:C.gold}}>{T2("staff")}</div>
-                        </div>
-                      </div>
-                      <div style={{fontSize:11,color:C.muted,background:C.bg,borderRadius:8,padding:"8px 12px"}}>
-                        📊 {T2("Scale")}: +{result.per100} {T2("staff per")} 100 {T2("pax")} · +{result.per50} {T2("staff per")} 50 {T2("pax")}
-                        {/luxury/i.test(pkg)&&<span style={{color:C.gold,marginLeft:6}}>★ {T2("Luxury rate")}</span>}
-                      </div>
-                    </div>
-                  )}
-                  {!result.staff&&<div style={{padding:"12px 16px",fontSize:12,color:C.muted}}>{result.note}</div>}
-                </Card>
-              );
-            })}
-            {allEvs.length>1&&grandTotal>0&&(
-              <Card style={{padding:"14px 18px",background:C.goldBg,border:`2px solid ${C.gold}40`}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                  <span style={{fontSize:14,fontWeight:700,color:C.gold}}>{T2("Grand Total Service Staff")}</span>
-                  <span style={{fontSize:24,fontWeight:800,color:C.gold}}>{grandTotal}</span>
+                  <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
+                    <span style={{fontSize:11,fontWeight:700,color:C.gold,padding:"3px 10px",borderRadius:999,background:C.goldBg,border:`1px solid ${C.gold}`,whiteSpace:"nowrap"}}>
+                      {T2(profileMeta?profileMeta.label:profileKey)}
+                    </span>
+                    {plan&&<span style={{fontSize:20,fontWeight:800,color:C.gold}}>{plan.totals.waiter+plan.totals.captain}</span>}
+                    <span style={{fontSize:16,color:C.muted}}>{isOpen?"▾":"▸"}</span>
+                  </div>
                 </div>
+                {isOpen&&(
+                  <div style={{padding:"14px 16px"}}>
+                    {svcBaselines===null&&<div style={{fontSize:12,color:C.muted,fontStyle:"italic"}}>{T2("Loading…")}</div>}
+                    {svcBaselines!==null&&!plan&&(
+                      <div style={{fontSize:12.5,color:C.muted,fontStyle:"italic"}}>
+                        {T2("No Service Manpower Baseline is set up for this package's profile yet — ask an admin to fill one in under Access Manager → Masters → Service Manpower Baselines.")}
+                      </div>
+                    )}
+                    {plan&&(
+                      <>
+                        {plan.exceedsConfiguredTiers&&(
+                          <div style={{fontSize:11,color:C.amber,marginBottom:8}}>
+                            ⚠ {T2("Guest count is above every configured pax tier — showing the highest tier (")}{plan.tierPax} {T2("pax). Add a bigger tier under Access Manager → Masters for more accuracy.")}
+                          </div>
+                        )}
+                        <table style={{borderCollapse:"collapse",width:"100%",maxWidth:480}}>
+                          <thead>
+                            <tr>
+                              <th style={{padding:"8px 10px",textAlign:"left",fontSize:11,fontWeight:700,color:C.muted,borderBottom:`1px solid ${C.border}`,background:C.darkCard}}>{T2("Particular")}</th>
+                              {SERVICE_MANPOWER_ROLES.map(r=>(
+                                <th key={r.key} style={{padding:"8px 10px",textAlign:"center",fontSize:11,fontWeight:700,color:C.muted,borderBottom:`1px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{T2(r.label)}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {plan.rows.map((row,ri)=>(
+                              <tr key={row.key} style={{background:ri%2===1?C.bg:C.surface}}>
+                                <td style={{padding:"6px 10px",fontSize:12,fontWeight:600,color:C.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
+                                <td style={{padding:"6px 10px",textAlign:"center",fontSize:13,color:C.text,borderLeft:`1px solid ${C.border}`}}>{row.waiter}</td>
+                                <td style={{padding:"6px 10px",textAlign:"center",fontSize:13,color:C.text,borderLeft:`1px solid ${C.border}`}}>{row.captain}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr>
+                              <td style={{padding:"8px 10px",fontSize:12,fontWeight:700,color:C.text,borderTop:`2px solid ${C.border}`,background:C.darkCard}}>{T2("Total")}</td>
+                              <td style={{padding:"8px 10px",textAlign:"center",fontSize:13,fontWeight:700,color:C.gold,borderTop:`2px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{plan.totals.waiter}</td>
+                              <td style={{padding:"8px 10px",textAlign:"center",fontSize:13,fontWeight:700,color:C.gold,borderTop:`2px solid ${C.border}`,borderLeft:`1px solid ${C.border}`,background:C.darkCard}}>{plan.totals.captain}</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </>
+                    )}
+                  </div>
+                )}
               </Card>
-            )}
-
-            {/* ── Admin: Edit Allocation Rules ── */}
-            {(currentUser?.role==='admin')&&(()=>{
-              function openRule(pkg){
-                const r=ALLOC_BASE[pkg]||{per100:6,per50:3,ref:[]};
-                setRuleForm_({per100:r.per100||6,per50:r.per50||3,ref:(r.ref||[]).map(x=>({...x}))});
-                setEditRule_(pkg);
-              }
-              function addRefRow(){setRuleForm_(f=>({...f,ref:[...f.ref,{pax:0,staff:0}]}));}
-              function removeRefRow(i){setRuleForm_(f=>({...f,ref:f.ref.filter((_,j)=>j!==i)}));}
-              function updateRef(i,k,v){setRuleForm_(f=>{const ref=[...f.ref];ref[i]={...ref[i],[k]:+v||0};return{...f,ref};});}
-              async function saveRule(){
-                if(!editRule||!supabase)return;
-                setRuleSaving_(true);
-                try{
-                  const {error}=await supabase.from('staff_allocation_rules').upsert({
-                    menu_package:editRule,per_100:ruleForm.per100,per_50:ruleForm.per50,
-                    ref_data:ruleForm.ref
-                  },{onConflict:'menu_package'});
-                  if(error)throw error;
-                  if(setAllocRules)setAllocRules(p=>({...p,[editRule]:{ref:ruleForm.ref,per100:ruleForm.per100,per50:ruleForm.per50}}));
-                  setEditRule_(null);
-                }catch(e){alert('Save failed: '+e.message);}
-                setRuleSaving_(false);
-              }
-              return(
-                <div style={{marginTop:20}}>
-                  <div style={{fontSize:14,fontWeight:700,color:C.text,marginBottom:8}}>⚙️ {T2("Allocation Rules")} <span style={{fontSize:11,fontWeight:400,color:C.muted}}>(admin)</span></div>
-                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:8}}>
-                    {Object.keys(ALLOC_BASE).map(pkg=>{
-                      const r=ALLOC_BASE[pkg];
-                      return(
-                        <button key={pkg} onClick={()=>openRule(pkg)}
-                          style={{padding:"10px 12px",borderRadius:10,border:`1px solid ${C.border}`,background:C.surface,cursor:"pointer",textAlign:"left"}}>
-                          <div style={{fontSize:12,fontWeight:600,color:C.text}}>{pkg}</div>
-                          <div style={{fontSize:10,color:C.muted,marginTop:2}}>+{r.per100}/100pax · +{r.per50}/50pax · {(r.ref||[]).length} ref pts</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {editRule&&(
-                    <div style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,.5)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-                      <div style={{background:C.surface,borderRadius:16,padding:"20px",maxWidth:420,width:"100%",border:`2px solid ${C.goldBorder}`,boxShadow:"0 16px 48px rgba(0,0,0,.3)"}}>
-                        <div style={{fontSize:16,fontWeight:700,color:C.gold,marginBottom:12}}>{editRule}</div>
-                        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
-                          <div>
-                            <div style={{fontSize:11,color:C.muted,marginBottom:4}}>Staff per +100 pax</div>
-                            <input type="number" value={ruleForm.per100} onChange={e=>setRuleForm_(f=>({...f,per100:+e.target.value||0}))}
-                              style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg,boxSizing:"border-box"}}/>
-                          </div>
-                          <div>
-                            <div style={{fontSize:11,color:C.muted,marginBottom:4}}>Staff per +50 pax</div>
-                            <input type="number" value={ruleForm.per50} onChange={e=>setRuleForm_(f=>({...f,per50:+e.target.value||0}))}
-                              style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg,boxSizing:"border-box"}}/>
-                          </div>
-                        </div>
-                        <div style={{fontSize:12,fontWeight:600,color:C.text,marginBottom:6}}>Reference Points</div>
-                        {ruleForm.ref.map((r,i)=>(
-                          <div key={i} style={{display:"flex",gap:8,alignItems:"center",marginBottom:6}}>
-                            <input type="number" value={r.pax} onChange={e=>updateRef(i,'pax',e.target.value)} placeholder="Pax"
-                              style={{flex:1,padding:"7px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:12,color:C.text,background:C.bg}}/>
-                            <input type="number" value={r.staff} onChange={e=>updateRef(i,'staff',e.target.value)} placeholder="Staff"
-                              style={{flex:1,padding:"7px 10px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:12,color:C.text,background:C.bg}}/>
-                            <button onClick={()=>removeRefRow(i)} style={{padding:"4px 8px",borderRadius:6,border:`1px solid ${C.redBorder}`,background:C.redBg,color:C.red,fontSize:11,cursor:"pointer"}}>✕</button>
-                          </div>
-                        ))}
-                        <button onClick={addRefRow} style={{padding:"6px 12px",borderRadius:8,border:`1px solid ${C.border}`,background:C.bg,color:C.muted,fontSize:11,cursor:"pointer",marginBottom:12}}>+ Add Reference Point</button>
-                        <div style={{display:"flex",gap:8}}>
-                          <button onClick={saveRule} disabled={ruleSaving}
-                            style={{flex:1,padding:"12px",borderRadius:10,background:C.green,color:"#fff",border:"none",fontSize:13,fontWeight:600,cursor:"pointer",opacity:ruleSaving?.5:1}}>
-                            {ruleSaving?"Saving…":"💾 Save"}
-                          </button>
-                          <button onClick={()=>setEditRule_(null)}
-                            style={{padding:"12px 16px",borderRadius:10,background:C.bg,border:`1px solid ${C.border}`,color:C.muted,fontSize:13,cursor:"pointer"}}>Cancel</button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-        );
-      })()}
+            );
+          })}
+        </div>
+      )}
 
       {/* ══════ SERVICE: Checklist ══════ */}
       {selDept==="service"&&activeTab==="checklist"&&(
