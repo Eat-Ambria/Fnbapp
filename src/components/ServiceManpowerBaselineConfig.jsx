@@ -1,0 +1,309 @@
+// Ambria FnB — Service Manpower Plan baseline editor (admin only), Phase 1
+// of the Service Manpower Plan feature (see src/lib/serviceManpowerPlan.js
+// for the field list/profile-resolution rule, and
+// supabase/migrations/20261211000000_service_manpower_baselines.sql for the
+// table this reads/writes).
+//
+// Two profiles ("Multi-Cuisine" — also the fallback for every other
+// package — and "Luxury"), each with its own admin-editable list of pax
+// breakpoints and, per "particular" (Snacks Pick-up, Soft Drink, ...), a
+// Waiter and a Captain headcount at each breakpoint. Modeled on
+// ManpowerRulesConfig.jsx's modal shell/edit pattern (same C tokens, same
+// load-once-per-open, no live realtime subscription — a single admin edits
+// this at a time, same as that screen).
+//
+// Phase 2 (pick a date -> pick an event -> compute/override its own
+// manpower from these baselines) is separate, later work — this modal is
+// only the master-control/baseline-building UI the user asked for first.
+import React from "react";
+import { C } from "../data/constants.js";
+import { T } from "../data/translations.js";
+import { supabase } from "../lib/supabase.js";
+import { SERVICE_MANPOWER_FIELDS, SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES } from "../lib/serviceManpowerPlan.js";
+
+var fld = { width: "100%", padding: "7px 8px", borderRadius: 8, border: "1px solid " + C.border, fontSize: 12, color: C.text, background: C.bg, boxSizing: "border-box", textAlign: "center" };
+
+function emptyRoleValues(n) {
+  var out = { waiter: [], captain: [] };
+  for (var i = 0; i < n; i++) { out.waiter.push(0); out.captain.push(0); }
+  return out;
+}
+
+// Pads/trims every field's waiter/captain arrays to match the current
+// breakpoint count — covers rows added to SERVICE_MANPOWER_FIELDS after a
+// profile was first saved, or a breakpoint add/remove that hasn't been
+// reflected into `values` yet.
+function normalizeValues(values, breakpointCount) {
+  var out = {};
+  SERVICE_MANPOWER_FIELDS.forEach(function (f) {
+    var v = (values && values[f.key]) || {};
+    var waiter = Array.isArray(v.waiter) ? v.waiter.slice() : [];
+    var captain = Array.isArray(v.captain) ? v.captain.slice() : [];
+    while (waiter.length < breakpointCount) waiter.push(0);
+    while (captain.length < breakpointCount) captain.push(0);
+    out[f.key] = { waiter: waiter.slice(0, breakpointCount), captain: captain.slice(0, breakpointCount) };
+  });
+  return out;
+}
+
+export function ServiceManpowerBaselineConfig({ open, onClose, lang }) {
+  var PT = function (s) { return T(s, lang || "en"); };
+  var [loading, setLoading] = React.useState(true);
+  var [err, setErr] = React.useState("");
+  var [rowsByProfile, setRowsByProfile] = React.useState({}); // profile_key -> { pax_breakpoints, values }
+  var [activeProfile, setActiveProfile] = React.useState(SERVICE_MANPOWER_PROFILES[0].key);
+  var [saving, setSaving] = React.useState(false);
+
+  React.useEffect(function () {
+    if (!open) return;
+    var cancelled = false;
+    setLoading(true);
+    setErr("");
+    supabase.from("service_manpower_baselines").select("*").then(function (res) {
+      if (cancelled) return;
+      if (res.error) throw res.error;
+      var byProfile = {};
+      (res.data || []).forEach(function (r) {
+        var bp = Array.isArray(r.pax_breakpoints) ? r.pax_breakpoints.slice() : [];
+        byProfile[r.profile_key] = { pax_breakpoints: bp, values: normalizeValues(r.values, bp.length) };
+      });
+      // Any profile with no row yet (migration not run / row deleted) still
+      // renders editable, empty — saveActive() upserts it on first edit.
+      SERVICE_MANPOWER_PROFILES.forEach(function (p) {
+        if (!byProfile[p.key]) byProfile[p.key] = { pax_breakpoints: [200, 400, 600], values: normalizeValues(null, 3) };
+      });
+      setRowsByProfile(byProfile);
+      setLoading(false);
+    }).catch(function (e) {
+      if (cancelled) return;
+      console.error("[ServiceManpowerBaselineConfig] failed to load", e);
+      setErr((e && e.message) || String(e));
+      setLoading(false);
+    });
+    return function () { cancelled = true; };
+  }, [open]);
+
+  var active = rowsByProfile[activeProfile];
+
+  // Only ever called as a plain statement in an event handler — NEVER from
+  // inside a setState updater function — so React StrictMode's dev-mode
+  // double-invoke of updater functions can't double-fire this network call
+  // (bit this project before in EventMenuBuilderView.jsx's boot effect).
+  async function persist(profileKey, nextRow) {
+    setSaving(true);
+    try {
+      var profileMeta = SERVICE_MANPOWER_PROFILES.filter(function (p) { return p.key === profileKey; })[0];
+      var res = await supabase.from("service_manpower_baselines").upsert({
+        profile_key: profileKey,
+        label: (profileMeta && profileMeta.label) || profileKey,
+        pax_breakpoints: nextRow.pax_breakpoints,
+        values: nextRow.values,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "profile_key" });
+      if (res.error) throw res.error;
+    } catch (e) {
+      alert(PT("Save failed: ") + e.message);
+    }
+    setSaving(false);
+  }
+
+  // Pure local state update, computed from the CURRENT render's `active`
+  // snapshot rather than from inside a setRowsByProfile functional updater —
+  // deliberately keeps every setState call here side-effect-free (see
+  // `persist`'s own comment). Returns the computed row so callers that need
+  // to persist immediately (add/remove breakpoint) don't have to re-read
+  // state right after scheduling it.
+  function localUpdate(mutator) {
+    var next = mutator(active);
+    setRowsByProfile(function (byProfile) {
+      return Object.assign({}, byProfile, { [activeProfile]: next });
+    });
+    return next;
+  }
+
+  function setCell(fieldKey, roleKey, idx, v) {
+    var n = Math.max(0, Math.round(+v) || 0);
+    localUpdate(function (cur) {
+      var values = Object.assign({}, cur.values);
+      var fieldVal = Object.assign({}, values[fieldKey]);
+      var arr = fieldVal[roleKey].slice();
+      arr[idx] = n;
+      fieldVal[roleKey] = arr;
+      values[fieldKey] = fieldVal;
+      return Object.assign({}, cur, { values: values });
+    });
+  }
+
+  function setBreakpointPax(idx, v) {
+    var n = Math.max(0, Math.round(+v) || 0);
+    localUpdate(function (cur) {
+      var bp = cur.pax_breakpoints.slice();
+      bp[idx] = n;
+      return Object.assign({}, cur, { pax_breakpoints: bp });
+    });
+  }
+
+  // Cell/breakpoint edits only update local state on every keystroke
+  // (setCell/setBreakpointPax above) — this is the one place that actually
+  // saves, called onBlur, same "edit locally, commit on blur" convention as
+  // the rest of this app (e.g. FunctionPlanTab.jsx's commitText/commitNumber)
+  // rather than an upsert per keystroke.
+  function commitActive() {
+    var seen = {};
+    for (var i = 0; i < active.pax_breakpoints.length; i++) {
+      var p = active.pax_breakpoints[i];
+      if (seen[p]) {
+        alert(PT("Two pax tiers have the same value (") + p + PT(") — fix that before it saves."));
+        return;
+      }
+      seen[p] = true;
+    }
+    persist(activeProfile, active);
+  }
+
+  function addBreakpoint() {
+    var next = localUpdate(function (cur) {
+      var bp = cur.pax_breakpoints.slice();
+      var nextPax = bp.length > 0 ? (bp[bp.length - 1] + 100) : 100;
+      bp.push(nextPax);
+      var values = {};
+      Object.keys(cur.values).forEach(function (k) {
+        values[k] = { waiter: cur.values[k].waiter.concat([0]), captain: cur.values[k].captain.concat([0]) };
+      });
+      return { pax_breakpoints: bp, values: values };
+    });
+    persist(activeProfile, next);
+  }
+
+  function removeBreakpoint(idx) {
+    var next = localUpdate(function (cur) {
+      var bp = cur.pax_breakpoints.slice();
+      bp.splice(idx, 1);
+      var values = {};
+      Object.keys(cur.values).forEach(function (k) {
+        var w = cur.values[k].waiter.slice(); w.splice(idx, 1);
+        var c = cur.values[k].captain.slice(); c.splice(idx, 1);
+        values[k] = { waiter: w, captain: c };
+      });
+      return { pax_breakpoints: bp, values: values };
+    });
+    persist(activeProfile, next);
+  }
+
+  if (!open) return null;
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(12,20,16,.5)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" }}>
+      <div onClick={function (e) { e.stopPropagation(); }} style={{ background: C.surface, borderRadius: 16, width: "100%", maxWidth: 1180, border: "1px solid " + C.border, boxShadow: "0 20px 60px rgba(0,0,0,.25)" }}>
+        <div style={{ padding: "20px 24px", borderBottom: "1px solid " + C.border, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ fontSize: 17, fontWeight: 600, color: C.text, fontFamily: "var(--font-display)" }}>🍽 {PT("Service Manpower Baselines")}</div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
+              {PT("Per-pax Waiter/Captain headcount for each service task — the baseline every function's manpower plan starts from. Multi-Cuisine is also the fallback for every package that isn't Luxury.")}
+            </div>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+            {saving && <span style={{ fontSize: 11, color: C.muted, fontStyle: "italic" }}>{PT("Saving…")}</span>}
+            <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, background: C.darkCard, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer" }}>{PT("Close")}</button>
+          </div>
+        </div>
+
+        <div style={{ padding: "18px 24px", maxHeight: "76vh", overflowY: "auto" }}>
+          {loading && <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
+          {!loading && err && <div style={{ fontSize: 12, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{err}</div>}
+
+          {!loading && !err && active && (
+            <div>
+              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+                {SERVICE_MANPOWER_PROFILES.map(function (p) {
+                  var isActive = p.key === activeProfile;
+                  return (
+                    <button key={p.key} onClick={function () { setActiveProfile(p.key); }}
+                      style={{ padding: "9px 16px", borderRadius: 10, border: "1px solid " + (isActive ? C.gold : C.border),
+                        background: isActive ? C.goldBg : C.darkCard, color: isActive ? C.gold : C.muted,
+                        fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                      {PT(p.label)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: .4 }}>{PT("Pax Tiers")}</span>
+                {active.pax_breakpoints.map(function (pax, i) {
+                  return (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input type="number" value={pax} onChange={function (e) { setBreakpointPax(i, e.target.value); }}
+                        onBlur={commitActive}
+                        style={Object.assign({}, fld, { width: 70 })} />
+                      {active.pax_breakpoints.length > 1 && (
+                        <button onClick={function () { removeBreakpoint(i); }} title={PT("Remove this pax tier")}
+                          style={{ padding: "4px 7px", borderRadius: 6, border: "1px solid " + C.redBorder, background: C.redBg, color: C.red, fontSize: 10, cursor: "pointer" }}>✕</button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button onClick={addBreakpoint} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid " + C.border, background: C.bg, color: C.muted, fontSize: 11, fontWeight: 600, cursor: "pointer" }}>+ {PT("Add pax tier")}</button>
+              </div>
+
+              <div style={{ overflowX: "auto", border: "1px solid " + C.border, borderRadius: 10 }}>
+                <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 480 + active.pax_breakpoints.length * 160 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ position: "sticky", left: 0, background: C.darkCard, padding: "10px 12px", textAlign: "left", fontSize: 11, fontWeight: 700, color: C.muted, borderBottom: "1px solid " + C.border, borderRight: "1px solid " + C.border, zIndex: 1 }}>
+                        {PT("Particular")}
+                      </th>
+                      {active.pax_breakpoints.map(function (pax, i) {
+                        return (
+                          <th key={i} colSpan={2} style={{ padding: "10px 12px", textAlign: "center", fontSize: 11, fontWeight: 700, color: C.gold, borderBottom: "1px solid " + C.border, borderLeft: "1px solid " + C.border, background: C.goldBg }}>
+                            {pax} {PT("pax")}
+                          </th>
+                        );
+                      })}
+                    </tr>
+                    <tr>
+                      <th style={{ position: "sticky", left: 0, background: C.darkCard, borderRight: "1px solid " + C.border, zIndex: 1 }}></th>
+                      {active.pax_breakpoints.map(function (_, i) {
+                        return SERVICE_MANPOWER_ROLES.map(function (r) {
+                          return (
+                            <th key={i + "-" + r.key} style={{ padding: "6px 10px", textAlign: "center", fontSize: 10, fontWeight: 600, color: C.muted, borderBottom: "1px solid " + C.border, borderLeft: r.key === "waiter" ? "1px solid " + C.border : "none" }}>
+                              {PT(r.label)}
+                            </th>
+                          );
+                        });
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {SERVICE_MANPOWER_FIELDS.map(function (field, rowIdx) {
+                      var fieldVal = active.values[field.key] || emptyRoleValues(active.pax_breakpoints.length);
+                      return (
+                        <tr key={field.key} style={{ background: rowIdx % 2 === 1 ? C.bg : C.surface }}>
+                          <td style={{ position: "sticky", left: 0, background: rowIdx % 2 === 1 ? C.bg : C.surface, padding: "8px 12px", fontSize: 12, fontWeight: 600, color: C.text, borderRight: "1px solid " + C.border, whiteSpace: "nowrap" }}>
+                            {PT(field.label)}
+                          </td>
+                          {active.pax_breakpoints.map(function (_, i) {
+                            return SERVICE_MANPOWER_ROLES.map(function (r) {
+                              return (
+                                <td key={i + "-" + r.key} style={{ padding: "6px 8px", borderLeft: r.key === "waiter" ? "1px solid " + C.border : "none" }}>
+                                  <input type="number" min="0" value={fieldVal[r.key][i]}
+                                    onChange={function (e) { setCell(field.key, r.key, i, e.target.value); }}
+                                    onBlur={commitActive}
+                                    style={fld} />
+                                </td>
+                              );
+                            });
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
