@@ -213,6 +213,11 @@ function DishLibrary(props) {
   // be expressed — unused/used is an orthogonal property of a dish (is it in any
   // package?), not another value of its type bucket.
   var [usageFilter, setUsageFilter] = useState('all'); // all | used | unused
+  // Also independent of `filter` — a dish's SOP/recipe TYPE (sop/inv/unmapped)
+  // and its menu-SECTION mapping are two different fields (DishMappingModal's
+  // section picker is set even for a dish with no recipe at all), so "has no
+  // section yet" needs its own ANDed toggle, not another `filter` value.
+  var [sectionFilter, setSectionFilter] = useState('all'); // all | nosection
   var [dietFilter, setDietFilter] = useState('all'); // all | veg | nonveg | egg | none (dot-colour legend)
   var [showRetired, setShowRetired] = useState(false);
   var [localBump, setLocalBump]     = useState(0);
@@ -340,12 +345,13 @@ function DishLibrary(props) {
   }, [props.refreshKey, showRetired, localBump, view, sectionNameById]);
 
   var totals = useMemo(function() {
-    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0, used: 0 };
+    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0, used: 0, nosection: 0 };
     enriched.forEach(function(d) {
       if (d.type === 'sop') t.sop++;
       else if (d.type === 'inv') t.inv++;
       else if (d.type === 'unmapped') t.unmapped++;
       if (d.isUnused) t.unused++; else t.used++;
+      if (d.sections.length === 0) t.nosection++;
     });
     return t;
   }, [enriched]);
@@ -356,6 +362,7 @@ function DishLibrary(props) {
       if (filter === 'sop' && d.type !== 'sop') return false;
       if (filter === 'inv' && d.type !== 'inv') return false;
       if (filter === 'unmapped' && d.type !== 'unmapped') return false;
+      if (sectionFilter === 'nosection' && d.sections.length > 0) return false;
       if (usageFilter === 'unused' && !d.isUnused) return false;
       if (usageFilter === 'used' && d.isUnused) return false;
       if (dietFilter !== 'all') {
@@ -369,7 +376,7 @@ function DishLibrary(props) {
       }
       return true;
     }).sort(function(a, b) { return a.dish_name.localeCompare(b.dish_name); });
-  }, [enriched, q, filter, usageFilter, dietFilter]);
+  }, [enriched, q, filter, sectionFilter, usageFilter, dietFilter]);
 
   var selectedNames = Object.keys(selected).filter(function(k) { return selected[k]; });
   var selectedCount = selectedNames.length;
@@ -1242,6 +1249,10 @@ function DishLibrary(props) {
           segItem('usage-all', usageFilter === 'all', T2('Any usage'), null, 'all', T2('Show dishes whether used in a package or not'), function() { setUsageFilter('all'); }),
           segItem('usage-used', usageFilter === 'used', T2('Used'), totals.used, 'ok', T2('Dishes that appear in at least one menu package'), function() { setUsageFilter('used'); }),
           segItem('usage-unused', usageFilter === 'unused', T2('Unused'), totals.unused, 'idle', T2('Dishes that are not in any menu package'), function() { setUsageFilter('unused'); }, true),
+        ])}
+        {segGroup('section-seg', [
+          segItem('section-all', sectionFilter === 'all', T2('Any section'), null, 'all', T2('Show dishes whether mapped to a menu section or not'), function() { setSectionFilter('all'); }),
+          segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any SOP/menu section — assign one'), function() { setSectionFilter('nosection'); }, true),
         ])}
         <button onClick={function() { setShowRetired(!showRetired); }}
           title={showRetired ? T2('Showing retired dishes') + ' — ' + T2('click to hide') : T2('Show retired dishes')} className="dl-chip"
