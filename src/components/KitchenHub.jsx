@@ -6284,13 +6284,29 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           dayDishNames.forEach(dish=>{
             if(isDishNoSopMarked(dish)) return;
             const st = dishStatus(dish);
-            if(!st.catId) return; // unmapped or store-issued — same exclusion orderedGroups applies, nothing to prep from an SOP
-            if(st.catId==="apc"||st.catId==="beverages") return; // hidden on the Day Sheet per the user's explicit ask
-            if(!dayGrouped.has(st.catId)){
-              const cat = RECIPE_DB.cats.find(c=>c.id===st.catId) || {id:st.catId,name:st.catId,icon:"🍽"};
-              dayGrouped.set(st.catId,{cat,items:[]});
+            // dishStatus() forces catId:null whenever findRecipeForDish can't
+            // resolve an actual recipe — correct for Planning's own "Unmapped"
+            // bucket (that one genuinely needs a recipe for yield/ingredients),
+            // but wrong here: a dish can be explicitly SOP-tagged via the Dish
+            // Mapping modal (dish_categories) with no recipe written up yet,
+            // and still needs to print on its station's Day Sheet page.
+            // Reported live: "Sichuan Mushroom" (tagged 'chinese', no recipe)
+            // showed on the Function Plan print but never on the Day Sheet.
+            const catId = getExplicitCatIdForDish(dish) || st.catId;
+            if(!catId) return; // genuinely unmapped — no explicit SOP tag and no recipe to fall back on
+            // Store-issued (dish_store_map) wins over an explicit SOP tag here —
+            // nothing is prepped on-site for it regardless of which station it's
+            // nominally filed under, same guard Planning's own loop already
+            // applies (line ~6227). Caught live: "Kulcha" carries a 'tandoor'
+            // dish_categories tag AND a store mapping — without this it would
+            // wrongly print on the Tandoor Day Sheet page.
+            if(resolveDishStore(dish)) return;
+            if(catId==="apc"||catId==="beverages") return; // hidden on the Day Sheet per the user's explicit ask
+            if(!dayGrouped.has(catId)){
+              const cat = RECIPE_DB.cats.find(c=>c.id===catId) || {id:catId,name:catId,icon:"🍽"};
+              dayGrouped.set(catId,{cat,items:[]});
             }
-            dayGrouped.get(st.catId).items.push(dish);
+            dayGrouped.get(catId).items.push(dish);
           });
           dayOrderedGroups = RECIPE_DB.cats
             .filter(c=>dayGrouped.has(c.id))
