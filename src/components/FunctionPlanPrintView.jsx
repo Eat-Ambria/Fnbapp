@@ -496,6 +496,95 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
       ? <span style={{ fontWeight: 400, fontStyle: "italic", color: "#555" }}> ({T2("Outsourced")})</span>
       : null;
   }
+  // outTag() above only ever prints next to a dish that's already being
+  // printed as its own bullet -- fine for the no-package branch (every
+  // selected dish gets its own bullet, under every section it's placed in)
+  // but NOT for the package branch just below: that one only prints DIFFS
+  // from the package baseline (added/removed/new-section dishes), so an
+  // outsourced dish that's simply part of the unchanged package menu never
+  // gets a bullet at all, and the outsourced flag on it is invisible to the
+  // kitchen -- reported: toggling a package dish outsourced didn't show up
+  // anywhere on a from-package FP. This standalone block lists every
+  // currently-selected outsourced dish regardless of diff status, each with
+  // EVERY section it's placed in (dishPrintPlacements already carries every
+  // placement, same source outTag's own per-section bullets use), so a
+  // multi-section dish reads as outsourced everywhere it appears, not just
+  // wherever it happened to also be a swap.
+  // A dish that's BOTH outsourced AND a genuine swap/add-on already gets its
+  // own "+ Dish (Outsourced)" bullet from the diff loop below (outTag runs
+  // there too) — these two sets keep this block from printing that same
+  // dish/placement a second time right above it. Split by granularity on
+  // purpose: a catId-pinned addition (the only shape this print's one real
+  // caller ever supplies, per the diff-render's own comment below) only
+  // prints ONE specific placement as "+", so only THAT section is excluded
+  // here (addedSectionKeySet) — a dish added in one department while still
+  // sitting, unchanged, in another must still show that other placement as
+  // outsourced. The whole-name exclusion (addedNameSet) is only for the
+  // two shapes that print EVERY current placement as "+" already (the
+  // legacy non-catId added-names path, unreachable from today's one caller
+  // but kept for parity, and an Options/alt-group swap, which isn't a real
+  // catalogue section to begin with).
+  var addedSectionKeySet = {};
+  var addedNameSet = (function(){
+    var s = {};
+    Object.keys(menuDiffByDept || {}).forEach(function(deptId){
+      var diff = menuDiffByDept[deptId];
+      if (!diff) return;
+      (diff.added || []).forEach(function(a){
+        if (a && typeof a === 'object' && a.catId) {
+          // Same lookup the diff-render itself uses to resolve a pinned
+          // addition to its one real placement — see "Each genuinely-pinned
+          // addition resolves to its OWN one placement" below.
+          var placementsForDish = (dishPrintPlacements && dishPrintPlacements[a.name]) || [];
+          var match = null;
+          for (var pi = 0; pi < placementsForDish.length; pi++) { if (placementsForDish[pi].catId === a.catId) { match = placementsForDish[pi]; break; } }
+          // 'Extras' stays the raw, untranslated fallback key here (matching
+          // expandPlacements' and dishPrintPlacements' own internal fallback
+          // below) — translating it here would silently break the match
+          // against outsourcedBlock's own fallback key under a non-English
+          // UI, letting an already-shown dish print a second time.
+          addedSectionKeySet[a.name + '::' + ((match && match.name) || 'Extras')] = true;
+        } else {
+          var n = a && typeof a === 'object' ? a.name : a;
+          if (n) s[n] = true;
+        }
+      });
+      (diff.newSections || []).forEach(function(sec){ (sec.dishes || []).forEach(function(n){ if (n) addedSectionKeySet[n + '::' + sec.name] = true; }); });
+    });
+    optionEntries.forEach(function(e){ if (e.sign === '+') s[e.name] = true; });
+    return s;
+  })();
+  var outsourcedBlock = (function(){
+    if (!outsourcedSet) return null;
+    var names = Object.keys(outsourcedSet).filter(function(n){ return currentDishNames.has(n) && !addedNameSet[n]; });
+    if (names.length === 0) return null;
+    var rows = [];
+    sortedByVeg(names, dishSectionOrder).forEach(function(n){
+      var placements = (dishPrintPlacements && dishPrintPlacements[n]) || [];
+      // Raw 'Extras' here too (not T2(...)) — this is the same internal
+      // fallback key addedSectionKeySet was built with above; translate only
+      // where it's actually displayed, right below.
+      var secNames = placements.length ? placements.map(function(p){ return p.name; }) : [(dishSectionName && dishSectionName[n]) || 'Extras'];
+      var seen = {}; var uniqueSecs = [];
+      secNames.forEach(function(s){ if (!seen[s] && !addedSectionKeySet[n + '::' + s]) { seen[s] = true; uniqueSecs.push(s); } });
+      // Every one of this dish's current placements is already shown (and
+      // tagged outsourced) by the diff loop itself — nothing left to add.
+      if (uniqueSecs.length === 0) return;
+      var displaySecs = uniqueSecs.map(function(s){ return s === 'Extras' ? T2('Extras') : s; });
+      rows.push(
+        <Bullet key={"out-" + n} dot={false} changed={dishChanged(n)}>
+          <span style={{ fontStyle: "italic", color: "#555" }}>{n} — {displaySecs.join(", ")}</span>
+        </Bullet>
+      );
+    });
+    if (rows.length === 0) return null;
+    return (
+      <div>
+        <SubHead>{T2("Outsourced (Vendor-Supplied)")}</SubHead>
+        {rows}
+      </div>
+    );
+  })();
   var fpSnapshotMap = {};
   function fieldChanged(key, diffVal) {
     fpSnapshotMap[key] = diffVal;
@@ -816,6 +905,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
           <div className="fp-print-col-left" style={{ padding: "14px 16px", borderRight: "2px solid #000" }}>
             {packageName ? (
               <div>
+                {outsourcedBlock}
                 {Object.keys(menuDiffByDept || {}).length === 0 ? (
                   <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555" }}>{T2("Menu matches the package exactly — no swaps or add-ons.")}</div>
                 ) : (
