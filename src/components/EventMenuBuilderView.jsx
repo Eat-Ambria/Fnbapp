@@ -179,6 +179,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var placementsRef = useRef(placements);
   useEffect(function(){ dishItemsRef.current = dishItems; }, [dishItems]);
   useEffect(function(){ placementsRef.current = placements; }, [placements]);
+  var outsourcedDishesRef = useRef(null); // assigned once outsourcedDishes exists, below
   var [salesMeta, setSalesMeta]     = useState(function(){ return preload ? buildSalesMetaMap(preload.salesMeta) : {}; });
   var [loading, setLoading]         = useState(function(){ return !preload; }); // preload already has everything synchronously
   // Boot's own catch below just alerts and leaves dishItems empty — without
@@ -623,6 +624,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   var [outsourcedDishes, setOutsourcedDishes] = useState(function(){
     return (event && Array.isArray(event.outsourced_dishes)) ? event.outsourced_dishes : [];
   });
+  outsourcedDishesRef.current = outsourcedDishes;
   var outsourcedSet = useMemo(function(){
     var s = {}; outsourcedDishes.forEach(function(n){ s[n] = true; }); return s;
   }, [outsourcedDishes]);
@@ -2247,6 +2249,23 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var placementsAfterRemoval = (placementsRef.current || []).filter(function(p){ return !removedSet[p.dish_name]; });
         placementsRef.current = placementsAfterRemoval;
         setPlacements(placementsAfterRemoval);
+        // A dish dropped by "Load defaults" must also lose its outsourced
+        // tag — otherwise it stays marked outsourced forever (and reappears
+        // pre-tagged if re-added later) even though it's no longer on the
+        // menu at all. User-reported 2026-12-12. Uses the ref, not the
+        // closed-over outsourcedDishes state, for the same stale-closure
+        // reason dishItemsRef/placementsRef are used above this function.
+        var stillOutsourced = (outsourcedDishesRef.current || []).filter(function(n){ return !removedSet[n]; });
+        if (stillOutsourced.length !== (outsourcedDishesRef.current || []).length) {
+          outsourcedDishesRef.current = stillOutsourced;
+          setOutsourcedDishes(stillOutsourced);
+          try {
+            var outRes = await supabase.from('events').update({ outsourced_dishes: stillOutsourced }).eq('id', event.id);
+            if (outRes.error) throw outRes.error;
+          } catch (e) {
+            console.error('[EventMenuBuilder] clearing outsourced flags on reset failed:', e);
+          }
+        }
       }
       var placementsTouched = 0;
       if (placements) {
