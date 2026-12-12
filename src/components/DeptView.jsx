@@ -371,7 +371,7 @@ function manpowerActualSummary(row, actual) {
 // so a `key={selected.id}` at the call site resets it for free on function
 // switch — the same fix the stepper cells themselves needed after the
 // adversarial review caught stale state surviving a switch via a missing key.
-function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual}) {
+function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual, T2}) {
   const firstIncomplete = rows.find(r => !manpowerRowComplete(r, actuals[r.key]));
   const [openKey, setOpenKey] = useState(firstIncomplete ? firstIncomplete.key : null);
   // The auto-advance below fires on a delay so the user sees the committed
@@ -1302,7 +1302,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                             )}
 
                             {/* RECORD ACTUAL — the entry task this screen exists for. */}
-                            <ManpowerChecklist key={selected.id} rows={sel.plan.rows} actuals={selActuals} totals={sel.plan.totals}
+                            <ManpowerChecklist key={selected.id} rows={sel.plan.rows} actuals={selActuals} totals={sel.plan.totals} T2={T2}
                               onCommitActual={(key,role,n)=>persistManpowerActual(selected.id, key, role, n)}
                               onResetActual={(key,role)=>resetManpowerActual(selected.id, key, role)} />
                           </>
