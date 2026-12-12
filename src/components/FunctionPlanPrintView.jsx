@@ -905,7 +905,6 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
           <div className="fp-print-col-left" style={{ padding: "14px 16px", borderRight: "2px solid #000" }}>
             {packageName ? (
               <div>
-                {outsourcedBlock}
                 {Object.keys(menuDiffByDept || {}).length === 0 ? (
                   <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555" }}>{T2("Menu matches the package exactly — no swaps or add-ons.")}</div>
                 ) : (
@@ -1056,6 +1055,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
                     })}
                   </>
                 )}
+                {outsourcedBlock}
               </div>
             ) : (
               <div>
