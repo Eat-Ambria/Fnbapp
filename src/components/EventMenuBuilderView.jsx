@@ -2295,7 +2295,25 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var placementsAfterRemoval = (placementsRef.current || []).filter(function(p){ return !removedSet[p.dish_name]; });
         placementsRef.current = placementsAfterRemoval;
         setPlacements(placementsAfterRemoval);
-        await clearOutsourcedForRemovedDishes(result.removed);
+      }
+      // "Outsourced" is a per-event customization layered on top of the
+      // menu, same category as a manual placement tweak — "Load defaults"
+      // resets ALL of those unconditionally (see the placements block
+      // below's own comment), not just for dishes it happens to remove. A
+      // dish that STAYS selected (it's a genuine package default) keeps its
+      // outsourced tag just as wrongly as a removed one would if this only
+      // subtracted result.removed — reported 2026-12-12 against exactly
+      // that case (the dish stayed "Included", tag didn't clear).
+      var hadOutsourced = (outsourcedDishesRef.current || []).length > 0;
+      if (hadOutsourced) {
+        outsourcedDishesRef.current = [];
+        setOutsourcedDishes([]);
+        try {
+          var outRes = await supabase.from('events').update({ outsourced_dishes: [] }).eq('id', event.id);
+          if (outRes.error) throw outRes.error;
+        } catch (e) {
+          console.error('[EventMenuBuilder] clearing outsourced flags on reset failed:', e);
+        }
       }
       var placementsTouched = 0;
       if (placements) {
@@ -2348,7 +2366,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         }
         placementsTouched = addPairs.length + removePairs.length;
       }
-      if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0) { alert(T2('Menu already matches the package defaults.')); return; }
+      if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0 && !hadOutsourced) { alert(T2('Menu already matches the package defaults.')); return; }
       var affected = (result.added || []).map(function(a){ return a.dish_name; }).concat(result.removed || []);
       if (affected.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
       // A placement change can flip a dish's own kitchen-tracked status
@@ -2358,7 +2376,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       // placementDeptsByDish only reflects these writes on the NEXT render.
       if (placementsTouched > 0) setPendingKitchenMirror({ all: true });
       clearKitchenTrackingForRemovedDishes(result.removed);
-      if (result.added.length > 0 || result.removed.length > 0 || placementsTouched > 0) {
+      if (result.added.length > 0 || result.removed.length > 0 || placementsTouched > 0 || hadOutsourced) {
         logFpHistory(T2('Reset to package defaults') + (toRemove.length > 0 ? ' (' + T2('removed') + ' ' + toRemove.length + ')' : ''));
       }
     } catch (e) {
