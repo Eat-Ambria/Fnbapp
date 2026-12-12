@@ -340,6 +340,144 @@ function ManpowerActualStepper({label, value, onCommit, onReset}) {
   );
 }
 
+// A particular only NEEDS an actual for a role the plan actually called for —
+// e.g. a particular planned at 5W·0C doesn't need a Captain entry to count as
+// "recorded". Shared by the completion check and the collapsed-row summary.
+function manpowerRowComplete(row, actual) {
+  const a = actual || {};
+  const needWaiter = row.waiter > 0;
+  const needCaptain = row.captain > 0;
+  if (!needWaiter && !needCaptain) return true;
+  return (!needWaiter || (a.waiter !== undefined && a.waiter !== null))
+      && (!needCaptain || (a.captain !== undefined && a.captain !== null));
+}
+function manpowerActualSummary(row, actual) {
+  const a = actual || {};
+  const parts = [];
+  if (row.waiter > 0 || (a.waiter !== undefined && a.waiter !== null)) parts.push(`${a.waiter ?? 0}W`);
+  if (row.captain > 0 || (a.captain !== undefined && a.captain !== null)) parts.push(`${a.captain ?? 0}C`);
+  return parts.length ? parts.join(' · ') : '0';
+}
+
+// The "Record Actual Headcount" entry screen itself — a one-row-open-at-a-
+// time checklist rather than every particular's steppers shown at once: a
+// progress ring up top ("5 of 13 recorded"), each particular collapsed to a
+// single tappable row (a filled pill once recorded, a dashed "Tap to enter"
+// pill until then), and tapping one expands it in place into the Waiter/
+// Captain steppers. Finishing the roles a particular's plan actually calls
+// for auto-collapses it and opens the next unrecorded one, so working the
+// list feels like a checklist rather than a form.
+// `openKey` is local component state (not lifted into DeptView) specifically
+// so a `key={selected.id}` at the call site resets it for free on function
+// switch — the same fix the stepper cells themselves needed after the
+// adversarial review caught stale state surviving a switch via a missing key.
+function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual}) {
+  const firstIncomplete = rows.find(r => !manpowerRowComplete(r, actuals[r.key]));
+  const [openKey, setOpenKey] = useState(firstIncomplete ? firstIncomplete.key : null);
+  // The auto-advance below fires on a delay so the user sees the committed
+  // number before the row collapses. If they manually tap a different row in
+  // that window, the queued advance must not later override their choice —
+  // every manual open/close goes through openRow(), which cancels it first.
+  const advanceTimerRef = useRef(null);
+  useEffect(() => () => { if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current); }, []);
+  function openRow(key) {
+    if (advanceTimerRef.current) { clearTimeout(advanceTimerRef.current); advanceTimerRef.current = null; }
+    setOpenKey(key);
+  }
+
+  const doneCount = rows.filter(r => manpowerRowComplete(r, actuals[r.key])).length;
+  const actualTotals = rows.reduce((acc, row) => {
+    const a = actuals[row.key] || {};
+    acc.waiter += (+a.waiter) || 0;
+    acc.captain += (+a.captain) || 0;
+    return acc;
+  }, {waiter: 0, captain: 0});
+  const frac = rows.length ? doneCount / rows.length : 0;
+  const circumference = 100.53; // 2π·16, the ring's radius below
+  const dashOffset = circumference * (1 - frac);
+
+  function advanceAfterCommit(row, role, n) {
+    onCommitActual(row.key, role, n);
+    const updated = {...(actuals[row.key] || {}), [role]: n};
+    if (!manpowerRowComplete(row, updated)) return;
+    const idx = rows.findIndex(r => r.key === row.key);
+    let nextKey = null;
+    for (let i = 1; i <= rows.length; i++) {
+      const cand = rows[(idx + i) % rows.length];
+      if (cand.key === row.key) continue;
+      if (!manpowerRowComplete(cand, actuals[cand.key])) { nextKey = cand.key; break; }
+    }
+    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
+    advanceTimerRef.current = setTimeout(() => { advanceTimerRef.current = null; setOpenKey(nextKey); }, 450);
+  }
+
+  return (
+    <div style={{border:`1px solid ${K.accentBorder}`,borderRadius:K.rLg,background:K.accentSoft+"40",overflow:"hidden"}}>
+      <div style={{display:"flex",alignItems:"center",gap:12,padding:"14px 14px 12px",background:K.surface,borderBottom:`1px solid ${K.lineSoft}`}}>
+        <svg width={40} height={40} viewBox="0 0 40 40" style={{flexShrink:0}}>
+          <circle cx={20} cy={20} r={16} fill="none" stroke={K.accentSoft} strokeWidth={5} />
+          <circle cx={20} cy={20} r={16} fill="none" stroke={K.accent} strokeWidth={5}
+            strokeDasharray={circumference} strokeDashoffset={dashOffset} strokeLinecap="round"
+            transform="rotate(-90 20 20)" style={{transition:"stroke-dashoffset .3s ease"}} />
+        </svg>
+        <div style={{minWidth:0}}>
+          <div style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:700,color:K.text}}>{doneCount} {T2("of")} {rows.length} {T2("recorded")}</div>
+          <div style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted,marginTop:1}}>
+            {actualTotals.waiter}W · {actualTotals.captain}C {T2("so far")} · {T2("planned")} {totals.waiter}W · {totals.captain}C
+          </div>
+        </div>
+      </div>
+
+      <div>
+        {rows.map((row, ri) => {
+          const actual = actuals[row.key] || {};
+          const complete = manpowerRowComplete(row, actual);
+          const isOpen = openKey === row.key;
+          if (!isOpen) {
+            return (
+              <div key={row.key} onClick={()=>openRow(row.key)} role="button" tabIndex={0}
+                style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,cursor:"pointer",
+                  padding:"12px 14px",background:ri%2===1?"rgba(255,255,255,0.55)":"transparent",borderTop:ri?`1px solid ${K.surface}`:"none"}}>
+                <div style={{minWidth:0}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:13.5,fontWeight:700,color:K.text}}>{T2(row.label)}</div>
+                  <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textFaint,marginTop:1}}>{T2("Planned")} {row.waiter}W · {row.captain}C</div>
+                </div>
+                {complete ? (
+                  <span style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:999,flexShrink:0,
+                    background:K.accentSoft,color:K.accent,border:`1px solid ${K.accentBorder}`}}>{manpowerActualSummary(row, actual)} ✓</span>
+                ) : (
+                  <span style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:12,fontWeight:700,padding:"4px 10px",borderRadius:999,flexShrink:0,
+                    color:K.textFaint,border:`1.5px dashed ${K.lineStrong}`}}>{T2("Tap to enter")}</span>
+                )}
+              </div>
+            );
+          }
+          return (
+            <div key={row.key} style={{padding:"12px 14px 14px",background:K.surface,borderTop:ri?`1px solid ${K.surface}`:"none"}}>
+              <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:10,marginBottom:10}}>
+                <div style={{minWidth:0}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:13.5,fontWeight:700,color:K.accent}}>{T2(row.label)}</div>
+                  <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textFaint,marginTop:1}}>{T2("Planned")} {row.waiter}W · {row.captain}C</div>
+                </div>
+                <button type="button" onClick={()=>openRow(null)} aria-label={T2("Collapse")}
+                  style={{width:26,height:26,borderRadius:999,border:`1px solid ${K.line}`,background:K.surfaceAlt,color:K.textMuted,fontSize:13,flexShrink:0}}>✕</button>
+              </div>
+              <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                <ManpowerActualStepper label={T2("Waiter")} value={actual.waiter}
+                  onCommit={(n)=>advanceAfterCommit(row, 'waiter', n)}
+                  onReset={()=>onResetActual(row.key, 'waiter')} />
+                <ManpowerActualStepper label={T2("Captain")} value={actual.captain}
+                  onCommit={(n)=>advanceAfterCommit(row, 'captain', n)}
+                  onReset={()=>onResetActual(row.key, 'captain')} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // Service Manpower Plan's "Planned" (service_manpower_overrides) and
 // "Actual" (service_manpower_actuals) columns are two independent tables
 // with the exact same shape and the exact same boot-load/merge/realtime/
@@ -540,6 +678,13 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     saveFailMsg: T2('Could not save that manpower actual — check your connection.'),
     resetFailMsg: T2('Could not clear that manpower actual — check your connection.'),
   });
+  // Whether the muted "Planned" reference table (with its admin override
+  // cells) is expanded. Collapsed by default — the checklist below is what
+  // this screen is FOR; Planned is reference material an admin occasionally
+  // needs to correct, not the first thing a captain should see. One toggle
+  // for the whole screen (not per function) since it's a viewing preference,
+  // not per-function state.
+  const [svcPlannedOpen, setSvcPlannedOpen] = useState(false);
 
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
@@ -1109,85 +1254,57 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                       )}
                       {(()=>{
                         const selActuals = svcActuals[selected.id] || {};
-                        const actualTotals = sel.plan.rows.reduce((acc,row)=>{
-                          const a = selActuals[row.key] || {};
-                          acc.waiter += (+a.waiter)||0;
-                          acc.captain += (+a.captain)||0;
-                          return acc;
-                        }, {waiter:0, captain:0});
                         return (
                           <>
-                            {/* PLANNED — the computed default, rarely hand-corrected;
-                                kept compact/muted so it reads as reference material,
-                                not the task this screen is for. */}
-                            <div style={{fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,letterSpacing:0.5,textTransform:"uppercase",marginBottom:6}}>{T2("Planned")}</div>
-                            <table style={{borderCollapse:"collapse",width:"100%",maxWidth:420,marginBottom:22}}>
-                              <thead>
-                                <tr>
-                                  <th style={{padding:"6px 10px",textAlign:"left",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`}}>{T2("Particular")}</th>
-                                  {SERVICE_MANPOWER_ROLES.map(r=>(
-                                    <th key={r.key} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{T2(r.label)}</th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {sel.plan.rows.map((row,ri)=>(
-                                  <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
-                                    <td style={{padding:"4px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:500,color:K.textMuted,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
-                                    <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
-                                      onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
-                                      onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
-                                    <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
-                                      onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
-                                      onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
+                            {/* PLANNED — the computed default, rarely hand-corrected.
+                                Collapsed by default: this is reference material an
+                                admin occasionally needs to correct, not the task this
+                                screen is for, so it stays out of the way of the
+                                checklist below until asked for. */}
+                            <button type="button" onClick={()=>setSvcPlannedOpen(v=>!v)}
+                              style={{display:"flex",alignItems:"center",gap:6,background:"none",border:"none",padding:0,marginBottom:svcPlannedOpen?8:18,cursor:"pointer"}}>
+                              <Icon name="chevronD" size={13} style={{color:K.textFaint,transform:svcPlannedOpen?"rotate(0deg)":"rotate(-90deg)",transition:"transform .15s"}} />
+                              <span style={{fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,letterSpacing:0.5,textTransform:"uppercase"}}>
+                                {T2("Planned breakdown")} ({sel.plan.totals.waiter}W · {sel.plan.totals.captain}C)
+                              </span>
+                            </button>
+                            {svcPlannedOpen&&(
+                              <table style={{borderCollapse:"collapse",width:"100%",maxWidth:420,marginBottom:22}}>
+                                <thead>
+                                  <tr>
+                                    <th style={{padding:"6px 10px",textAlign:"left",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`}}>{T2("Particular")}</th>
+                                    {SERVICE_MANPOWER_ROLES.map(r=>(
+                                      <th key={r.key} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{T2(r.label)}</th>
+                                    ))}
                                   </tr>
-                                ))}
-                              </tbody>
-                              <tfoot>
-                                <tr>
-                                  <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,color:K.textMuted,borderTop:`1px solid ${K.lineSoft}`}}>{T2("Total")}</td>
-                                  <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.waiter}</td>
-                                  <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.captain}</td>
-                                </tr>
-                              </tfoot>
-                            </table>
+                                </thead>
+                                <tbody>
+                                  {sel.plan.rows.map((row,ri)=>(
+                                    <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
+                                      <td style={{padding:"4px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:500,color:K.textMuted,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
+                                      <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
+                                        onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
+                                        onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
+                                      <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
+                                        onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
+                                        onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot>
+                                  <tr>
+                                    <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,color:K.textMuted,borderTop:`1px solid ${K.lineSoft}`}}>{T2("Total")}</td>
+                                    <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.waiter}</td>
+                                    <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.captain}</td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            )}
 
-                            {/* RECORD ACTUAL — the entry task this screen exists for:
-                                a stepper-driven, mobile-first entry list (no <table>,
-                                so there's nothing to overflow a narrow phone screen
-                                and no fixed column widths fighting long labels). */}
-                            <div style={{border:`1px solid ${K.accentBorder}`,borderRadius:K.rLg,background:K.accentSoft+"40",overflow:"hidden"}}>
-                              <div style={{padding:"12px 14px 8px"}}>
-                                <div style={{fontFamily:K.fontDisplay,fontSize:15,fontWeight:700,color:K.text}}>{T2("Record Actual Headcount")}</div>
-                                <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.textMuted,marginTop:2}}>{T2("Tap + / − to adjust, or tap the number to type it directly. The ✕ clears an entry back to \"not recorded\".")}</div>
-                              </div>
-                              <div>
-                                {sel.plan.rows.map((row,ri)=>{
-                                  const rowActual = selActuals[row.key] || {};
-                                  return (
-                                    <div key={row.key} style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"8px 16px",
-                                      padding:"10px 14px",background:ri%2===1?"rgba(255,255,255,0.55)":"transparent",borderTop:`1px solid ${K.surface}`}}>
-                                      <div style={{minWidth:0,flex:"1 1 130px"}}>
-                                        <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.text}}>{T2(row.label)}</div>
-                                        <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textFaint,marginTop:1}}>{T2("Planned")} {row.waiter}W · {row.captain}C</div>
-                                      </div>
-                                      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
-                                        <ManpowerActualStepper key={`${selected.id}-${row.key}-waiter`} label={T2("Waiter")} value={rowActual.waiter}
-                                          onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'waiter', n)}
-                                          onReset={()=>resetManpowerActual(selected.id, row.key, 'waiter')} />
-                                        <ManpowerActualStepper key={`${selected.id}-${row.key}-captain`} label={T2("Captain")} value={rowActual.captain}
-                                          onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'captain', n)}
-                                          onReset={()=>resetManpowerActual(selected.id, row.key, 'captain')} />
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",borderTop:`1px solid ${K.accentBorder}`,background:K.surface}}>
-                                <span style={{fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text}}>{T2("Actual so far")}</span>
-                                <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent}}>{actualTotals.waiter}W · {actualTotals.captain}C <span style={{color:K.textFaint,fontWeight:500}}>({T2("Planned")} {sel.plan.totals.waiter}W · {sel.plan.totals.captain}C)</span></span>
-                              </div>
-                            </div>
+                            {/* RECORD ACTUAL — the entry task this screen exists for. */}
+                            <ManpowerChecklist key={selected.id} rows={sel.plan.rows} actuals={selActuals} totals={sel.plan.totals}
+                              onCommitActual={(key,role,n)=>persistManpowerActual(selected.id, key, role, n)}
+                              onResetActual={(key,role)=>resetManpowerActual(selected.id, key, role)} />
                           </>
                         );
                       })()}
