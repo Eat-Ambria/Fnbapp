@@ -71,7 +71,10 @@ export function resolveServiceManpowerProfile(pkgName) {
 // "{pax}+ pax"). So this picks the first breakpoint >= pax; a pax count
 // bigger than every configured tier falls back to the highest tier
 // (flagged via `exceedsConfiguredTiers` on computeServiceManpowerPlan's
-// result below, which also extrapolates past it when it can).
+// result below, which also extrapolates past it when it can). A pax count
+// below every configured tier (there's no 0 tier) falls back the same way
+// to the lowest tier (`belowConfiguredTiers`), which also extrapolates
+// below it when it can -- see computeServiceManpowerPlan.
 export function resolvePaxTierIndex(breakpoints, pax) {
   if (!Array.isArray(breakpoints) || breakpoints.length === 0) return -1;
   var sorted = breakpoints.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return a.p - b.p; });
@@ -100,19 +103,34 @@ export function resolvePaxTierIndex(breakpoints, pax) {
 // there's nothing to extrapolate, so it still just flatly reuses that one
 // tier (`extrapolated: false` tells the caller which case it got, so the UI
 // can suggest "add a bigger tier" vs. "add a second tier to enable scaling").
-// Pax counts AT OR BELOW every configured tier are unaffected -- those
-// still read the admin's exact entered value for that tier, no interpolation.
+//
+// Symmetrically, a pax count BELOW every configured tier (there's no 0
+// tier -- the editor's lowest column is typically "200 pax") extrapolates
+// DOWN from the trend between the two LOWEST configured tiers, the same
+// two-point-slope idea mirrored the other direction -- a 30-pax function
+// should need noticeably less staff than the 200-pax tier it would
+// otherwise flatly inherit (`extrapolatedLow`/`belowConfiguredTiers`, the
+// low-side mirror of `extrapolated`/`exceedsConfiguredTiers`). Each
+// extrapolated value is clamped against its own nearest tier's entered
+// number (can't go lower than what a decreasing trend implies going up;
+// can't go higher than what an increasing trend implies going down) and
+// floored at 0 -- a field can't need negative staff.
 export function computeServiceManpowerPlan(baselineRow, pax) {
   var breakpoints = (baselineRow && baselineRow.pax_breakpoints) || [];
   var idx = resolvePaxTierIndex(breakpoints, pax);
   if (idx === -1) return null;
   var values = (baselineRow && baselineRow.values) || {};
-  var maxPax = Math.max.apply(null, breakpoints);
-  var exceeds = pax > maxPax;
   var sorted = breakpoints.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return a.p - b.p; });
+  var maxPax = sorted[sorted.length - 1].p;
+  var minPax = sorted[0].p;
+  var exceeds = pax > maxPax;
+  var below = pax < minPax;
   var hiTier = sorted[sorted.length - 1];
   var loTier = sorted.length >= 2 ? sorted[sorted.length - 2] : null;
-  var canExtrapolate = exceeds && !!loTier && (hiTier.p - loTier.p) > 0;
+  var canExtrapolateHigh = exceeds && !!loTier && (hiTier.p - loTier.p) > 0;
+  var loBottomTier = sorted[0];
+  var hiBottomTier = sorted.length >= 2 ? sorted[1] : null;
+  var canExtrapolateLow = below && !!hiBottomTier && (hiBottomTier.p - loBottomTier.p) > 0;
 
   var rows = SERVICE_MANPOWER_FIELDS.map(function (f) {
     var v = values[f.key] || {};
@@ -120,12 +138,18 @@ export function computeServiceManpowerPlan(baselineRow, pax) {
     function atCaptain(i) { return Math.max(0, Math.round(+((Array.isArray(v.captain) ? v.captain[i] : 0)) || 0)); }
     var waiter = at(idx);
     var captain = atCaptain(idx);
-    if (canExtrapolate) {
+    if (canExtrapolateHigh) {
       var span = hiTier.p - loTier.p;
       var wSlope = (at(hiTier.i) - at(loTier.i)) / span;
       var cSlope = (atCaptain(hiTier.i) - atCaptain(loTier.i)) / span;
       waiter = Math.max(at(hiTier.i), Math.round(at(hiTier.i) + wSlope * (pax - hiTier.p)));
       captain = Math.max(atCaptain(hiTier.i), Math.round(atCaptain(hiTier.i) + cSlope * (pax - hiTier.p)));
+    } else if (canExtrapolateLow) {
+      var spanLo = hiBottomTier.p - loBottomTier.p;
+      var wSlopeLo = (at(hiBottomTier.i) - at(loBottomTier.i)) / spanLo;
+      var cSlopeLo = (atCaptain(hiBottomTier.i) - atCaptain(loBottomTier.i)) / spanLo;
+      waiter = Math.min(at(loBottomTier.i), Math.max(0, Math.round(at(loBottomTier.i) + wSlopeLo * (pax - loBottomTier.p))));
+      captain = Math.min(atCaptain(loBottomTier.i), Math.max(0, Math.round(atCaptain(loBottomTier.i) + cSlopeLo * (pax - loBottomTier.p))));
     }
     return { key: f.key, label: f.label, waiter: waiter, captain: captain };
   });
@@ -134,8 +158,11 @@ export function computeServiceManpowerPlan(baselineRow, pax) {
     tierIndex: idx,
     tierPax: breakpoints[idx],
     exceedsConfiguredTiers: exceeds,
-    extrapolated: canExtrapolate,
-    trendFromPax: canExtrapolate ? loTier.p : null,
+    belowConfiguredTiers: below,
+    extrapolated: canExtrapolateHigh,
+    extrapolatedLow: canExtrapolateLow,
+    trendFromPax: canExtrapolateHigh ? loTier.p : null,
+    trendToPax: canExtrapolateLow ? hiBottomTier.p : null,
     rows: rows,
     totals: totals,
   };

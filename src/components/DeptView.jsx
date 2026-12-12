@@ -1202,7 +1202,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                       <div style={{padding:"18px 16px",textAlign:"center",fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted}}>{T2("No events on this date")}</div>
                     )}
                     {selEvs.map((ev,ei)=>{
-                      const {pax, profileMeta, plan} = planFor(ev);
+                      const {pax, pkg, plan} = planFor(ev);
                       const isSel = expandedSvcEvId===ev.id;
                       return (
                         <div key={ev.id} onClick={()=>setExpandedSvcEvId(ev.id)}
@@ -1212,7 +1212,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                             background:isSel?K.brandSoft:"transparent"}}>
                           <div style={{minWidth:0}}>
                             <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:isSel?K.brand:K.text,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</div>
-                            <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.textMuted,marginTop:2}}>{ev.time} · {pax} {T2("pax")} · {T2(profileMeta?profileMeta.label:"")}</div>
+                            <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.textMuted,marginTop:2}}>{ev.time} · {pax} {T2("pax")} · {pkg||T2("Custom")}</div>
                           </div>
                           {plan&&<KPill toneName={isSel?"brand":"idle"} size="sm">{plan.totals.waiter+plan.totals.captain}</KPill>}
                         </div>
@@ -1251,6 +1251,13 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                             ? T2("Guest count is above every configured pax tier — scaled up from the trend between the ")+sel.plan.trendFromPax+T2(" and ")+sel.plan.tierPax+T2(" pax tiers.")
                             : T2("Guest count is above every configured pax tier — showing the highest tier (")+sel.plan.tierPax+T2(" pax).")}
                           sub={T2("Add a bigger tier under Access Manager → Masters to pin down the exact number.")} />
+                      )}
+                      {sel.plan.belowConfiguredTiers&&(
+                        <KBanner toneName="warn" icon="alert" compact style={{marginBottom:12}}
+                          title={sel.plan.extrapolatedLow
+                            ? T2("Guest count is below every configured pax tier — scaled down from the trend between the ")+sel.plan.tierPax+T2(" and ")+sel.plan.trendToPax+T2(" pax tiers.")
+                            : T2("Guest count is below every configured pax tier — showing the lowest tier (")+sel.plan.tierPax+T2(" pax).")}
+                          sub={T2("Add a smaller tier under Access Manager → Masters to pin down the exact number.")} />
                       )}
                       {(()=>{
                         const selActuals = svcActuals[selected.id] || {};

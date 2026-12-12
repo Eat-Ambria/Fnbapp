@@ -158,6 +158,76 @@ describe('computeServiceManpowerPlan', () => {
     expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 8, captain: 2 });
   });
 
+  it('extrapolates below the lowest tier from the trend between the two lowest tiers', () => {
+    var plan = computeServiceManpowerPlan(baselineRow, 30);
+    expect(plan.tierIndex).toBe(0);
+    expect(plan.tierPax).toBe(200);
+    expect(plan.exceedsConfiguredTiers).toBe(false);
+    expect(plan.belowConfiguredTiers).toBe(true);
+    expect(plan.extrapolatedLow).toBe(true);
+    expect(plan.trendToPax).toBe(400);
+    // floor: waiter [4,6,8] -> slope (6-4)/200=0.01/pax -> 4+0.01*(30-200)=2.3 -> 2
+    // floor: captain [1,1,2] -> slope (1-1)/200=0 -> flat at 1
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 2, captain: 1 });
+    // chaat: waiter [2,3,4] -> slope (3-2)/200=0.005/pax -> 2+0.005*(30-200)=1.15 -> 1
+    // chaat: captain [0,0,1] -> flat at 0
+    var chaatRow = plan.rows.filter(function (r) { return r.key === 'chaat'; })[0];
+    expect(chaatRow).toEqual({ key: 'chaat', label: 'Chaat', waiter: 1, captain: 0 });
+    // an unconfigured field has a flat 0/0 trend -> stays 0, never goes negative
+    var unconfigured = plan.rows.filter(function (r) { return r.key === 'soft_drink'; })[0];
+    expect(unconfigured).toEqual({ key: 'soft_drink', label: 'Soft Drink', waiter: 0, captain: 0 });
+  });
+
+  it('never extrapolates above the lowest configured tier\'s own value, going down', () => {
+    // A field with a flat or DECREASING trend from the bottom tier upward
+    // must never exceed what the bottom tier itself says, as pax drops.
+    var flatRow = {
+      pax_breakpoints: [200, 400],
+      values: { floor: { waiter: [5, 5], captain: [2, 1] } },
+    };
+    var plan = computeServiceManpowerPlan(flatRow, 20);
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow.waiter).toBe(5); // flat trend, no change
+    expect(floorRow.captain).toBe(2); // increasing-as-pax-drops trend clamped at the bottom tier's own value
+  });
+
+  it('floors an extrapolated-low value at 0, never negative', () => {
+    var steepRow = {
+      pax_breakpoints: [200, 400],
+      values: { floor: { waiter: [2, 10], captain: [0, 0] } },
+    };
+    var plan = computeServiceManpowerPlan(steepRow, 10);
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow.waiter).toBe(0); // slope would go deeply negative — floored at 0
+  });
+
+  it('falls back to flatly reusing the lowest tier when only one tier is configured', () => {
+    var oneTierRow = {
+      pax_breakpoints: [300],
+      values: { floor: { waiter: [5], captain: [2] } },
+    };
+    var plan = computeServiceManpowerPlan(oneTierRow, 50);
+    expect(plan.belowConfiguredTiers).toBe(true);
+    expect(plan.extrapolatedLow).toBe(false);
+    expect(plan.trendToPax).toBeNull();
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 5, captain: 2 });
+  });
+
+  it('treats a duplicate bottom tier (zero span) as unextrapolatable, with trendToPax null to match', () => {
+    var dupBottomRow = {
+      pax_breakpoints: [200, 200, 600],
+      values: { floor: { waiter: [4, 4, 8], captain: [1, 1, 2] } },
+    };
+    var plan = computeServiceManpowerPlan(dupBottomRow, 50);
+    expect(plan.belowConfiguredTiers).toBe(true);
+    expect(plan.extrapolatedLow).toBe(false);
+    expect(plan.trendToPax).toBeNull();
+    var floorRow = plan.rows.filter(function (r) { return r.key === 'floor'; })[0];
+    expect(floorRow).toEqual({ key: 'floor', label: 'Floor', waiter: 4, captain: 1 });
+  });
+
   it('returns null when the row has no pax tiers configured', () => {
     expect(computeServiceManpowerPlan({ pax_breakpoints: [], values: {} }, 300)).toBeNull();
     expect(computeServiceManpowerPlan(null, 300)).toBeNull();
