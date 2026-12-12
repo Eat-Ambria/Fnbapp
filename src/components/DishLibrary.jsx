@@ -1373,8 +1373,18 @@ function DishLibrary(props) {
               ? (d.catName || 'SOP')
               : d.type === 'nosop'
                 ? T2('(no SOP set)')
-                : T2('unmapped');
-          var mapColor = d.type === 'inv' ? K.teal : d.type === 'unmapped' ? K.danger : K.textMuted;
+                // No recipe/SOP and no store link ("Unmapped") doesn't mean
+                // NOTHING is known about this dish — it may still be mapped
+                // to a menu section (DishMappingModal's "SOP / recipe
+                // section" field doubles as a section picker: a dish can be
+                // placed under a section like "Chaat Station" without that
+                // section having its own recipe for this dish). Show that
+                // section instead of leaving the row at a bare, unexplained
+                // "unmapped".
+                : d.sections.length
+                  ? d.sections.join(' · ')
+                  : T2('unmapped');
+          var mapColor = d.type === 'inv' ? K.teal : (d.type === 'unmapped' && d.sections.length === 0) ? K.danger : K.textMuted;
           // dishes_master.diet's check constraint also allows 'jain' (set
           // only from the separate Sales Catalogue screen, never from this
           // veg/non-veg/egg cycle) — give it a real color/label instead of
@@ -1420,7 +1430,7 @@ function DishLibrary(props) {
               <div title={d.hindi || ''} style={{ color: K.textMuted, lineHeight: 1.4, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{d.hindi || '—'}</div>
               <div>
                 <div>{typeBadge(d.type)}</div>
-                {(d.type === 'sop' || d.type === 'inv') && (
+                {(d.type === 'sop' || d.type === 'inv' || (d.type === 'unmapped' && d.sections.length > 0)) && (
                   <div style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
                 )}
               </div>
