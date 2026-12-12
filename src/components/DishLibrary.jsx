@@ -220,6 +220,10 @@ function DishLibrary(props) {
   var [sectionFilter, setSectionFilter] = useState('all'); // all | nosection
   var [dietFilter, setDietFilter] = useState('all'); // all | veg | nonveg | egg | none (dot-colour legend)
   var [showRetired, setShowRetired] = useState(false);
+  // Every filter group used to float on its own row (grew to 3 rows as
+  // groups were added) — now tucked behind one toggle so the toolbar stays
+  // a single line; the panel opens on demand instead of always taking space.
+  var [filterPanelOpen, setFilterPanelOpen] = useState(false);
   var [localBump, setLocalBump]     = useState(0);
   var [selected, setSelected]       = useState({}); // { [dishName]: true }
   var [bulkSaving, setBulkSaving]   = useState(false);
@@ -1158,6 +1162,11 @@ function DishLibrary(props) {
   // Ghost / brand buttons shared by the toolbar and bulk bar.
   var btnGhost = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 15px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.line, color: K.textBody, fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, lineHeight: 1, boxShadow: '0 1px 2px rgba(17,28,51,.04)' };
 
+  // How many of the 4 filter groups (behind the "Filters" toggle) are off
+  // their default — drives the toggle button's badge/highlight so a closed
+  // panel doesn't silently hide an active filter from view.
+  var activeFilterCount = (filter !== 'all' ? 1 : 0) + (usageFilter !== 'all' ? 1 : 0) + (sectionFilter !== 'all' ? 1 : 0) + (dietFilter !== 'all' ? 1 : 0);
+
   // ── RENDER ───────────────────────────────────────────────────────
 
   return (
@@ -1229,31 +1238,30 @@ function DishLibrary(props) {
         {summaryTile('alert', 'danger', T2('Unmapped'), totals.unmapped, totals.total ? Math.round(totals.unmapped / totals.total * 100) + '%' : '', T2('Needs a recipe or store link'))}
       </div>
 
-      {/* FILTER + SEARCH — row 1: search leads with real width, and the
-          status/usage filters each condense into one joined segmented pill
-          instead of floating separately (was: 4 + 3 individual pills). */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+      {/* TOOLBAR — one line: search, a single "Filters" toggle (every segmented
+          group + the diet legend used to float across 3 rows; they now live
+          in the collapsible panel below, opened on demand), retired-visibility,
+          Find duplicates, New dish. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: filterPanelOpen ? 10 : 18, flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 320px', minWidth: 240, position: 'relative' }}>
           <input value={q} onChange={function(e) { setQ(e.target.value); }} className="dl-search"
             placeholder={T2('Search dish name or Hindi…')}
             style={{ width: '100%', height: 42, padding: '0 16px 0 42px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 2px rgba(17,28,51,.06)' }} />
           <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={17} strokeWidth={2} /></span>
         </div>
-        {segGroup('status-seg', [
-          segItem('all', filter === 'all', T2('All'), totals.total, 'all', T2('Show every dish'), function() { setFilter('all'); }),
-          segItem('sop', filter === 'sop', T2('SOP'), totals.sop, 'ok', T2('Dishes that already have a kitchen recipe'), function() { setFilter('sop'); }),
-          segItem('inv', filter === 'inv', T2('Inventory'), totals.inv, 'teal', T2('Dishes linked to a store item'), function() { setFilter('inv'); }),
-          segItem('unmapped', filter === 'unmapped', T2('Unmapped'), totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'), function() { setFilter('unmapped'); }, true),
-        ])}
-        {segGroup('usage-seg', [
-          segItem('usage-all', usageFilter === 'all', T2('Any usage'), null, 'all', T2('Show dishes whether used in a package or not'), function() { setUsageFilter('all'); }),
-          segItem('usage-used', usageFilter === 'used', T2('Used'), totals.used, 'ok', T2('Dishes that appear in at least one menu package'), function() { setUsageFilter('used'); }),
-          segItem('usage-unused', usageFilter === 'unused', T2('Unused'), totals.unused, 'idle', T2('Dishes that are not in any menu package'), function() { setUsageFilter('unused'); }, true),
-        ])}
-        {segGroup('section-seg', [
-          segItem('section-all', sectionFilter === 'all', T2('Any section'), null, 'all', T2('Show dishes whether mapped to a menu section or not'), function() { setSectionFilter('all'); }),
-          segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any SOP/menu section — assign one'), function() { setSectionFilter('nosection'); }, true),
-        ])}
+        <button onClick={function() { setFilterPanelOpen(!filterPanelOpen); }} className="dl-chip"
+          title={T2('Filter the list')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 42, padding: '0 16px', borderRadius: K.rPill, flexShrink: 0,
+            fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700,
+            background: filterPanelOpen || activeFilterCount ? K.brandBg : K.surface, color: filterPanelOpen || activeFilterCount ? K.brand : K.textBody,
+            border: '1px solid ' + (filterPanelOpen || activeFilterCount ? K.brand : K.lineStrong), cursor: 'pointer',
+            boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
+          <Icon name="sliders" size={15} strokeWidth={1.9} /> {T2('Filters')}
+          {activeFilterCount > 0 && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: K.brand, color: '#FFFFFF', fontSize: 11, fontWeight: 800 }}>{activeFilterCount}</span>
+          )}
+          <Icon name="chevronD" size={13} strokeWidth={2} style={{ transform: filterPanelOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+        </button>
         <button onClick={function() { setShowRetired(!showRetired); }}
           title={showRetired ? T2('Showing retired dishes') + ' — ' + T2('click to hide') : T2('Show retired dishes')} className="dl-chip"
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 42, height: 42, borderRadius: '50%', flexShrink: 0,
@@ -1262,40 +1270,7 @@ function DishLibrary(props) {
             boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
           <Icon name="eye" size={16} strokeWidth={1.9} />
         </button>
-      </div>
-
-      {/* row 2: the "Dot colour" legend (also the diet filter — explains the
-          coloured dot before each dish name; click a dot to show only that
-          diet, click it again or click "Dot colour" to clear it) on the
-          left, Find duplicates / New dish on the right — sharing a row now
-          that row 1 no longer has spare width for them. */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', padding: '11px 18px', fontSize: 14, color: K.text, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rPill, boxShadow: '0 1px 3px rgba(17,28,51,.10)', width: 'fit-content', maxWidth: '100%' }}>
-          <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
-            style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
-          {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
-            var active = dietFilter === it[2];
-            return (
-              <span key={it[2]} onClick={function() { setDietFilter(active ? 'all' : it[2]); }}
-                title={T2('Show only') + ' ' + it[1]}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: active ? it[0] : K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? it[0] + '14' : 'transparent' }}>
-                <span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: active ? '0 0 0 3px #FFFFFF, 0 0 0 5px ' + it[0] : '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />
-                {it[1]}
-              </span>
-            );
-          })}
-          {(function() {
-            var active = dietFilter === 'none';
-            return (
-              <span onClick={function() { setDietFilter(active ? 'all' : 'none'); }} title={T2('Show only') + ' ' + T2('Unclassified')}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? K.textFaint + '22' : 'transparent' }}>
-                <span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block', boxShadow: active ? '0 0 0 3px ' + K.textFaint : 'none' }} />
-                {T2('Unclassified')}
-              </span>
-            );
-          })()}
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
           {isAdmin && (
             <button onClick={openDedup} className="dl-btn"
               title={T2('Auto-cluster likely duplicate dishes so you can merge them one group at a time')}
@@ -1311,6 +1286,63 @@ function DishLibrary(props) {
           )}
         </div>
       </div>
+
+      {/* FILTER PANEL — every segmented group plus the diet (dot-colour)
+          legend, collapsed by default. Opens under the toolbar like a tab
+          rather than a floating dropdown, since several groups need room to
+          wrap on a narrow screen. */}
+      {filterPanelOpen && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, marginBottom: 18, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: K.shadowCard }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {segGroup('status-seg', [
+              segItem('all', filter === 'all', T2('All'), totals.total, 'all', T2('Show every dish'), function() { setFilter('all'); }),
+              segItem('sop', filter === 'sop', T2('SOP'), totals.sop, 'ok', T2('Dishes that already have a kitchen recipe'), function() { setFilter('sop'); }),
+              segItem('inv', filter === 'inv', T2('Inventory'), totals.inv, 'teal', T2('Dishes linked to a store item'), function() { setFilter('inv'); }),
+              segItem('unmapped', filter === 'unmapped', T2('Unmapped'), totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'), function() { setFilter('unmapped'); }, true),
+            ])}
+            {segGroup('usage-seg', [
+              segItem('usage-all', usageFilter === 'all', T2('Any usage'), null, 'all', T2('Show dishes whether used in a package or not'), function() { setUsageFilter('all'); }),
+              segItem('usage-used', usageFilter === 'used', T2('Used'), totals.used, 'ok', T2('Dishes that appear in at least one menu package'), function() { setUsageFilter('used'); }),
+              segItem('usage-unused', usageFilter === 'unused', T2('Unused'), totals.unused, 'idle', T2('Dishes that are not in any menu package'), function() { setUsageFilter('unused'); }, true),
+            ])}
+            {segGroup('section-seg', [
+              segItem('section-all', sectionFilter === 'all', T2('Any section'), null, 'all', T2('Show dishes whether mapped to a menu section or not'), function() { setSectionFilter('all'); }),
+              segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any SOP/menu section — assign one'), function() { setSectionFilter('nosection'); }, true),
+            ])}
+            {activeFilterCount > 0 && (
+              <button onClick={function() { setFilter('all'); setUsageFilter('all'); setSectionFilter('all'); setDietFilter('all'); }}
+                style={{ background: 'none', border: 'none', padding: '0 4px', color: K.textMuted, fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
+                {T2('Clear filters')}
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', paddingTop: 12, borderTop: '1px solid ' + K.lineSoft, fontSize: 14, color: K.text }}>
+            <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
+              style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
+            {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
+              var active = dietFilter === it[2];
+              return (
+                <span key={it[2]} onClick={function() { setDietFilter(active ? 'all' : it[2]); }}
+                  title={T2('Show only') + ' ' + it[1]}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: active ? it[0] : K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? it[0] + '14' : 'transparent' }}>
+                  <span style={{ width: 14, height: 14, borderRadius: '50%', background: it[0], display: 'inline-block', boxShadow: active ? '0 0 0 3px #FFFFFF, 0 0 0 5px ' + it[0] : '0 0 0 3px #FFFFFF, 0 0 0 4px ' + it[0] + '66' }} />
+                  {it[1]}
+                </span>
+              );
+            })}
+            {(function() {
+              var active = dietFilter === 'none';
+              return (
+                <span onClick={function() { setDietFilter(active ? 'all' : 'none'); }} title={T2('Show only') + ' ' + T2('Unclassified')}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: active ? 800 : 600, cursor: 'pointer', color: K.text, padding: '3px 8px 3px 3px', margin: '-3px -8px -3px -3px', borderRadius: K.rPill, background: active ? K.textFaint + '22' : 'transparent' }}>
+                  <span style={{ width: 14, height: 14, borderRadius: '50%', border: '2px solid ' + K.textFaint, display: 'inline-block', boxShadow: active ? '0 0 0 3px ' + K.textFaint : 'none' }} />
+                  {T2('Unclassified')}
+                </span>
+              );
+            })()}
+          </div>
+        </div>
+      )}
 
       {/* BULK ACTION BAR — rides along with the sticky toolbar wrapper above */}
       {selectedCount > 0 && (
