@@ -644,6 +644,22 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     }
   }
 
+  // Self-heal once right after the initial load finishes, same gating/reasoning
+  // as the mirrorKitchenMenu self-heal effect further below: a dish could have
+  // been removed from the menu by a path that predates clearOutsourcedForRemovedDishes
+  // existing at all (or by any future removal path that forgets to call it),
+  // leaving a stale name sitting in events.outsourced_dishes for a dish that
+  // isn't even on the menu anymore. Reconciling against the freshly-loaded
+  // dishItems once per load catches that retroactively, not just going forward.
+  useEffect(function(){
+    if (loading || !event || !event.id || !currentUser) return;
+    var present = {}; (dishItemsRef.current || []).forEach(function(x){ present[x.dish_name] = true; });
+    var stale = (outsourcedDishesRef.current || []).filter(function(n){ return !present[n]; });
+    if (stale.length === 0) return;
+    clearOutsourcedForRemovedDishes(stale);
+  // eslint-disable-next-line
+  }, [loading]);
+
   // Delegates to eventItems.js's resolveDeptForDish — the SAME precedence
   // chain this file used to maintain its own hand-copied version of (see
   // that file's header comment). One source of truth now instead of two
@@ -745,6 +761,35 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // same `prev` reference in that case, so React skips the re-render too.
   function clearKitchenTrackingForRemovedDishes(names) {
     clearKitchenTrackingForRemovedDishesShared(setKitchenTracking, event && event.id, names);
+  }
+
+  // A dish removed from the menu by ANY path (Load defaults' reset, a single
+  // toggle, a whole-section removal) must also lose its outsourced tag —
+  // otherwise it stays marked outsourced forever (reappearing pre-tagged if
+  // re-added later) even though it's no longer on the menu at all.
+  // User-reported 2026-12-12 — originally patched inline inside Load
+  // defaults' own applyPackageDefaults only; this is the same fix pulled out
+  // into one helper and wired into every other full-removal call site
+  // alongside clearKitchenTrackingForRemovedDishes above, which the first
+  // pass missed (removeWholeSection, the single-dish toggle, and the
+  // placement toggle's own full-removal branch all delete a dish from
+  // event_items just as finally as Load defaults does). Uses the ref, not
+  // the closed-over outsourcedDishes state, for the same stale-closure
+  // reason dishItemsRef/placementsRef are used elsewhere in this file.
+  async function clearOutsourcedForRemovedDishes(names) {
+    if (!names || names.length === 0 || !event || !event.id) return;
+    var removedSet = {}; names.forEach(function(n){ removedSet[n] = true; });
+    var current = outsourcedDishesRef.current || [];
+    var stillOutsourced = current.filter(function(n){ return !removedSet[n]; });
+    if (stillOutsourced.length === current.length) return;
+    outsourcedDishesRef.current = stillOutsourced;
+    setOutsourcedDishes(stillOutsourced);
+    try {
+      var res = await supabase.from('events').update({ outsourced_dishes: stillOutsourced }).eq('id', event.id);
+      if (res.error) throw res.error;
+    } catch (e) {
+      console.error('[EventMenuBuilder] clearing outsourced flags on removal failed:', e);
+    }
   }
 
   // V79 — self-heal once right after the initial load finishes (using the fresh,
@@ -1987,7 +2032,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       var result = await menuItemOps.toggleDishItem(itemsOpsConfig, dishItems, dishName, !!templateSet[dishName], setDishItems);
       logFpHistory((result.action === 'added' ? T2('Added dish') : T2('Removed dish')) + ': ' + dishName);
       if (isKitchenTrackedDish(dishName)) await mirrorKitchenMenu(result.nextItems);
-      if (result.action === 'removed') clearKitchenTrackingForRemovedDishes([dishName]);
+      if (result.action === 'removed') { clearKitchenTrackingForRemovedDishes([dishName]); await clearOutsourcedForRemovedDishes([dishName]); }
     } catch (e) {
       console.error('[EventMenuBuilder] toggle failed:', e);
       await loadItems().then(setDishItems);
@@ -2020,7 +2065,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       // included in events.menu until some unrelated resync happened to run
       // later. Caught by adversarial review.
       setPendingKitchenMirror({ name: dishName });
-      if (result.action === 'removed') clearKitchenTrackingForRemovedDishes([dishName]);
+      if (result.action === 'removed') { clearKitchenTrackingForRemovedDishes([dishName]); await clearOutsourcedForRemovedDishes([dishName]); }
     } catch (e) {
       console.error('[EventMenuBuilder] placement toggle failed:', e);
       await loadItems().then(function(next){ dishItemsRef.current = next; setDishItems(next); });
@@ -2145,7 +2190,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           var result2 = await menuItemOps.removeSectionPlacements(itemsOpsConfig, dishItems, placements, allIds, setDishItems, setPlacements);
           var fullyRemovedNames = Object.keys(beforeNames).filter(function(n){ return !result2.nextItems.some(function(x){ return x.dish_name === n; }); });
           if (fullyRemovedNames.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result2.nextItems);
-          if (fullyRemovedNames.length > 0) clearKitchenTrackingForRemovedDishes(fullyRemovedNames);
+          if (fullyRemovedNames.length > 0) { clearKitchenTrackingForRemovedDishes(fullyRemovedNames); await clearOutsourcedForRemovedDishes(fullyRemovedNames); }
           logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + affectedCount + ' ' + T2('dishes') + ')');
         } catch (e) {
           console.error('[EventMenuBuilder] removeWholeSection failed:', e);
@@ -2176,6 +2221,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var result = await menuItemOps.removeSectionItems(itemsOpsConfig, dishItems, names, setDishItems);
         if (names.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
         clearKitchenTrackingForRemovedDishes(names);
+        await clearOutsourcedForRemovedDishes(names);
         logFpHistory(T2('Removed section') + ': ' + grp.name + ' (' + names.length + ' ' + T2('dishes') + ')');
       } catch (e) {
         console.error('[EventMenuBuilder] removeWholeSection failed:', e);
@@ -2249,23 +2295,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         var placementsAfterRemoval = (placementsRef.current || []).filter(function(p){ return !removedSet[p.dish_name]; });
         placementsRef.current = placementsAfterRemoval;
         setPlacements(placementsAfterRemoval);
-        // A dish dropped by "Load defaults" must also lose its outsourced
-        // tag — otherwise it stays marked outsourced forever (and reappears
-        // pre-tagged if re-added later) even though it's no longer on the
-        // menu at all. User-reported 2026-12-12. Uses the ref, not the
-        // closed-over outsourcedDishes state, for the same stale-closure
-        // reason dishItemsRef/placementsRef are used above this function.
-        var stillOutsourced = (outsourcedDishesRef.current || []).filter(function(n){ return !removedSet[n]; });
-        if (stillOutsourced.length !== (outsourcedDishesRef.current || []).length) {
-          outsourcedDishesRef.current = stillOutsourced;
-          setOutsourcedDishes(stillOutsourced);
-          try {
-            var outRes = await supabase.from('events').update({ outsourced_dishes: stillOutsourced }).eq('id', event.id);
-            if (outRes.error) throw outRes.error;
-          } catch (e) {
-            console.error('[EventMenuBuilder] clearing outsourced flags on reset failed:', e);
-          }
-        }
+        await clearOutsourcedForRemovedDishes(result.removed);
       }
       var placementsTouched = 0;
       if (placements) {
