@@ -140,7 +140,7 @@ function KStat({ icon, value, label, toneName = "idle", large = false }) {
         <Icon name={icon} size={large ? 22 : 19} strokeWidth={1.9} />
       </span>
       <div style={{ minWidth: 0 }}>
-        <div style={{ ...type.statValue, fontSize: large ? 29 : 26, color: K.text }}>{value}</div>
+        <div style={{ ...type.statValue, fontSize: large ? 29 : 26, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{value}</div>
         <div style={{ ...type.label, fontSize: large ? 11.5 : 11, color: K.textMuted, marginTop: 5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</div>
       </div>
     </div>

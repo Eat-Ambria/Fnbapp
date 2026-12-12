@@ -291,50 +291,52 @@ function ManpowerCell({value, computedValue, overridden, onCommit, onReset}) {
   );
 }
 
-// The Manpower Plan's "Actual" cell — pure manual entry (how many actually
-// showed up), no computed default to fall back to and so no gold "corrected"
-// styling: just "recorded" (shown in accent) vs. "not yet recorded" (a plain
-// dash). Clearing the input (or the ✕) deletes the row via onReset, same
-// "no row = nothing recorded" invariant service_manpower_actuals' own
-// migration documents.
-function ManpowerActualCell({value, onCommit, onReset}) {
+// The Manpower Plan's "Record Actual" entry — pure manual entry (how many
+// actually showed up), no computed default to fall back to and so no gold
+// "corrected" styling: just "recorded" (accent-tinted number) vs. "not yet
+// recorded" (a plain dash). A +/- stepper is the primary mobile input (big,
+// thumb-sized tap targets, the recognizable "quantity picker" pattern) —
+// tapping the number itself still opens a direct-entry input for a fast
+// multi-digit value instead of N taps. Clearing the typed value (or
+// decrementing below 0) deletes the row via onReset, same "no row = nothing
+// recorded" invariant service_manpower_actuals' own migration documents.
+function ManpowerActualStepper({label, value, onCommit, onReset}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value===undefined||value===null ? "" : String(value));
   const hasValue = value!==undefined && value!==null;
-  if (!editing) {
-    return (
-      <td style={{padding:"6px 8px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`,position:"relative"}}>
-        <span onClick={()=>{ setDraft(hasValue ? String(value) : ""); setEditing(true); }}
-          style={{display:"inline-flex",alignItems:"center",justifyContent:"center",minWidth:30,padding:"3px 8px",borderRadius:K.rSm,cursor:"pointer",
-            fontFamily:K.fontBody,fontSize:13,fontWeight:hasValue?700:500,
-            color:hasValue?K.accent:K.textFaint,
-            background:hasValue?K.accentSoft:"transparent",
-            border:hasValue?`1px solid ${K.accentBorder}`:"1px solid transparent"}}>
-          {hasValue?value:"–"}
-        </span>
-        {hasValue&&(
-          <button onClick={(e)=>{ e.stopPropagation(); onReset(); }} title="Clear this entry"
-            style={{marginLeft:4,width:16,height:16,borderRadius:999,border:"none",background:"transparent",color:K.textMuted,cursor:"pointer",fontSize:11,verticalAlign:"middle"}}>✕</button>
-        )}
-      </td>
-    );
-  }
-  function commit(){
+  const n = hasValue ? value : 0;
+  function commitDraft(){
     const trimmed = draft.trim();
     setEditing(false);
     if (trimmed==="") { onReset(); return; }
-    const n = Math.max(0, Math.round(+trimmed) || 0);
-    onCommit(n);
+    onCommit(Math.max(0, Math.round(+trimmed) || 0));
   }
   return (
-    <td style={{padding:"4px 6px",textAlign:"center",borderLeft:`1px solid ${K.lineSoft}`}}>
-      <input type="number" autoFocus value={draft} placeholder="–"
-        onChange={e=>setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={e=>{ if(e.key==="Enter") commit(); if(e.key==="Escape") setEditing(false); }}
-        style={{width:46,padding:"4px 2px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:600,
-          color:K.text,border:`1.5px solid ${K.accent}`,borderRadius:K.rSm,outline:"none"}} />
-    </td>
+    <div style={{display:"flex",alignItems:"center",gap:6}}>
+      <span style={{fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textMuted,textTransform:"uppercase",letterSpacing:0.3,minWidth:44}}>{label}</span>
+      <button type="button" onClick={()=>{ if(!hasValue||n<=0) return; if(n<=1) onReset(); else onCommit(n-1); }}
+        disabled={!hasValue||n<=0} aria-label={`Decrease ${label}`}
+        style={{width:34,height:34,borderRadius:K.rSm,border:`1px solid ${K.line}`,background:K.surface,
+          color:hasValue&&n>0?K.text:K.textFaint,fontSize:17,fontWeight:700,cursor:hasValue&&n>0?"pointer":"default",flexShrink:0}}>−</button>
+      {editing ? (
+        <input type="number" autoFocus value={draft} placeholder="0"
+          onChange={e=>setDraft(e.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={e=>{ if(e.key==="Enter") commitDraft(); if(e.key==="Escape") setEditing(false); }}
+          style={{width:48,height:34,textAlign:"center",fontFamily:K.fontBody,fontSize:15,fontWeight:700,
+            color:K.text,border:`1.5px solid ${K.accent}`,borderRadius:K.rSm,outline:"none",flexShrink:0}} />
+      ) : (
+        <span onClick={()=>{ setDraft(hasValue?String(value):""); setEditing(true); }}
+          style={{width:48,height:34,display:"flex",alignItems:"center",justifyContent:"center",borderRadius:K.rSm,cursor:"pointer",flexShrink:0,
+            fontFamily:K.fontBody,fontSize:15,fontWeight:700,color:hasValue?K.accent:K.textFaint,
+            background:hasValue?K.accentSoft:K.surfaceAlt,border:`1px solid ${hasValue?K.accentBorder:K.line}`}}>
+          {hasValue?value:"–"}
+        </span>
+      )}
+      <button type="button" onClick={()=>onCommit(n+1)} aria-label={`Increase ${label}`}
+        style={{width:34,height:34,borderRadius:K.rSm,border:`1px solid ${K.accentBorder}`,background:K.accentSoft,
+          color:K.accent,fontSize:17,fontWeight:700,cursor:"pointer",flexShrink:0}}>+</button>
+    </div>
   );
 }
 
@@ -1040,7 +1042,12 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                   <ServiceKCalendar selDate={selDate} onSelectDate={setSelDate} events={events} T2={T2} />
                 </div>
                 <div className="kh-an-rail" style={{minWidth:0,display:"flex",flexDirection:"column",gap:12}}>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+                  {/* auto-fit rather than a rigid 3-up grid — on a narrow
+                      phone-width rail (the single-column stack below the
+                      .kh-an-row breakpoint) a forced 3rd column left each
+                      tile too narrow for a 4-digit pax/staff count, which
+                      overflowed into its neighbor instead of wrapping. */}
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
                     <KStat icon="calendarDays" value={selEvs.length} label={T2("Functions")} toneName="brand" />
                     <KStat icon="users" value={dayTotals.pax} label={T2("Total pax")} toneName="accent" />
                     <KStat icon="users" value={dayTotals.waiter+dayTotals.captain} label={T2("Staff needed")} toneName="warn" />
@@ -1100,7 +1107,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                             : T2("Guest count is above every configured pax tier — showing the highest tier (")+sel.plan.tierPax+T2(" pax).")}
                           sub={T2("Add a bigger tier under Access Manager → Masters to pin down the exact number.")} />
                       )}
-                      <div style={{fontFamily:K.fontBody,fontSize:11,color:K.textFaint,marginBottom:8}}>{T2("Tap a Planned number to correct it (turns gold, ↺ resets) — tap an Actual cell to record who actually showed up (✕ clears).")}</div>
                       {(()=>{
                         const selActuals = svcActuals[selected.id] || {};
                         const actualTotals = sel.plan.rows.reduce((acc,row)=>{
@@ -1110,54 +1116,79 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                           return acc;
                         }, {waiter:0, captain:0});
                         return (
-                          <table style={{borderCollapse:"collapse",width:"100%",maxWidth:620}}>
-                            <thead>
-                              <tr>
-                                <th rowSpan={2} style={{padding:"8px 10px",textAlign:"left",verticalAlign:"bottom",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Particular")}</th>
-                                <th colSpan={2} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textMuted,letterSpacing:0.4,textTransform:"uppercase",borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Planned")}</th>
-                                <th colSpan={2} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textMuted,letterSpacing:0.4,textTransform:"uppercase",borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Actual")}</th>
-                              </tr>
-                              <tr>
-                                {SERVICE_MANPOWER_ROLES.map(r=>(
-                                  <th key={`planned-${r.key}`} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
-                                ))}
-                                {SERVICE_MANPOWER_ROLES.map(r=>(
-                                  <th key={`actual-${r.key}`} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.textMuted,borderBottom:`1px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{T2(r.label)}</th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {sel.plan.rows.map((row,ri)=>{
-                                const rowActual = selActuals[row.key] || {};
-                                return (
+                          <>
+                            {/* PLANNED — the computed default, rarely hand-corrected;
+                                kept compact/muted so it reads as reference material,
+                                not the task this screen is for. */}
+                            <div style={{fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,letterSpacing:0.5,textTransform:"uppercase",marginBottom:6}}>{T2("Planned")}</div>
+                            <table style={{borderCollapse:"collapse",width:"100%",maxWidth:420,marginBottom:22}}>
+                              <thead>
+                                <tr>
+                                  <th style={{padding:"6px 10px",textAlign:"left",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`}}>{T2("Particular")}</th>
+                                  {SERVICE_MANPOWER_ROLES.map(r=>(
+                                    <th key={r.key} style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,borderBottom:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{T2(r.label)}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {sel.plan.rows.map((row,ri)=>(
                                   <tr key={row.key} style={{background:ri%2===1?K.lineSoft:"transparent"}}>
-                                    <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:600,color:K.text,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
+                                    <td style={{padding:"4px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:500,color:K.textMuted,whiteSpace:"nowrap"}}>{T2(row.label)}</td>
                                     <ManpowerCell key={`${selected.id}-${row.key}-waiter`} value={row.waiter} computedValue={row.computedWaiter} overridden={row.waiterOverridden}
                                       onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'waiter', n)}
                                       onReset={()=>resetManpowerOverride(selected.id, row.key, 'waiter')} />
                                     <ManpowerCell key={`${selected.id}-${row.key}-captain`} value={row.captain} computedValue={row.computedCaptain} overridden={row.captainOverridden}
                                       onCommit={(n)=>persistManpowerOverride(selected.id, row.key, 'captain', n)}
                                       onReset={()=>resetManpowerOverride(selected.id, row.key, 'captain')} />
-                                    <ManpowerActualCell key={`${selected.id}-${row.key}-actual-waiter`} value={rowActual.waiter}
-                                      onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'waiter', n)}
-                                      onReset={()=>resetManpowerActual(selected.id, row.key, 'waiter')} />
-                                    <ManpowerActualCell key={`${selected.id}-${row.key}-actual-captain`} value={rowActual.captain}
-                                      onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'captain', n)}
-                                      onReset={()=>resetManpowerActual(selected.id, row.key, 'captain')} />
                                   </tr>
-                                );
-                              })}
-                            </tbody>
-                            <tfoot>
-                              <tr>
-                                <td style={{padding:"8px 10px",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text,borderTop:`2px solid ${K.line}`,background:K.surfaceAlt}}>{T2("Total")}</td>
-                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.waiter}</td>
-                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.gold,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{sel.plan.totals.captain}</td>
-                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{actualTotals.waiter}</td>
-                                <td style={{padding:"8px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent,borderTop:`2px solid ${K.line}`,borderLeft:`1px solid ${K.line}`,background:K.surfaceAlt}}>{actualTotals.captain}</td>
-                              </tr>
-                            </tfoot>
-                          </table>
+                                ))}
+                              </tbody>
+                              <tfoot>
+                                <tr>
+                                  <td style={{padding:"6px 10px",fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,color:K.textMuted,borderTop:`1px solid ${K.lineSoft}`}}>{T2("Total")}</td>
+                                  <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.waiter}</td>
+                                  <td style={{padding:"6px 10px",textAlign:"center",fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.gold,borderTop:`1px solid ${K.lineSoft}`,borderLeft:`1px solid ${K.lineSoft}`}}>{sel.plan.totals.captain}</td>
+                                </tr>
+                              </tfoot>
+                            </table>
+
+                            {/* RECORD ACTUAL — the entry task this screen exists for:
+                                a stepper-driven, mobile-first entry list (no <table>,
+                                so there's nothing to overflow a narrow phone screen
+                                and no fixed column widths fighting long labels). */}
+                            <div style={{border:`1px solid ${K.accentBorder}`,borderRadius:K.rLg,background:K.accentSoft+"40",overflow:"hidden"}}>
+                              <div style={{padding:"12px 14px 8px"}}>
+                                <div style={{fontFamily:K.fontDisplay,fontSize:15,fontWeight:700,color:K.text}}>{T2("Record Actual Headcount")}</div>
+                                <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.textMuted,marginTop:2}}>{T2("Tap + / − to adjust, or tap the number to type it directly. The ✕ clears an entry back to \"not recorded\".")}</div>
+                              </div>
+                              <div>
+                                {sel.plan.rows.map((row,ri)=>{
+                                  const rowActual = selActuals[row.key] || {};
+                                  return (
+                                    <div key={row.key} style={{display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"8px 16px",
+                                      padding:"10px 14px",background:ri%2===1?"rgba(255,255,255,0.55)":"transparent",borderTop:`1px solid ${K.surface}`}}>
+                                      <div style={{minWidth:0,flex:"1 1 130px"}}>
+                                        <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.text}}>{T2(row.label)}</div>
+                                        <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textFaint,marginTop:1}}>{T2("Planned")} {row.waiter}W · {row.captain}C</div>
+                                      </div>
+                                      <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                                        <ManpowerActualStepper key={`${selected.id}-${row.key}-waiter`} label={T2("Waiter")} value={rowActual.waiter}
+                                          onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'waiter', n)}
+                                          onReset={()=>resetManpowerActual(selected.id, row.key, 'waiter')} />
+                                        <ManpowerActualStepper key={`${selected.id}-${row.key}-captain`} label={T2("Captain")} value={rowActual.captain}
+                                          onCommit={(n)=>persistManpowerActual(selected.id, row.key, 'captain', n)}
+                                          onReset={()=>resetManpowerActual(selected.id, row.key, 'captain')} />
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",borderTop:`1px solid ${K.accentBorder}`,background:K.surface}}>
+                                <span style={{fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text}}>{T2("Actual so far")}</span>
+                                <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent}}>{actualTotals.waiter}W · {actualTotals.captain}C <span style={{color:K.textFaint,fontWeight:500}}>({T2("Planned")} {sel.plan.totals.waiter}W · {sel.plan.totals.captain}C)</span></span>
+                              </div>
+                            </div>
+                          </>
                         );
                       })()}
                     </>
