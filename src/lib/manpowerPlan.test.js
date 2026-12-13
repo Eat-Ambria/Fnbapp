@@ -44,12 +44,12 @@ describe('computeManpowerRow', () => {
 
   it('gives every base-rule breakdown entry a plain flat "N <label>" count -- no "set" unit conversion for Tandoor', () => {
     const r = computeManpowerRow({ dishNames: [], sectionsForDish, baseRules: BASE_RULES, triggerRules: [], pax: 325 });
-    const base = r.tandoor.breakdown.find(b => b.label === 'Tandoor crew');
-    const fulka = r.tandoor.breakdown.find(b => b.label === 'Fulka crew');
-    expect(base.display).toBe('4 Tandoor crew'); // 325 pax -> 4 people, shown flat
-    expect(fulka.display).toBe('2 Fulka crew'); // flat 2 people
-    const snacksBase = r.snacks.breakdown.find(b => b.label === 'Snacks crew');
-    expect(snacksBase.display).toBe('2 Snacks crew');
+    const base = r.tandoor.breakdown.find(b => b.label === 'Tandoor');
+    const fulka = r.tandoor.breakdown.find(b => b.label === 'Fulka');
+    expect(base.display).toBe('4 Tandoor'); // 325 pax -> 4 people, shown flat
+    expect(fulka.display).toBe('2 Fulka'); // flat 2 people
+    const snacksBase = r.snacks.breakdown.find(b => b.label === 'Snacks');
+    expect(snacksBase.display).toBe('2 Snacks');
   });
 
   it('matches an exact dish (match_type "dish")', () => {
@@ -132,10 +132,10 @@ describe('computeManpowerRow', () => {
   });
 
   it('setLabelFor recomputes the plain "N <label>" display text for an overridden headcount, same format for every base rule', () => {
-    expect(setLabelFor('tandoor_base', 8)).toBe('8 Tandoor crew');
-    expect(setLabelFor('tandoor_fulka', 4)).toBe('4 Fulka crew');
-    expect(setLabelFor('snacks_base', 6)).toBe('6 Snacks crew');
-    expect(setLabelFor('fruit_base', 5)).toBe('5 Fruit crew');
+    expect(setLabelFor('tandoor_base', 8)).toBe('8 Tandoor');
+    expect(setLabelFor('tandoor_fulka', 4)).toBe('4 Fulka');
+    expect(setLabelFor('snacks_base', 6)).toBe('6 Snacks');
+    expect(setLabelFor('fruit_base', 5)).toBe('5 Fruit');
     expect(setLabelFor('not_a_real_rule', 6)).toBeNull(); // unknown rule key, no label to attach a count to
   });
 

@@ -37,15 +37,16 @@ var BASE_RULE_TO_COUNTER = {
   fruit_base: 'other',
 };
 var BASE_RULE_LABEL = {
-  tandoor_base: 'Tandoor crew',
-  tandoor_fulka: 'Fulka crew',
-  snacks_base: 'Snacks crew',
-  chinese_conti_base: 'Chinese & Conti snacks crew',
-  fruit_base: 'Fruit crew',
+  tandoor_base: 'Tandoor',
+  tandoor_fulka: 'Fulka',
+  snacks_base: 'Snacks',
+  chinese_conti_base: 'Chinese & Conti snacks',
+  fruit_base: 'Fruit',
 };
 // Every base rule shows/edits as a plain flat headcount -- "N <label>" (e.g.
-// "6 Tandoor crew", "2 Fulka crew", "2 Snacks crew") -- no "set" unit
-// conversion in the UI. Tandoor's own pax-tier rule is still internally
+// "6 Tandoor", "2 Fulka", "2 Snacks") -- no "crew"/"set" unit wording in the
+// UI (dropped per explicit ask — it read as noise once the counter's own
+// column header already says "Tandoor"/"Snacks"/etc). Tandoor's own pax-tier rule is still internally
 // defined in twos (1 set = 2 people, via kitchen_manpower_base_rules'
 // ref_data) and an admin can still reason about it in sets when editing that
 // rule in ManpowerRulesConfig.jsx -- but a per-function manual override is
@@ -54,7 +55,7 @@ var BASE_RULE_LABEL = {
 
 // Recomputes a base-rule breakdown entry's "N <label>" display text for a
 // manually-overridden headcount (see ManpowerPlanPrint.jsx's per-line
-// override) -- without this, overriding e.g. "2 Snacks crew" would keep
+// override) -- without this, overriding e.g. "2 Snacks" would keep
 // showing the stale label underneath it.
 export function setLabelFor(ruleKey, headcount) {
   var label = BASE_RULE_LABEL[ruleKey];

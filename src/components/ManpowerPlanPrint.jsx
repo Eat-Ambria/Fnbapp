@@ -21,15 +21,15 @@ import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
 import { isLandscapePrintUnreliable } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import {
-  useManpowerPlanData, pkgNameFor, subVenueFor, breakdownText, cellTitle, DAY_ADJ_ID,
+  useManpowerPlanData, pkgNameFor, subVenueFor, sessionLabelFor, breakdownText, cellTitle, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
 
 export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2, autoPrint }) {
   var PT = T2 || function (s) { return s; };
   var {
-    loading, loadError, rowsByEvent, dayTotal, columnTotals, paxTotal,
+    loading, loadError, rowsByEvent, dayTotal, columnTotals,
     casualNeeded, totalCasualNeeded, dayAdjustments,
-    saveOverride, saveLineOverride, saveAdjustment, dateLabel,
+    saveOverride, saveLineOverride, updateCustomLineHeadcount, saveAdjustment, dateLabel,
   } = useManpowerPlanData({ dateEvs: dateEvs, date: date, rangeEnd: rangeEnd, isRange: isRange });
   var [editing, setEditing] = React.useState(null); // { eventId, counterKey, lineKey, value, startValue } -- lineKey null means "editing the cell's whole total", not a specific breakdown entry. Always a plain headcount, no unit conversion. eventId === DAY_ADJ_ID means a footer-row edit (lineKey is "additions" or "salaried").
   var cancelEditRef = React.useRef(false);
@@ -139,7 +139,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
             <thead>
               <tr>
-                {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).concat(["Pax", "Menu Package"]).map(function (h, i) {
+                {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).map(function (h, i) {
                   return <th key={i} style={{ border: "1px solid #000", padding: "6px 10px", background: "#F0EEE7", textAlign: "left", fontSize: 11, textTransform: "uppercase", letterSpacing: ".3px" }}>{PT(h)}</th>;
                 })}
               </tr>
@@ -148,11 +148,15 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
               {(dateEvs || []).map(function (ev) {
                 var row = rowsByEvent[ev.id] || { };
                 var subVenue = subVenueFor(ev);
+                var pkgName = pkgNameFor(ev);
+                var meta = [ev.pax ? (ev.pax + " " + PT("pax")) : null, sessionLabelFor(ev) || null].filter(Boolean).join(" · ");
                 return (
                   <tr key={ev.id}>
                     <td style={{ border: "1px solid #000", padding: "6px 10px", fontWeight: 700, verticalAlign: "top" }}>
                       {ev.venue || ""}
                       {subVenue && <div style={{ fontSize: 9.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{subVenue}</div>}
+                      {meta && <div style={{ fontSize: 9.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{meta}</div>}
+                      {pkgName && <div style={{ fontSize: 9.5, fontWeight: 400, fontStyle: "italic", color: "#777", marginTop: 2 }}>{pkgName}</div>}
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
@@ -194,7 +198,10 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={function (e) { e.stopPropagation(); }}
                                         onChange={function (e) { setEditing(Object.assign({}, editing, { value: e.target.value })); }}
                                         onBlur={function () {
-                                          if (!cancelEditRef.current && editing.value !== editing.startValue) saveLineOverride(ev.id, c.key, b.key, editing.value);
+                                          if (!cancelEditRef.current && editing.value !== editing.startValue) {
+                                            if (editing.isCustom) updateCustomLineHeadcount(ev.id, c.key, b.key, editing.value);
+                                            else saveLineOverride(ev.id, c.key, b.key, editing.value);
+                                          }
                                           setEditing(null);
                                         }}
                                         onKeyDown={function (e) {
@@ -208,7 +215,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                                         onClick={b.key == null ? undefined : function (e) {
                                           e.stopPropagation();
                                           cancelEditRef.current = false;
-                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: String(b.headcount), startValue: String(b.headcount) });
+                                          setEditing({ eventId: ev.id, counterKey: c.key, lineKey: b.key, value: String(b.headcount), startValue: String(b.headcount), isCustom: b.kind === "custom" });
                                         }}
                                         style={b.key == null ? undefined : {
                                           cursor: "pointer",
@@ -230,8 +237,6 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                         </td>
                       );
                     })}
-                    <td style={{ border: "1px solid #000", padding: "6px 10px", verticalAlign: "top" }}>{ev.pax || ""}</td>
-                    <td style={{ border: "1px solid #000", padding: "6px 10px", verticalAlign: "top" }}>{pkgNameFor(ev)}</td>
                   </tr>
                 );
               })}
@@ -240,18 +245,14 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                 {MANPOWER_COUNTERS.map(function (c) {
                   return <td key={c.key} style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>{columnTotals[c.key]}</td>;
                 })}
-                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>{paxTotal}</td>
-                <td style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 10px" }}></td>
               </tr>
               <tr>
                 <td style={{ border: "1px solid #000", padding: "6px 10px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
                 {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "additions"); })}
-                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
               <tr>
                 <td style={{ border: "1px solid #000", padding: "6px 10px" }}>{PT("Salaried Staff")}</td>
                 {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "salaried"); })}
-                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
               <tr style={{ background: "#FFF6D9" }}>
                 <td style={{ border: "1px solid #000", padding: "6px 10px", fontWeight: 700 }}>
@@ -260,7 +261,6 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                 {MANPOWER_COUNTERS.map(function (c) {
                   return <td key={c.key} style={{ border: "1px solid #000", padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>{casualNeeded(c.key)}</td>;
                 })}
-                <td colSpan={2} style={{ border: "1px solid #000" }}></td>
               </tr>
             </tbody>
           </table>

@@ -28,6 +28,15 @@ export function subVenueFor(ev) {
   return clean(raw.address1) || clean(ev.odc_location);
 }
 
+// Meal timing (Lunch/Dinner/...), NOT the event occasion type (Reception,
+// Sangeet, ...) -- same fiscd_session/chcd_session pair FunctionPlanPrintView.jsx's
+// own sessionLabel already reads (a venue contract carries fiscd_session, a
+// catering contract carries chcd_session; never both on the same row).
+export function sessionLabelFor(ev) {
+  var raw = ev.lms_raw || {};
+  return (raw.fiscd_session || raw.chcd_session) || "";
+}
+
 export function breakdownText(b) {
   if (b.display) return b.display;
   if (b.kind === "base" || b.kind === "override" || b.kind === "count") return b.label;
@@ -209,7 +218,17 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
   // [breakdownEntryKey]: number } }` for overriding one contributing entry
   // at a time -- the two are mutually exclusive per counter (see
   // saveOverride/saveLineOverride below): whichever was edited most
-  // recently wins and clears the other for that counter.
+  // recently wins and clears the other for that counter. Two more, added
+  // for the edit screen's "remove a line"/"add a custom line" asks:
+  // `overrides.removedLines: { [counterKey]: { [breakdownEntryKey]: true } }`
+  // hides an auto-computed line entirely (distinct from a line override of
+  // 0, which still shows the line) -- the paper sheet's own "just cross it
+  // out" move. `overrides.customLines: { [counterKey]: [{key,label,
+  // headcount}] }` adds a line the formula never produced at all (e.g. a
+  // one-off like "Pushkar Tea"), each with its own stable key so it can be
+  // individually re-edited or removed later. Both are no-ops when the whole
+  // cell is already manually overridden -- same "whichever was edited most
+  // recently wins" precedence as the existing total-vs-lines split.
   function rowFor(ev) {
     var base = computeManpowerRow({
       dishNames: dishNamesFor(ev),
@@ -220,19 +239,29 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     });
     var overrides = (planByEvent[ev.id] && planByEvent[ev.id].overrides) || {};
     var lineOverrides = overrides.lines || {};
+    var removedLines = overrides.removedLines || {};
+    var customLines = overrides.customLines || {};
     Object.keys(base).forEach(function (counterKey) {
       var cell = base[counterKey];
       var wholeOverride = overrides[counterKey];
-      var counterLines = lineOverrides[counterKey];
       if (wholeOverride != null) {
         // Keep the auto-computed breakdown visible even once the total is
         // manually overridden -- a manual edit means "the formula's answer
         // is wrong," not "forget how it was computed."
         base[counterKey] = Object.assign({}, cell, { total: +wholeOverride, overridden: true });
-      } else if (counterLines && Object.keys(counterLines).length > 0) {
-        var anyOverridden = false;
-        var newBreakdown = cell.breakdown.map(function (b) {
-          if (b.key == null || !Object.prototype.hasOwnProperty.call(counterLines, b.key)) return b;
+        return;
+      }
+      var counterLines = lineOverrides[counterKey];
+      var counterRemoved = removedLines[counterKey] || {};
+      var counterCustom = customLines[counterKey] || [];
+      var hasRemoved = Object.keys(counterRemoved).length > 0;
+      var hasCustom = counterCustom.length > 0;
+      if (!(counterLines && Object.keys(counterLines).length > 0) && !hasRemoved && !hasCustom) return;
+      var anyOverridden = hasRemoved;
+      var newBreakdown = cell.breakdown
+        .filter(function (b) { return !(b.key != null && counterRemoved[b.key]); })
+        .map(function (b) {
+          if (b.key == null || !counterLines || !Object.prototype.hasOwnProperty.call(counterLines, b.key)) return b;
           anyOverridden = true;
           var headcount = +counterLines[b.key];
           return Object.assign({}, b, {
@@ -241,9 +270,17 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
             overridden: true,
           });
         });
-        var newTotal = newBreakdown.reduce(function (sum, b) { return sum + (+b.headcount || 0); }, 0);
-        base[counterKey] = Object.assign({}, cell, { breakdown: newBreakdown, total: newTotal, overridden: anyOverridden });
+      if (hasCustom) {
+        anyOverridden = true;
+        counterCustom.forEach(function (c) {
+          newBreakdown.push({ key: c.key, label: c.label, headcount: +c.headcount || 0, kind: "custom", overridden: true });
+        });
       }
+      var newTotal = newBreakdown.reduce(function (sum, b) { return sum + (+b.headcount || 0); }, 0);
+      base[counterKey] = Object.assign({}, cell, {
+        breakdown: newBreakdown, total: newTotal, overridden: anyOverridden,
+        removedCount: hasRemoved ? Object.keys(counterRemoved).length : undefined,
+      });
     });
     return base;
   }
@@ -302,6 +339,89 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     else nextLines[counterKey] = counterLines;
     if (Object.keys(nextLines).length === 0) delete nextOverrides.lines;
     else nextOverrides.lines = nextLines;
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  // Hides an auto-computed (base/trigger/count) line entirely -- the
+  // formula still runs every render, this just drops that one entry from
+  // the breakdown/total before display. Distinct from saveLineOverride's
+  // "" case (which reverts to the formula's own answer): removing means
+  // "this doesn't apply to this function," not "I don't know the number."
+  // Clears any headcount override sitting under the same key first -- it
+  // would otherwise linger unused in storage once the line is hidden.
+  function removeLine(eventId, counterKey, lineKey) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var nextOverrides = Object.assign({}, existing);
+    var existingRemoved = existing.removedLines || {};
+    var counterRemoved = Object.assign({}, existingRemoved[counterKey]);
+    counterRemoved[lineKey] = true;
+    var nextRemoved = Object.assign({}, existingRemoved);
+    nextRemoved[counterKey] = counterRemoved;
+    nextOverrides.removedLines = nextRemoved;
+    if (existing.lines && existing.lines[counterKey] && Object.prototype.hasOwnProperty.call(existing.lines[counterKey], lineKey)) {
+      var counterLines = Object.assign({}, existing.lines[counterKey]);
+      delete counterLines[lineKey];
+      nextOverrides.lines = Object.assign({}, existing.lines);
+      if (Object.keys(counterLines).length === 0) delete nextOverrides.lines[counterKey];
+      else nextOverrides.lines[counterKey] = counterLines;
+      if (Object.keys(nextOverrides.lines).length === 0) delete nextOverrides.lines;
+    }
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  // Un-hides every line removed from this one counter on this one function
+  // -- a single bulk "bring them all back" rather than per-line restore
+  // granularity, since once a line's hidden its own Field is gone from the
+  // UI (nothing left to click to restore just that one).
+  function restoreRemovedLines(eventId, counterKey) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    if (!existing.removedLines || !existing.removedLines[counterKey]) return;
+    var nextOverrides = Object.assign({}, existing);
+    nextOverrides.removedLines = Object.assign({}, existing.removedLines);
+    delete nextOverrides.removedLines[counterKey];
+    if (Object.keys(nextOverrides.removedLines).length === 0) delete nextOverrides.removedLines;
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  // Adds a line the formula never produced (a one-off like "Pushkar Tea")
+  // -- its own stable key (not derived from any rule) so it can be
+  // individually re-edited or removed afterwards, same as an auto line.
+  function addCustomLine(eventId, counterKey, label, headcount) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var existingCustom = existing.customLines || {};
+    var counterCustom = (existingCustom[counterKey] || []).slice();
+    var key = "custom_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+    counterCustom.push({ key: key, label: label, headcount: +headcount || 0 });
+    var nextOverrides = Object.assign({}, existing);
+    nextOverrides.customLines = Object.assign({}, existingCustom);
+    nextOverrides.customLines[counterKey] = counterCustom;
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  function updateCustomLineHeadcount(eventId, counterKey, lineKey, value) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var existingCustom = existing.customLines || {};
+    var counterCustom = (existingCustom[counterKey] || []).map(function (c) {
+      return c.key === lineKey ? Object.assign({}, c, { headcount: +value || 0 }) : c;
+    });
+    var nextOverrides = Object.assign({}, existing);
+    nextOverrides.customLines = Object.assign({}, existingCustom);
+    nextOverrides.customLines[counterKey] = counterCustom;
+    return persistOverrides(eventId, nextOverrides);
+  }
+
+  // A custom line has no formula answer to "revert to" -- removing it
+  // deletes it outright, rather than hiding-with-a-restore-affordance like
+  // removeLine/restoreRemovedLines does for an auto-computed line.
+  function removeCustomLine(eventId, counterKey, lineKey) {
+    var existing = (planByEvent[eventId] && planByEvent[eventId].overrides) || {};
+    var existingCustom = existing.customLines || {};
+    var counterCustom = (existingCustom[counterKey] || []).filter(function (c) { return c.key !== lineKey; });
+    var nextOverrides = Object.assign({}, existing);
+    nextOverrides.customLines = Object.assign({}, existingCustom);
+    if (counterCustom.length === 0) delete nextOverrides.customLines[counterKey];
+    else nextOverrides.customLines[counterKey] = counterCustom;
+    if (Object.keys(nextOverrides.customLines).length === 0) delete nextOverrides.customLines;
     return persistOverrides(eventId, nextOverrides);
   }
 
@@ -380,6 +500,11 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     dayAdjustments: dayAdjustments,
     saveOverride: saveOverride,
     saveLineOverride: saveLineOverride,
+    removeLine: removeLine,
+    restoreRemovedLines: restoreRemovedLines,
+    addCustomLine: addCustomLine,
+    updateCustomLineHeadcount: updateCustomLineHeadcount,
+    removeCustomLine: removeCustomLine,
     saveAdjustment: saveAdjustment,
     dateLabel: dateLabel,
   };
