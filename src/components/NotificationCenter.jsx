@@ -9,7 +9,7 @@
 
 import React, { useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
-import { K } from '../utils/theme.js';
+import { K, tone } from '../utils/theme.js';
 import { Icon } from './Icons.jsx';
 import { supabase } from '../lib/supabase.js';
 import { dbSubscribe, dbRpc } from '../lib/db.js';
@@ -66,6 +66,21 @@ function playChime() {
       osc.start(start); osc.stop(start + 0.55);
     });
   } catch (e) {}
+}
+
+// "FP released: VBG" -> kind "FP released", subject "VBG". A title with no
+// short "kind: " prefix is shown whole as the subject. Display-only.
+function splitTitle(t) {
+  var s = String(t || '');
+  var i = s.indexOf(': ');
+  if (i > 0 && i <= 48) return { kind: s.slice(0, i), subject: s.slice(i + 2) };
+  return { kind: null, subject: s };
+}
+function kindLook(kind, title) {
+  var k = String(kind || title || '').toLowerCase();
+  if (/chang|update|last-minute|edit/.test(k)) return { tone: 'warn', icon: 'alert' };
+  if (/releas|sent|final/.test(k)) return { tone: 'brand', icon: 'fileText' };
+  return { tone: 'idle', icon: 'bell' };
 }
 
 function timeAgo(iso) {
@@ -184,7 +199,7 @@ export function NotificationCenter({ currentUser, T2 = function (s) { return s; 
       // A fixed 340px panel positioned by `right` alone (no clamp) ran its
       // left edge straight off a phone's screen — the bell sits near the
       // left on a narrow header, so `right` computed from it is huge.
-      var width = Math.min(340, window.innerWidth - margin * 2);
+      var width = Math.min(380, window.innerWidth - margin * 2);
       var right = window.innerWidth - r.right;
       var maxRight = window.innerWidth - width - margin;
       if (right > maxRight) right = maxRight;
@@ -196,8 +211,8 @@ export function NotificationCenter({ currentUser, T2 = function (s) { return s; 
       // available so it's never cut off on the chosen side either.
       var spaceBelow = window.innerHeight - r.bottom - margin;
       var spaceAbove = r.top - margin;
-      var openDown = spaceBelow >= Math.min(420, spaceAbove) || spaceBelow >= spaceAbove;
-      var maxHeight = Math.min(420, openDown ? spaceBelow : spaceAbove);
+      var openDown = spaceBelow >= Math.min(480, spaceAbove) || spaceBelow >= spaceAbove;
+      var maxHeight = Math.min(480, openDown ? spaceBelow : spaceAbove);
       setPanelPos(openDown
         ? { top: r.bottom + 8, right: right, width: width, maxHeight: maxHeight }
         : { bottom: window.innerHeight - r.top + 8, right: right, width: width, maxHeight: maxHeight });
@@ -271,54 +286,97 @@ export function NotificationCenter({ currentUser, T2 = function (s) { return s; 
       </button>
 
       {open && panelPos && createPortal(
-        <div ref={panelRef} style={{ position: "fixed", top: panelPos.top, bottom: panelPos.bottom, right: panelPos.right, width: panelPos.width, maxHeight: panelPos.maxHeight, overflowY: "auto", background: K.surface, border: "1px solid " + K.line, borderRadius: 14, boxShadow: K.shadowLift, zIndex: 10002 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderBottom: "1px solid " + K.lineSoft, position: "sticky", top: 0, background: K.surface }}>
-            <span style={{ fontSize: 13, fontWeight: 700, color: K.text }}>{T2("Notifications")}</span>
+        <div ref={panelRef} className="nc-panel" style={{ position: "fixed", top: panelPos.top, bottom: panelPos.bottom, right: panelPos.right, width: panelPos.width, maxHeight: panelPos.maxHeight, overflowY: "auto", background: K.surface, border: "1px solid " + K.line, borderRadius: 18, boxShadow: K.shadowLift, zIndex: 10002, fontFamily: K.fontBody }}>
+          <style>{
+            '.nc-row{transition:background .12s ease}' +
+            '.nc-row:hover,.nc-row:focus-visible{background:' + K.brandSoft + ' !important;outline:none}' +
+            '.nc-mark:hover{background:' + K.brandBg + ' !important}' +
+            '.nc-panel{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}'
+          }</style>
+          {/* Header — stays put while the list scrolls */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "14px 16px 13px", borderBottom: "1px solid " + K.line, position: "sticky", top: 0, zIndex: 1, background: K.surface }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <span style={{ width: 32, height: 32, borderRadius: 10, background: K.brandBg, color: K.brand, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <Icon name="bell" size={16} strokeWidth={1.9} />
+              </span>
+              <span style={{ fontSize: 15, fontWeight: 700, color: K.text }}>{T2("Notifications")}</span>
+              {unread.length > 0 && (
+                <span style={{ fontSize: 11.5, fontWeight: 800, padding: "2px 8px", borderRadius: 999, background: K.brand, color: "#fff", fontVariantNumeric: "tabular-nums" }}>{unread.length}</span>
+              )}
+            </div>
             {unread.length > 0 && (
-              <button onClick={markAllRead} style={{ border: "none", background: "transparent", color: K.accent, fontSize: 12, fontWeight: 600, cursor: "pointer", padding: 0 }}>
-                {T2("Mark all read")}
+              <button onClick={markAllRead} className="nc-mark"
+                style={{ border: "1px solid " + K.brandBorder, background: K.brandSoft, color: K.brand, fontSize: 12, fontWeight: 700, cursor: "pointer", padding: "6px 11px", borderRadius: 999, display: "inline-flex", alignItems: "center", gap: 5, fontFamily: K.fontBody, flexShrink: 0 }}>
+                <Icon name="check" size={13} strokeWidth={2.4} />{T2("Mark all read")}
               </button>
             )}
           </div>
           {(pushStatus === 'needs-action' || pushStatus === 'denied') && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderBottom: "1px solid " + K.lineSoft, background: K.accentSoft }}>
-              <Icon name="bell" size={14} color={K.accent} />
-              <div style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: K.textBody, lineHeight: 1.4 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 12px 4px", padding: "10px 12px", borderRadius: 12, border: "1px solid " + K.brandBorder, background: K.brandSoft }}>
+              <Icon name="bell" size={15} color={K.brand} />
+              <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: K.textBody, lineHeight: 1.45 }}>
                 {pushStatus === 'denied'
                   ? T2("Notifications are blocked for this site — enable them in your browser's site settings to get alerts when the app is closed.")
                   : T2("Get notified even when this tab is closed.")}
               </div>
               {pushStatus === 'needs-action' && (
                 <button onClick={function () { ensurePushSubscription(true); }}
-                  style={{ flexShrink: 0, border: "none", borderRadius: 999, background: K.accent, color: "#fff", fontSize: 11.5, fontWeight: 700, padding: "6px 12px", cursor: "pointer" }}>
+                  style={{ flexShrink: 0, border: "none", borderRadius: 999, background: K.brand, color: "#fff", fontSize: 12, fontWeight: 700, padding: "7px 13px", cursor: "pointer", fontFamily: K.fontBody }}>
                   {T2("Enable")}
                 </button>
               )}
             </div>
           )}
           {unread.length === 0 ? (
-            <div style={{ padding: "28px 16px", textAlign: "center", color: K.textFaint, fontSize: 12.5 }}>{T2("You're all caught up.")}</div>
+            <div style={{ padding: "34px 16px 36px", textAlign: "center" }}>
+              <div style={{ width: 46, height: 46, borderRadius: "50%", background: K.okBg, color: K.ok, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 10px" }}>
+                <Icon name="check" size={22} strokeWidth={2.2} />
+              </div>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: K.textBody }}>{T2("You're all caught up.")}</div>
+            </div>
           ) : (
             // Read notifications drop off the list entirely rather than
             // sticking around greyed out — this panel is a to-do list of
             // what's new, not a permanent log.
-            unread.map(function (row) {
-              return (
-                <div key={row.id}
-                  onClick={function () {
-                    markRead(row);
-                    if (row.event_id && onOpenEvent) { onOpenEvent(row.event_id); setOpen(false); }
-                  }}
-                  style={{ padding: "11px 14px", borderBottom: "1px solid " + K.lineSoft, cursor: "pointer", background: K.accentSoft, display: "flex", gap: 9, alignItems: "flex-start" }}>
-                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: K.accent, flexShrink: 0, marginTop: 5 }} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text }}>{row.title}</div>
-                    {row.body && <div style={{ fontSize: 11.5, color: K.textMuted, marginTop: 2 }}>{row.body}</div>}
-                    <div style={{ fontSize: 10.5, color: K.textFaint, marginTop: 3 }}>{timeAgo(row.created_at)}</div>
+            <div style={{ padding: "6px 0" }}>
+              {unread.map(function (row) {
+                var parts = splitTitle(row.title);
+                var look = kindLook(parts.kind, row.title);
+                var t = tone(look.tone);
+                var opens = !!(row.event_id && onOpenEvent);
+                return (
+                  <div key={row.id} className="nc-row" role="button" tabIndex={0}
+                    title={row.title}
+                    onClick={function () {
+                      markRead(row);
+                      if (row.event_id && onOpenEvent) { onOpenEvent(row.event_id); setOpen(false); }
+                    }}
+                    onKeyDown={function (e) {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      markRead(row);
+                      if (row.event_id && onOpenEvent) { onOpenEvent(row.event_id); setOpen(false); }
+                    }}
+                    style={{ padding: "11px 14px 11px 16px", cursor: "pointer", background: K.surface, display: "flex", gap: 12, alignItems: "flex-start", borderBottom: "1px solid " + K.lineSoft }}>
+                    <span style={{ position: "relative", width: 36, height: 36, borderRadius: 11, background: t.bg, color: t.fg, border: "1px solid " + t.border, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                      <Icon name={look.icon} size={17} strokeWidth={1.9} />
+                      <span style={{ position: "absolute", top: -3, right: -3, width: 9, height: 9, borderRadius: "50%", background: K.brand, border: "2px solid " + K.surface }} />
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+                        <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: "0.6px", textTransform: "uppercase", color: parts.kind ? t.fg : K.textFaint, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{parts.kind || T2("Notification")}</span>
+                        <span style={{ fontSize: 11.5, color: K.textFaint, whiteSpace: "nowrap", flexShrink: 0 }}>{timeAgo(row.created_at)}</span>
+                      </div>
+                      <div style={{ fontSize: 14, fontWeight: 700, color: K.text, lineHeight: 1.3, overflowWrap: "anywhere" }}>{parts.subject}</div>
+                      {row.body && <div style={{ fontSize: 12.5, color: K.textMuted, marginTop: 2, lineHeight: 1.4 }}>{row.body}</div>}
+                    </div>
+                    {opens && (
+                      <span style={{ color: K.textFaint, display: "flex", alignSelf: "center", flexShrink: 0 }}><Icon name="chevronR" size={16} strokeWidth={2} /></span>
+                    )}
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>,
         document.body

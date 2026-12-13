@@ -20,6 +20,7 @@ import { supabase } from '../lib/supabase.js';
 import { filterAutoSeedable, computePackageSwitchDiff } from '../lib/menuItemOps.js';
 import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
 import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
+import { VENUE_PALETTE, venueTone } from '../data/venuePalette.js';
 
 const FIELD_LABEL = {...type.label,fontSize:10.5,letterSpacing:.7,color:K.hdrMeta,marginBottom:5};
 // A stable empty-array reference for "no events on this date" — returning a
@@ -158,16 +159,9 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   const VENUES = EVENT_VENUES;
   const pad = n => String(n).padStart(2,"0");
 
-  const VP = {
-    "Ambria Pushpanjali":{code:"AP",c:"#D85A30",bg:"#FAECE7"},
-    "Ambria Exotica":{code:"AE",c:"#BA7517",bg:"#FAEEDA"},
-    "Manaktala Farm":{code:"MKT",c:"#2563EB",bg:"#EAF1FE"},
-    "Ambria Restro":{code:"AR",c:"#1D9E75",bg:"#E1F5EE"},
-    "Outdoor Catering (ODC)":{code:"ODC",c:"#7F77DD",bg:"#EEEDFE"},
-    "Ambria Manaktala":{code:"AM",c:"#BA7517",bg:"#FAEEDA"},
-    "Ambria Cuisine":{code:"AC",c:"#378ADD",bg:"#E6F1FB"},
-  };
-  const gp = v => VP[v]||{code:"EV",c:"#2563EB",bg:"#EAF1FE"};
+  // Venue colours live in data/venuePalette.js, shared with Service Ops' calendar.
+  const VP = VENUE_PALETTE;
+  const gp = venueTone;
 
   // One badge shape for every pill on this screen. They used to be declared
   // inline at each site with their own radius, padding and weight, so LMS,

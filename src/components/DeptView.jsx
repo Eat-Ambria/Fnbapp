@@ -24,6 +24,7 @@ import { getEventItemsByDept } from '../lib/eventItems.js';
 import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, computeServiceManpowerPlan, applyManpowerOverrides } from '../lib/serviceManpowerPlan.js';
 import { K, tone } from '../utils/theme.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
+import { venueTone } from '../data/venuePalette.js';
 import { KPanel, KPill, KBanner, Icon } from './KitchenUI.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
@@ -183,18 +184,28 @@ function DeptDatePicker({selDate, onSelectDate, events, deptColor, T2}) {
 // keep the original C-themed picker unchanged. Module-level for the same
 // remount-avoidance reason DeptDatePicker is.
 function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
-  // Shorter day cells on a phone: six 52px rows took most of the first screen
-  // before a single function was visible.
+  // Same look as the Dashboard calendar (function names in each day, tinted by
+  // venue, Month / Week / List). Picking a day, or a function inside it, only
+  // ever selects that date — the rail and the Manpower Plan below follow it.
   const isMobile = useIsMobile();
   const sp = selDate.split("-");
   const [viewYr, setViewYr] = useState(+sp[0]);
   const [viewMo, setViewMo] = useState((+sp[1])-1);
-
-  const prevMo = () => { if(viewMo===0){ setViewMo(11); setViewYr(y=>y-1); } else setViewMo(m=>m-1); };
-  const nextMo = () => { if(viewMo===11){ setViewMo(0); setViewYr(y=>y+1); } else setViewMo(m=>m+1); };
-  const goToday = () => { const t=new Date(); setViewYr(t.getFullYear()); setViewMo(t.getMonth()); onSelectDate(TODAY); };
+  const [calView, setCalView] = useState("month");
+  const [weekAnchor, setWeekAnchor] = useState(selDate);
 
   const pad = n => String(n).padStart(2,"0");
+  const dStr = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const prevMo = () => { if(viewMo===0){ setViewMo(11); setViewYr(y=>y-1); } else setViewMo(m=>m-1); };
+  const nextMo = () => { if(viewMo===11){ setViewMo(0); setViewYr(y=>y+1); } else setViewMo(m=>m+1); };
+  const goToday = () => { const t=new Date(); setViewYr(t.getFullYear()); setViewMo(t.getMonth()); setWeekAnchor(TODAY); onSelectDate(TODAY); };
+
+  const wkStart = new Date(weekAnchor+"T00:00"); wkStart.setDate(wkStart.getDate()-wkStart.getDay());
+  const wkDays = Array.from({length:7},(_,i)=>{ const d=new Date(wkStart); d.setDate(d.getDate()+i); return d; });
+  const wkPrev = () => { const d=new Date(wkStart); d.setDate(d.getDate()-7); setWeekAnchor(dStr(d)); };
+  const wkNext = () => { const d=new Date(wkStart); d.setDate(d.getDate()+7); setWeekAnchor(dStr(d)); };
+  const wkTitle = `${wkDays[0].getDate()} ${T2(CAL_MONTHS[wkDays[0].getMonth()]).slice(0,3)} – ${wkDays[6].getDate()} ${T2(CAL_MONTHS[wkDays[6].getMonth()]).slice(0,3)} ${wkDays[6].getFullYear()}`;
+
   const first = new Date(viewYr,viewMo,1).getDay();
   const dim = new Date(viewYr,viewMo+1,0).getDate();
   const prevDim = new Date(viewYr,viewMo,0).getDate();
@@ -203,50 +214,162 @@ function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
   for(let i=1;i<=dim;i++) cells.push({d:i,c:true});
   while(cells.length<42) cells.push({d:cells.length-first-dim+1,c:false});
   const cellDate = cell => cell.c ? `${viewYr}-${pad(viewMo+1)}-${pad(cell.d)}` : null;
-  const evsOnDate = dt => safeArr(events).filter(e=>e.date===dt);
+  const byTime = (a,b) => String(a.time||"").localeCompare(String(b.time||""));
+  const evsOnDate = dt => safeArr(events).filter(e=>e.date===dt).sort(byTime);
+  const monthPrefix = `${viewYr}-${pad(viewMo+1)}`;
+  const monthList = safeArr(events).filter(e=>String(e.date||"").startsWith(monthPrefix)).sort((a,b)=>a.date.localeCompare(b.date)||byTime(a,b));
+
+  const navBtn = {width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0};
+  const evChip = (ev, onSel) => {
+    const vc = venueTone(ev.venue);
+    return (
+      <button key={ev.id} onClick={e=>{ e.stopPropagation(); onSel(); }}
+        title={`${ev.guest||""} · ${ev.time||""}`}
+        style={{display:"flex",alignItems:"center",gap:isMobile?4:6,width:"100%",padding:isMobile?"2px 4px":"3px 7px",borderRadius:7,
+          border:"none",background:vc.bg,cursor:"pointer",textAlign:"left",minWidth:0,
+          fontFamily:K.fontBody,fontSize:isMobile?9.5:11.5,fontWeight:600,color:K.hdrTitle}}>
+        <span style={{width:6,height:6,borderRadius:"50%",background:vc.c,flexShrink:0}}/>
+        <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</span>
+      </button>
+    );
+  };
+  const dateTile = (dateStr, p) => {
+    const d = new Date(dateStr+"T00:00");
+    return (
+      <div style={{width:50,height:50,borderRadius:13,background:p.bg,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
+        <div style={{fontFamily:K.fontBody,fontSize:18,fontWeight:700,color:p.c,lineHeight:1,fontVariantNumeric:"tabular-nums"}}>{d.getDate()}</div>
+        <div style={{fontFamily:K.fontBody,fontSize:9.5,fontWeight:700,color:p.c,textTransform:"uppercase",letterSpacing:.5,marginTop:2}}>{d.toLocaleString("en",{month:"short"})}</div>
+      </div>
+    );
+  };
 
   return (
     <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:K.rXl,overflow:"hidden",boxShadow:K.shadowCard}}>
-      <div style={{display:"flex",alignItems:"center",gap:8,padding:"14px 18px",flexWrap:"wrap"}}>
-        <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:"#F0EEE7",color:K.brand,display:"flex",alignItems:"center",justifyContent:"center",marginRight:2}}>
-          <Icon name="calendarDays" size={17} strokeWidth={1.8} />
-        </span>
-        <div style={{fontFamily:K.fontDisplay,fontSize:20,fontWeight:700,color:K.text,letterSpacing:"-0.3px",marginRight:4}}>{T2(CAL_MONTHS[viewMo])} {viewYr}</div>
-        <button onClick={prevMo} className="kh-calnav" aria-label={T2("Previous month")} style={{width:30,height:30,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronL" size={13} strokeWidth={2.1}/></button>
-        <button onClick={nextMo} className="kh-calnav" aria-label={T2("Next month")} style={{width:30,height:30,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="chevronR" size={13} strokeWidth={2.1}/></button>
-        <button onClick={goToday} className="kh-calnav" style={{marginLeft:4,padding:"6px 14px",borderRadius:999,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
+      <div style={{display:"flex",alignItems:"center",gap:isMobile?6:10,padding:isMobile?"14px 14px 12px":"18px 22px 16px",flexWrap:"wrap"}}>
+        <div style={{fontFamily:K.fontDisplay,fontSize:isMobile?22:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:isMobile?4:8}}>
+          {calView==="week" ? wkTitle : `${T2(CAL_MONTHS[viewMo])} ${viewYr}`}
+        </div>
+        <button onClick={calView==="week"?wkPrev:prevMo} className="kh-calnav" aria-label={T2("Previous")} style={navBtn}><Icon name="chevronL" size={15} strokeWidth={2.1}/></button>
+        <button onClick={calView==="week"?wkNext:nextMo} className="kh-calnav" aria-label={T2("Next")} style={navBtn}><Icon name="chevronR" size={15} strokeWidth={2.1}/></button>
+        <button onClick={goToday} className="kh-calnav"
+          style={{marginLeft:4,padding:"8px 18px",borderRadius:999,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,fontSize:13,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
+        {/* Month / Week / List */}
+        <div style={{marginLeft:"auto",display:"inline-flex",padding:3,borderRadius:12,background:"#F0EEE7",border:`1px solid ${K.cardWarmLine}`}}>
+          {[{k:"month",l:T2("Month")},{k:"week",l:T2("Week")},{k:"list",l:T2("List")}].map(o=>{
+            const on = calView===o.k;
+            return (
+              <button key={o.k} onClick={()=>{ setCalView(o.k); if(o.k==="week") setWeekAnchor(selDate); }}
+                style={{padding:isMobile?"6px 11px":"7px 16px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:K.fontBody,
+                  fontSize:13,fontWeight:on?700:500,background:on?"#FFFFFF":"transparent",
+                  color:on?K.hdrTitle:K.hdrMeta,boxShadow:on?"0 1px 3px rgba(0,0,0,.08)":"none"}}>{o.l}</button>
+            );
+          })}
+        </div>
       </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
-        {CAL_WEEKDAYS.map(d=>(<div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:11,fontWeight:600,color:K.textMuted,padding:"7px 0"}}>{T2(d)}</div>))}
-      </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
-        {cells.map((cell,i)=>{
-          const dt = cellDate(cell);
-          const evsHere = dt ? evsOnDate(dt) : [];
-          const isToday = dt===TODAY;
-          const isSel = dt===selDate;
-          return (
-            <div key={i} onClick={()=>{ if(dt) onSelectDate(dt); }}
-              className={dt?"kh-calcell":undefined}
-              style={{minHeight:isMobile?40:52,padding:3,cursor:dt?"pointer":"default",minWidth:0,
-                borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
-                opacity:cell.c?1:.32}}>
-              <div style={{height:"100%",borderRadius:9,padding:"3px 4px",overflow:"hidden",boxSizing:"border-box",
-                background:isSel?K.sageSel:isToday?"#F6EFDD":"transparent",
-                border:`1px solid ${isToday&&!isSel?K.goldSoft:"transparent"}`}}>
-                <span style={{display:"inline-flex",minWidth:18,height:18,padding:"0 4px",borderRadius:999,boxSizing:"border-box",
-                  alignItems:"center",justifyContent:"center",fontFamily:K.fontBody,fontSize:11.5,fontWeight:isToday||isSel?700:500,
-                  color:isSel?K.sageText:isToday?K.gold:K.textBody}}>{cell.d}</span>
-                {evsHere.length>0&&(
-                  <div style={{marginTop:2,display:"flex",justifyContent:"center",gap:2,flexWrap:"wrap"}}>
-                    {evsHere.slice(0,3).map(ev=>(<span key={ev.id} style={{width:5,height:5,borderRadius:"50%",background:isSel?K.sageText:K.brand,flexShrink:0}}/>))}
-                  </div>
-                )}
+
+      {calView==="month"&&(<>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
+          {CAL_WEEKDAYS.map(d=>(<div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:11,letterSpacing:.8,textTransform:"uppercase",fontWeight:600,color:K.hdrMeta,padding:"10px 0"}}>{T2(d)}</div>))}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
+          {cells.map((cell,i)=>{
+            const dt = cellDate(cell);
+            const evsHere = dt ? evsOnDate(dt) : [];
+            const isT = dt===TODAY;
+            const isS = dt===selDate;
+            const shown = evsHere.slice(0,1);
+            return (
+              <div key={i} onClick={()=>{ if(dt) onSelectDate(dt); }}
+                className={dt?"kh-calcell":undefined}
+                style={{minHeight:isMobile?62:86,padding:isMobile?"5px 3px 4px":"8px 8px 6px",cursor:dt?"pointer":"default",minWidth:0,overflow:"hidden",
+                  borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
+                  background:isS?K.sageSel:isT?"#F8F0DC":"transparent",
+                  opacity:cell.c?1:.32}}>
+                <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:isMobile?4:6,minHeight:22,minWidth:0}}>
+                  <span style={{minWidth:22,height:22,padding:"0 5px",borderRadius:999,boxSizing:"border-box",flexShrink:0,
+                    display:"inline-flex",alignItems:"center",justifyContent:"center",
+                    fontFamily:K.fontBody,fontSize:13,fontVariantNumeric:"tabular-nums",fontWeight:isT||isS?700:500,
+                    background:isT?K.brand:"transparent",color:isT?"#FFFFFF":isS?K.sageText:K.textBody}}>{cell.d}</span>
+                  {isT&&!isMobile&&<span style={{fontFamily:K.fontBody,fontSize:10,fontWeight:700,letterSpacing:.7,color:K.gold,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{T2("TODAY")}</span>}
+                </div>
+                <div style={{display:"flex",flexDirection:"column",gap:4}}>
+                  {shown.map(ev=>evChip(ev, ()=>onSelectDate(dt)))}
+                  {evsHere.length>shown.length&&(
+                    <span style={{fontFamily:K.fontBody,fontSize:isMobile?9.5:11,fontWeight:600,color:K.hdrMeta,paddingLeft:2,whiteSpace:"nowrap"}}>
+                      +{evsHere.length-shown.length} {T2("more")}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </>)}
+
+      {calView==="week"&&(
+        <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",borderTop:`1px solid ${K.cardWarmLine}`}}>
+          {wkDays.map((d,i)=>{
+            const ds = dStr(d), evs2 = evsOnDate(ds), isT = ds===TODAY, isS = ds===selDate;
+            return (
+              <div key={ds} onClick={()=>onSelectDate(ds)} className="kh-calcell"
+                style={{minHeight:isMobile?180:240,minWidth:0,padding:isMobile?"8px 3px":"10px 8px",cursor:"pointer",
+                  background:isS?K.sageSel:isT?"#F8F0DC":"transparent",borderRight:i<6?`1px solid ${K.lineSoft}`:"none"}}>
+                <div style={{textAlign:"center",marginBottom:10}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:11,letterSpacing:.8,textTransform:"uppercase",fontWeight:600,color:K.hdrMeta}}>{T2(CAL_WEEKDAYS[d.getDay()])}</div>
+                  <div style={{display:"inline-flex",alignItems:"center",justifyContent:"center",minWidth:28,height:28,marginTop:4,borderRadius:999,
+                    fontFamily:K.fontBody,fontSize:15,fontWeight:700,fontVariantNumeric:"tabular-nums",
+                    background:isT?K.brand:"transparent",color:isT?"#FFFFFF":K.hdrTitle}}>{d.getDate()}</div>
+                </div>
+                <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                  {evs2.map(ev=>{
+                    const vc = venueTone(ev.venue);
+                    return (
+                      <button key={ev.id} onClick={e=>{ e.stopPropagation(); onSelectDate(ds); }}
+                        style={{display:"flex",flexDirection:"column",gap:3,width:"100%",padding:isMobile?"5px 4px":"8px 9px",borderRadius:9,border:"none",
+                          background:vc.bg,cursor:"pointer",textAlign:"left",minWidth:0,fontFamily:K.fontBody}}>
+                        <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0,fontSize:isMobile?10:12,fontWeight:700,color:K.hdrTitle}}>
+                          <span style={{width:6,height:6,borderRadius:"50%",background:vc.c,flexShrink:0}}/>
+                          <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</span>
+                        </span>
+                        {!isMobile&&<span style={{fontSize:11,color:K.hdrMeta}}>{ev.time||"—"} · {ev.pax} {T2("pax")}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {calView==="list"&&(
+        <div style={{borderTop:`1px solid ${K.cardWarmLine}`}}>
+          {monthList.length===0&&(
+            <div style={{padding:"28px 22px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta}}>{T2("Nothing booked this month.")}</div>
+          )}
+          {monthList.map((ev,i)=>{
+            const vc = venueTone(ev.venue);
+            const isS = ev.date===selDate;
+            return (
+              <button key={ev.id} onClick={()=>onSelectDate(ev.date)} className="kh-calnav"
+                style={{display:"flex",alignItems:"center",gap:14,width:"100%",padding:isMobile?"10px 14px":"11px 22px",background:isS?K.sageSel:"transparent",
+                  border:"none",borderTop:i>0?`1px solid ${K.lineSoft}`:"none",cursor:"pointer",textAlign:"left",minWidth:0}}>
+                {dateTile(ev.date, vc)}
+                <div style={{minWidth:0,flex:1}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</div>
+                  <div style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                    {ev.venue} · {ev.time} · {describeEventMenu(ev)}
+                  </div>
+                </div>
+                <div style={{textAlign:"right",flexShrink:0,fontFamily:K.fontBody}}>
+                  <div style={{fontSize:16,fontWeight:700,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{ev.pax}</div>
+                  <div style={{fontSize:11,color:K.hdrMeta}}>{T2("pax")}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
