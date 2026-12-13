@@ -1376,6 +1376,20 @@ const KITCHEN_CSS = `
      tenth of a phone's width on both edges. */
   .ash-shell .kh-shellscroll { padding: 14px 12px 20px !important; }
 }
+/* Brand plate on a phone (admin shell and section-tablet shell alike). The
+   plate row kept its 32px desktop gutter, and the title block's 320px
+   flex-basis could not fit beside the badge, so the title wrapped UNDER the
+   icon and the Expand button sat beside a squeezed card. Inline styles win
+   over classes, hence the !important on every repaint here. */
+@media (max-width: 768px) {
+  .ash-hdrrow { padding: 10px 12px 0 !important; gap: 10px !important; }
+  .ash-hdrrow ~ .kh-shellscroll { padding: 14px 12px 20px !important; }
+  .ash-plate { padding: 12px 14px !important; gap: 12px !important; border-radius: 18px !important; }
+  .ash-plate-badge { width: 42px !important; height: 42px !important; border-radius: 13px !important; }
+  .ash-plate-text { flex: 1 1 0 !important; }
+  .ash-plate-title { font-size: 24px !important; line-height: 1.15 !important; }
+  .ash-plate-leaf { opacity: .22 !important; }
+}
 `;
 
 // Inject (or refresh) the stylesheet. Rewriting textContent when the tag

@@ -1934,7 +1934,7 @@ export default function App() {
           {/* Expand sits beside the plate, not inside it and not on a strip of
               its own above it — a row for one 38px button cost a whole band of
               a tablet screen. The plate takes the rest of the width. */}
-          <div style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
+          <div className="ash-hdrrow" style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
               {!tabletSidebarOpen&&(
                 <button onClick={function(){setTabletSidebarOpen(true);}} onPointerDown={ripple}
                   className="ash-iconbtn kh-rip" title={T2("Expand")} aria-label={T2("Expand")}
@@ -1944,9 +1944,9 @@ export default function App() {
                   <Icon name="panelLeft" size={18} strokeWidth={2}/>
                 </button>
               )}
-              <div style={{flex:1,minWidth:0,position:"relative",overflow:"hidden",background:K.hdrBg,border:`1px solid ${K.hdrLine}`,borderRadius:22,boxShadow:K.shadowCard,
+              <div className="ash-plate" style={{flex:1,minWidth:0,position:"relative",overflow:"hidden",background:K.hdrBg,border:`1px solid ${K.hdrLine}`,borderRadius:22,boxShadow:K.shadowCard,
                 padding:"15px 24px",display:"flex",alignItems:"center",gap:16,flexWrap:"wrap"}}>
-                <svg width="230" height="200" viewBox="0 0 230 200" aria-hidden="true"
+                <svg className="ash-plate-leaf" width="230" height="200" viewBox="0 0 230 200" aria-hidden="true"
                   style={{position:"absolute",top:-26,right:-18,pointerEvents:"none",opacity:.5}}>
                   <g fill="none" stroke="#D9C08A" strokeWidth="1.6" strokeLinecap="round">
                     <path d="M188 6c-34 22-58 56-66 96-4 22-3 44 4 66"/>
@@ -1956,16 +1956,16 @@ export default function App() {
                   </g>
                 </svg>
 
-                <div style={{width:50,height:50,borderRadius:16,background:K.hdrBadge,color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,position:"relative"}}>
+                <div className="ash-plate-badge" style={{width:50,height:50,borderRadius:16,background:K.hdrBadge,color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,position:"relative"}}>
                   <Icon name={NAV_ICON[tabletScreen]||"layers"} size={25} strokeWidth={1.6}/>
                 </div>
 
-                <div style={{flex:"1 1 320px",minWidth:0,position:"relative"}}>
+                <div className="ash-plate-text" style={{flex:"1 1 320px",minWidth:0,position:"relative"}}>
                   {/* The tablet's own name is the heading, as it was before —
                       a device is identified by which tablet it is, not by which
                       screen happens to be open. The screen name moves to the
                       meta line beside the date. */}
-                  <div style={{...type.pageTitle,fontSize:30,color:K.hdrTitle}}>{_title}</div>
+                  <div className="ash-plate-title" style={{...type.pageTitle,fontSize:30,color:K.hdrTitle}}>{_title}</div>
                   <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:"6px 14px",marginTop:6,fontSize:13,color:K.hdrMeta}}>
                     <span style={{display:"inline-flex",alignItems:"center",gap:7}}><Icon name="calendar" size={15}/>{TODAY_LABEL}</span>
                     <span style={{color:K.hdrEyebrow}}>·</span>
@@ -2375,7 +2375,7 @@ export default function App() {
         {/* Expand sits beside the plate, not on a strip of its own above it —
             a whole row of the screen for one button, and only while the
             sidebar was shut. Same as the tablet shell. */}
-        <div style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
+        <div className="ash-hdrrow" style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
           {!sideOpen&&(
             <button className="ash-iconbtn kh-rip" onPointerDown={ripple} onClick={()=>setSideOpen(true)}
               title={T2("Expand")} aria-label={T2("Expand")}
@@ -2404,10 +2404,10 @@ export default function App() {
               synced time, Inventory/Requirements/Order Lists/Ingredient Map
               tabs) right below made this one the same repetition again. */}
           {screen!=="dashboard"&&screen!=="kitchen"&&screen!=="menus"&&screen!=="proposals"&&screen!=="sales_catalogue"&&screen!=="booked_functions"&&screen!=="store"&&(
-          <div style={{flex:1,minWidth:0,position:"relative",overflow:"hidden",background:K.hdrBg,border:`1px solid ${K.hdrLine}`,borderRadius:22,boxShadow:K.shadowCard,padding:"15px 24px",display:"flex",alignItems:"center",gap:18,flexWrap:"wrap"}}>
+          <div className="ash-plate" style={{flex:1,minWidth:0,position:"relative",overflow:"hidden",background:K.hdrBg,border:`1px solid ${K.hdrLine}`,borderRadius:22,boxShadow:K.shadowCard,padding:"15px 24px",display:"flex",alignItems:"center",gap:18,flexWrap:"wrap"}}>
 
             {/* Decorative leaf, top-right */}
-            <svg width="230" height="200" viewBox="0 0 230 200" aria-hidden="true"
+            <svg className="ash-plate-leaf" width="230" height="200" viewBox="0 0 230 200" aria-hidden="true"
               style={{position:"absolute",top:-26,right:-18,pointerEvents:"none",opacity:.5}}>
               <g fill="none" stroke="#D9C08A" strokeWidth="1.6" strokeLinecap="round">
                 <path d="M188 6c-34 22-58 56-66 96-4 22-3 44 4 66"/>
@@ -2419,13 +2419,13 @@ export default function App() {
 
             {/* Screen badge — icon follows the current screen (same map the sidebar
                 uses), so the chef hat only ever appears on Kitchen Hub. */}
-            <div style={{width:50,height:50,borderRadius:16,background:K.hdrBadge,color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:"0 6px 18px rgba(28,61,43,.28)"}}>
+            <div className="ash-plate-badge" style={{width:50,height:50,borderRadius:16,background:K.hdrBadge,color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:"0 6px 18px rgba(28,61,43,.28)"}}>
               <Icon name={NAV_ICON[screen]||"layers"} size={25} strokeWidth={1.6}/>
             </div>
 
             {/* Eyebrow · title · meta */}
-            <div style={{flex:"1 1 320px",minWidth:0,position:"relative"}}>
-              <div style={{...type.pageTitle,fontSize:30,color:K.hdrTitle}}>{T(curNav.find(n=>n.id===screen)?.label||"Dashboard",lang)}</div>
+            <div className="ash-plate-text" style={{flex:"1 1 320px",minWidth:0,position:"relative"}}>
+              <div className="ash-plate-title" style={{...type.pageTitle,fontSize:30,color:K.hdrTitle}}>{T(curNav.find(n=>n.id===screen)?.label||"Dashboard",lang)}</div>
               <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:"6px 14px",marginTop:6,fontSize:13,color:K.hdrMeta}}>
                 {/* No department chip. For an admin it always read "Management",
                     which is already stated by the user chip in the top bar and

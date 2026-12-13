@@ -23,7 +23,8 @@ import { getExplicitCatIdForDish, isFruitSelectionDish, fmtT, getFullSteps, getS
 import { getEventItemsByDept } from '../lib/eventItems.js';
 import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpowerProfile, computeServiceManpowerPlan, applyManpowerOverrides } from '../lib/serviceManpowerPlan.js';
 import { K, tone } from '../utils/theme.js';
-import { KPanel, KStat, KPill, KBanner, Icon } from './KitchenUI.jsx';
+import { useIsMobile } from '../utils/useIsMobile.js';
+import { KPanel, KPill, KBanner, Icon } from './KitchenUI.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -182,6 +183,9 @@ function DeptDatePicker({selDate, onSelectDate, events, deptColor, T2}) {
 // keep the original C-themed picker unchanged. Module-level for the same
 // remount-avoidance reason DeptDatePicker is.
 function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
+  // Shorter day cells on a phone: six 52px rows took most of the first screen
+  // before a single function was visible.
+  const isMobile = useIsMobile();
   const sp = selDate.split("-");
   const [viewYr, setViewYr] = useState(+sp[0]);
   const [viewMo, setViewMo] = useState((+sp[1])-1);
@@ -224,7 +228,7 @@ function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
           return (
             <div key={i} onClick={()=>{ if(dt) onSelectDate(dt); }}
               className={dt?"kh-calcell":undefined}
-              style={{minHeight:52,padding:3,cursor:dt?"pointer":"default",minWidth:0,
+              style={{minHeight:isMobile?40:52,padding:3,cursor:dt?"pointer":"default",minWidth:0,
                 borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                 opacity:cell.c?1:.32}}>
               <div style={{height:"100%",borderRadius:9,padding:"3px 4px",overflow:"hidden",boxSizing:"border-box",
@@ -587,6 +591,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
   const [deptTab, setDeptTab] = useState(null); // null = auto-pick first tab
+  const isMobile = useIsMobile();
   const [time, setTime] = useState(new Date());
   const [svcChecks, setSvcChecks] = useState({});
   const [crockChecks, setCrockChecks] = useState({});
@@ -1033,26 +1038,42 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   };
   const tabs = DEPT_TABS[selDept]||DEPT_TABS.kitchen;
   const activeTab = (deptTab && tabs.some(t=>t.v===deptTab)) ? deptTab : (tabs[0]?.v || "kitchen");
+  // Service on a desktop/tablet puts this card at the right end of its tab row
+  // instead of a row of its own; everywhere else it sits in the dept header.
+  // Always on a white card: the page background is a photograph, and the date
+  // laid straight on it was unreadable.
+  const clockInTabRow = selDept==="service" && !isMobile;
+  const clockCard = (
+    <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",padding:isMobile?"10px 12px":"7px 7px 7px 16px",borderRadius:isMobile?14:16,background:K.surface,border:`1px solid ${K.line}`,boxShadow:"0 1px 3px rgba(17,28,51,.08)",minWidth:0}}>
+      <div style={{textAlign:"left",minWidth:0}}>
+        <div style={{fontSize:15.5,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",lineHeight:1.2}}>{time.toLocaleTimeString(lang==="hi"?"hi-IN":"en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})}</div>
+        <div style={{fontSize:12,color:K.textMuted,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{TODAY_LABEL}</div>
+      </div>
+      <button onClick={()=>{setSelDept(null);setDeptTab(null);}} className="kh-calnav"
+        style={{display:"inline-flex",alignItems:"center",gap:7,padding:"0 16px",height:44,borderRadius:12,background:K.brandSoft,border:`1px solid ${K.brandBorder}`,color:K.brand,fontSize:13,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap",flexShrink:0,fontFamily:K.fontBody}}>
+        <Icon name="refresh" size={15} strokeWidth={2}/>{T2("Change Dept")}
+      </button>
+    </div>
+  );
 
   return (
     <div style={{padding:"4px 0"}}>
-      {/* ── DEPT HEADER ── */}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-        <div style={{display:"flex",alignItems:"center",gap:12}}>
+      {/* ── DEPT HEADER ── on a phone the clock + Change Dept drop to their own
+          row under the dept name, instead of squeezing the date into three lines. */}
+      {/* Service hides its own name/description block: the brand plate above
+          already says "Service Ops", so it was a repeated band of height. */}
+      {!clockInTabRow && (
+      <div style={{display:"flex",flexDirection:isMobile?"column":"row",justifyContent:selDept==="service"&&!isMobile?"flex-end":"space-between",alignItems:isMobile?"stretch":"center",gap:12,marginBottom:16}}>
+        {selDept!=="service"&&<div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
           <div style={{width:48,height:48,borderRadius:14,background:dept.color+"15",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>{dept.icon}</div>
           <div>
             <div style={{fontSize:20,fontWeight:700,color:C.text,fontFamily:"var(--font-display)"}}>{T2(dept.name)}</div>
             <div style={{fontSize:12,color:C.muted}}>{lang==="hi"?dept.descHi:dept.desc}</div>
           </div>
-        </div>
-        <div style={{display:"flex",gap:8,alignItems:"center"}}>
-          <div style={{textAlign:"right",marginRight:8}}>
-            <div style={{fontSize:16,fontWeight:700,color:C.text}}>{time.toLocaleTimeString(lang==="hi"?"hi-IN":"en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})}</div>
-            <div style={{fontSize:12,color:C.muted}}>{TODAY_LABEL}</div>
-          </div>
-          <button onClick={()=>{setSelDept(null);setDeptTab(null);}} style={{padding:"10px 16px",borderRadius:10,background:C.bg,border:`1px solid ${C.border}`,color:C.muted,fontSize:12,cursor:"pointer",minHeight:44}}>🔄 {T2("Change Dept")}</button>
-        </div>
+        </div>}
+        {clockCard}
       </div>
+      )}
 
       {/* ── Date picker (Crockery/Beverages/Fruits) — replaces the old
           hardcoded "today" assumption so staff can check/prep any day.
@@ -1064,10 +1085,12 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       )}
 
       {/* ── TABS (tablet: large touch targets) ── */}
-      <div style={{display:"flex",gap:8,marginBottom:16}}>
+      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:16,...(isMobile?{overflowX:"auto",scrollbarWidth:"none",margin:"0 0 16px"}:null)}}>
         {tabs.map(t=>(
-          <button key={t.v} onClick={()=>setDeptTab(t.v)} style={{padding:"10px 18px",borderRadius:24,fontSize:13,fontWeight:600,cursor:"pointer",background:activeTab===t.v?dept.color:"transparent",color:activeTab===t.v?"#fff":C.muted,border:`2px solid ${activeTab===t.v?dept.color:C.border}`,minHeight:44,transition:"all .15s"}}>{t.l}</button>
+          <button key={t.v} onClick={()=>setDeptTab(t.v)} style={{padding:isMobile?"10px 14px":"10px 18px",borderRadius:24,fontSize:13,fontWeight:600,cursor:"pointer",background:activeTab===t.v?dept.color:K.surface,color:activeTab===t.v?"#fff":K.textBody,boxShadow:activeTab===t.v?"0 4px 12px rgba(28,61,43,.2)":"0 1px 2px rgba(17,28,51,.06)",border:`2px solid ${activeTab===t.v?dept.color:C.border}`,minHeight:44,transition:"all .15s",
+            ...(isMobile?{flex:tabs.length<=2?"1 1 0":"0 0 auto",whiteSpace:"nowrap",minWidth:0}:null)}}>{t.l}</button>
         ))}
+        {clockInTabRow && <div style={{marginLeft:"auto",flexShrink:0}}>{clockCard}</div>}
       </div>
 
       {/* ══════ KITCHEN: Kitchen Tasks ══════ */}
@@ -1176,8 +1199,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         const sel = selected ? planFor(selected) : null;
         return (
           <div className="kh-scope">
-            <div style={{fontFamily:K.fontDisplay,fontSize:20,fontWeight:700,color:K.text,marginBottom:4}}>{T2("Service Manpower Plan")}</div>
-            <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,marginBottom:16}}>{T2("Pick a function to see its Waiter/Captain plan, computed from its menu package and guest count against the admin-set Service Manpower Baselines — tap any number to correct it.")}</div>
             {svcBaselinesErr&&(
               <KBanner toneName="danger" icon="alert" title={T2("Could not load Service Manpower Baselines")} sub={svcBaselinesErr} compact style={{marginBottom:14}} />
             )}
@@ -1192,10 +1213,20 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                       .kh-an-row breakpoint) a forced 3rd column left each
                       tile too narrow for a 4-digit pax/staff count, which
                       overflowed into its neighbor instead of wrapping. */}
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
-                    <KStat icon="calendarDays" value={selEvs.length} label={T2("Functions")} toneName="brand" />
-                    <KStat icon="users" value={dayTotals.pax} label={T2("Total pax")} toneName="accent" />
-                    <KStat icon="users" value={dayTotals.waiter+dayTotals.captain} label={T2("Staff needed")} toneName="warn" />
+                  {/* One summary card, three equal columns: the old auto-fit grid of three
+                      tiles left the third one hanging alone in the 366px rail. */}
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",backgroundColor:K.surface,border:`1px solid ${K.line}`,borderRadius:K.rLg,boxShadow:K.shadowCard,overflow:"hidden"}}>
+                    {[
+                      {icon:"calendarDays", value:selEvs.length, label:T2("Functions"), tone:"brand"},
+                      {icon:"users", value:dayTotals.pax, label:T2("Total pax"), tone:"accent"},
+                      {icon:"users", value:dayTotals.waiter+dayTotals.captain, label:T2("Staff needed"), tone:"warn"},
+                    ].map((st,si)=>{ const t=tone(st.tone); return (
+                      <div key={si} style={{padding:"14px 14px 13px",borderLeft:si?`1px solid ${K.lineSoft}`:"none",minWidth:0}}>
+                        <span style={{width:30,height:30,borderRadius:9,background:t.bg,color:t.fg,display:"inline-flex",alignItems:"center",justifyContent:"center"}}><Icon name={st.icon} size={16} strokeWidth={1.9}/></span>
+                        <div style={{fontSize:25,fontWeight:700,letterSpacing:"-0.6px",lineHeight:1.1,color:K.text,fontVariantNumeric:"tabular-nums",marginTop:9}}>{st.value}</div>
+                        <div style={{fontSize:10.5,fontWeight:700,letterSpacing:"0.6px",textTransform:"uppercase",color:K.textMuted,marginTop:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{st.label}</div>
+                      </div>
+                    ); })}
                   </div>
                   <KPanel title={T2("Functions on this date")} icon="calendarDays" bodyPad={0}>
                     {selEvs.length===0&&(
