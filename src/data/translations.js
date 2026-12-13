@@ -977,6 +977,9 @@ const HI = {
   "Does this dish have a kitchen recipe (SOP) or a store link?":"क्या इस डिश की किचन रेसिपी (SOP) या स्टोर लिंक है?",
   "The menu sections this dish is listed under":"जिन मेन्यू सेक्शन में यह डिश है",
   "Menu packages that include this dish":"जिन मेन्यू पैकेज में यह डिश है",
+  "This truck has a driver and is already loaded, so it cannot be deleted.":"इस ट्रक में ड्राइवर भरा है और यह लोड हो चुका है, इसलिए इसे हटाया नहीं जा सकता।",
+  "Locked — driver is filled and the truck is loaded":"लॉक — ड्राइवर भरा है और ट्रक लोड हो चुका है",
+  "Locked — driver is filled and the truck is loaded, so it cannot be deleted":"लॉक — ड्राइवर भरा है और ट्रक लोड हो चुका है, इसलिए इसे हटाया नहीं जा सकता",
 };
 // T() — translate string if Hindi mode
 function T(key, lang) {

@@ -199,7 +199,23 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
       alert('Could not save dispatch update: '+(e.message||e)+'. Reverting.');
     });
   }
+  // A truck is LOCKED -- it can no longer be deleted or swapped out -- once its
+  // details are filled in (driver) AND it has actually been loaded: its status has
+  // moved past Planning (Loaded/Dispatched/At Venue/Unloaded), or dishes have
+  // already been ticked onto it. Before that (no driver yet, or nothing loaded) it
+  // is still just a plan and removing it is harmless.
+  function asgnLocked(evId, vehicleId){
+    const r = dispatchRows.find(x=>x.id===rowKey(evId, vehicleId));
+    const hasDriver = !!(r && String(r.driver||'').trim());
+    const status = (r && r.status) || 'Planning';
+    const loaded = (status!=='Planning' && status!=='Removed') || loadedRowsFor(evId, vehicleId).length>0;
+    return hasDriver && loaded;
+  }
   function removeAsgn(evId, vehicleId){
+    if(asgnLocked(evId, vehicleId)){
+      alert(T2('This truck has a driver and is already loaded, so it cannot be deleted.'));
+      return;
+    }
     const ev = safeEvs.find(e=>e.id===evId);
     if(ev && autoVehicles(ev).includes(vehicleId)){
       // autoVehicles() always proposes this plate again for this event (it's
@@ -673,6 +689,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   {dispatch.assignments.map((asgn,ai)=>{
                     const loc=getVehicleLocation(asgn.vehicleId);
                     const loadedCount=loadedRowsFor(ev.id,asgn.vehicleId).length;
+                    const locked=asgnLocked(ev.id,asgn.vehicleId);
                     const done = asgn.status==="Dispatched"||asgn.status==="At Venue"||asgn.status==="Unloaded";
                     const label = nextLabel(asgn.status);
                     const can = canAdvance(asgn);
@@ -715,15 +732,17 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                             // truck hasn't actually been loaded yet.
                             removeAsgn(ev.id, asgn.vehicleId);
                             patchAsgn(ev.id, newVid, { driver:asgn.driver, dispatch_time:asgn.dispatchTime, status:"Planning" });
-                          }} style={{...inp,flex:1,minWidth:0,width:"auto",fontWeight:600,padding:"8px 10px"}}>
+                          }} disabled={locked} title={locked?T2('Locked — driver is filled and the truck is loaded'):undefined}
+                            style={{...inp,flex:1,minWidth:0,width:"auto",fontWeight:600,padding:"8px 10px",...(locked?{opacity:0.7,cursor:"not-allowed"}:null)}}>
                             {fleetList.some(fv=>fv.id===asgn.vehicleId) ? null : <option value={asgn.vehicleId}>{asgn.vehicleId}</option>}
                             {fleetList.map(fv=><option key={fv.id} value={fv.id} disabled={!!takenElsewhere[fv.id]}>{fv.name}{takenElsewhere[fv.id]?(' — '+T2('in slot')+' '+takenElsewhere[fv.id]):(busyOtherEvent[fv.id]?(' — '+T2('also on')+' '+busyOtherEvent[fv.id]+' '+T2('today')):'')}</option>)}
                           </select>
                           <span style={{padding:"7px 16px",borderRadius:8,fontSize:12.5,fontWeight:600,whiteSpace:"nowrap",
                             background:done?K.okBg:asgn.status==="Loaded"?K.warnBg:"#E7EEE5",color:done?K.ok:asgn.status==="Loaded"?K.warn:K.brandText}}>{T2(asgn.status)}</span>
-                          <button onClick={()=>removeAsgn(ev.id, asgn.vehicleId)} title={T2("Remove")}
-                            style={{width:30,height:30,borderRadius:8,flexShrink:0,background:"#FBEDEA",border:"none",color:K.danger,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>
-                            <Icon name="close" size={14} strokeWidth={2.2}/>
+                          <button onClick={()=>{ if(!locked) removeAsgn(ev.id, asgn.vehicleId); }} disabled={locked}
+                            title={locked?T2("Locked — driver is filled and the truck is loaded, so it cannot be deleted"):T2("Remove")}
+                            style={{width:30,height:30,borderRadius:8,flexShrink:0,background:locked?"#EFEDE6":"#FBEDEA",border:"none",color:locked?K.textFaint:K.danger,cursor:locked?"not-allowed":"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>
+                            <Icon name={locked?"lock":"close"} size={14} strokeWidth={2.2}/>
                           </button>
                         </div>
                         <div style={{display:"grid",gridTemplateColumns:"1.4fr 1fr",gap:10,marginBottom:10}}>
