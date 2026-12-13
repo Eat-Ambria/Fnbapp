@@ -147,11 +147,11 @@ function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeVa
               var matches = (labelOptions || []).filter(function (l) { return !typed || l.toLowerCase().indexOf(typed) !== -1; });
               if (matches.length === 0) return null;
               return (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 3, maxHeight: 60, overflowY: "auto" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, maxHeight: 60, overflowY: "auto", maxWidth: "100%" }}>
                   {matches.map(function (l) {
                     return (
-                      <button key={l} type="button" onClick={function () { onChangeAddLabel(l); }}
-                        style={{ fontSize: 10, padding: "2px 6px", borderRadius: 10, border: "1px solid " + K.lineSoft, background: K.surfaceAlt, color: K.textMuted, cursor: "pointer", whiteSpace: "nowrap" }}>
+                      <button key={l} type="button" title={l} onClick={function () { onChangeAddLabel(l); }}
+                        style={{ fontSize: 10, padding: "2px 6px", borderRadius: 10, border: "1px solid " + K.lineSoft, background: K.surfaceAlt, color: K.textMuted, cursor: "pointer", textAlign: "left", maxWidth: "100%", boxSizing: "border-box", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {l}
                       </button>
                     );
