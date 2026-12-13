@@ -50,8 +50,8 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               {dishes.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("Nothing on this function's menu for this section.")}</div>
               ) : (
-                <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.8 }}>
-                  {dishes.map(function (d) { return <li key={d}>{d}</li>; })}
+                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.5, columnCount: 3, columnGap: 20, WebkitColumnCount: 3, WebkitColumnGap: 20 }}>
+                  {dishes.map(function (d) { return <li key={d} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid" }}>{d}</li>; })}
                 </ul>
               )}
             </div>
