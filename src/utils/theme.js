@@ -1382,13 +1382,17 @@ const KITCHEN_CSS = `
    icon and the Expand button sat beside a squeezed card. Inline styles win
    over classes, hence the !important on every repaint here. */
 @media (max-width: 768px) {
-  .ash-hdrrow { padding: 10px 12px 0 !important; gap: 10px !important; }
-  .ash-hdrrow ~ .kh-shellscroll { padding: 14px 12px 20px !important; }
-  .ash-plate { padding: 12px 14px !important; gap: 12px !important; border-radius: 18px !important; }
-  .ash-plate-badge { width: 42px !important; height: 42px !important; border-radius: 13px !important; }
+  .ash-hdrrow { padding: 8px 12px 0 !important; gap: 8px !important; }
+  .ash-hdrrow ~ .kh-shellscroll { padding: 12px 12px 20px !important; }
+  .ash-hdrrow > .ash-iconbtn { width: 40px !important; height: 40px !important; border-radius: 12px !important; }
+  .ash-plate { padding: 8px 12px !important; gap: 10px !important; border-radius: 16px !important; min-height: 40px; }
+  .ash-plate-badge { width: 36px !important; height: 36px !important; border-radius: 11px !important; box-shadow: none !important; }
+  .ash-plate-badge svg { width: 18px !important; height: 18px !important; }
   .ash-plate-text { flex: 1 1 0 !important; }
-  .ash-plate-title { font-size: 24px !important; line-height: 1.15 !important; }
-  .ash-plate-leaf { opacity: .22 !important; }
+  .ash-plate-title { font-size: 19px !important; line-height: 1.15 !important; letter-spacing: -0.2px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ash-plate-text > div:nth-child(2) { margin-top: 2px !important; font-size: 11.5px !important; gap: 4px 10px !important; }
+  .ash-plate-text > div:nth-child(2) svg { width: 12px !important; height: 12px !important; }
+  .ash-plate-leaf { display: none !important; }
 }
 `;
 

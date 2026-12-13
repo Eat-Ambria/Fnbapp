@@ -1166,8 +1166,10 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // Always on a white card: the page background is a photograph, and the date
   // laid straight on it was unreadable.
   const clockInTabRow = selDept==="service" && !isMobile;
-  const clockCard = (
-    <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",padding:isMobile?"10px 12px":"7px 7px 7px 16px",borderRadius:isMobile?14:16,background:K.surface,border:`1px solid ${K.line}`,boxShadow:"0 1px 3px rgba(17,28,51,.08)",minWidth:0}}>
+  const clockRow = (bare) => (
+    <div style={bare
+      ? {display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",minWidth:0}
+      : {display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",padding:isMobile?"10px 12px":"7px 7px 7px 16px",borderRadius:isMobile?14:16,background:K.surface,border:`1px solid ${K.line}`,boxShadow:"0 1px 3px rgba(17,28,51,.08)",minWidth:0}}>
       <div style={{textAlign:"left",minWidth:0}}>
         <div style={{fontSize:15.5,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",lineHeight:1.2}}>{time.toLocaleTimeString(lang==="hi"?"hi-IN":"en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})}</div>
         <div style={{fontSize:12,color:K.textMuted,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{TODAY_LABEL}</div>
@@ -1178,6 +1180,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       </button>
     </div>
   );
+  const clockCard = clockRow(false);
 
   return (
     <div style={{padding:"4px 0"}}>
@@ -1186,16 +1189,25 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       {/* Service hides its own name/description block: the brand plate above
           already says "Service Ops", so it was a repeated band of height. */}
       {!clockInTabRow && (
-      <div style={{display:"flex",flexDirection:isMobile?"column":"row",justifyContent:selDept==="service"&&!isMobile?"flex-end":"space-between",alignItems:isMobile?"stretch":"center",gap:12,marginBottom:16}}>
-        {selDept!=="service"&&<div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
-          <div style={{width:48,height:48,borderRadius:14,background:dept.color+"15",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>{dept.icon}</div>
-          <div>
-            <div style={{fontSize:20,fontWeight:700,color:C.text,fontFamily:"var(--font-display)"}}>{T2(dept.name)}</div>
-            <div style={{fontSize:12,color:C.muted}}>{lang==="hi"?dept.descHi:dept.desc}</div>
+      selDept==="service" ? (
+      <div style={{marginBottom:16}}>{clockCard}</div>
+      ) : (
+      // One white card: the dept name/description used to sit straight on the
+      // page photograph (hard to read), with the clock as a separate card below.
+      <div style={{display:"flex",flexDirection:isMobile?"column":"row",alignItems:isMobile?"stretch":"center",justifyContent:"space-between",gap:isMobile?0:16,
+        marginBottom:16,padding:isMobile?"12px 14px":"12px 12px 12px 16px",borderRadius:isMobile?16:18,background:K.surface,border:`1px solid ${K.line}`,boxShadow:"0 1px 3px rgba(17,28,51,.08)"}}>
+        <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+          <div style={{width:isMobile?42:46,height:isMobile?42:46,borderRadius:13,background:dept.color+"1A",border:`1px solid ${dept.color}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:isMobile?21:23,flexShrink:0}}>{dept.icon}</div>
+          <div style={{minWidth:0}}>
+            <div style={{fontSize:isMobile?19:21,fontWeight:700,color:K.text,fontFamily:"var(--font-display)",lineHeight:1.15}}>{T2(dept.name)}</div>
+            <div style={{fontSize:12.5,color:K.textMuted,marginTop:2,lineHeight:1.35}}>{lang==="hi"?dept.descHi:dept.desc}</div>
           </div>
-        </div>}
-        {clockCard}
+        </div>
+        <div style={isMobile?{borderTop:`1px solid ${K.lineSoft}`,marginTop:12,paddingTop:12}:{flexShrink:0}}>
+          {clockRow(true)}
+        </div>
       </div>
+      )
       )}
 
       {/* ── Date picker (Crockery/Beverages/Fruits) — replaces the old
