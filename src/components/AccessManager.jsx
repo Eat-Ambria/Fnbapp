@@ -13,6 +13,7 @@ import { APP_SETTINGS, setAppSetting } from '../data/appSettings.js';
 import { ManpowerRulesConfig } from './ManpowerRulesConfig.jsx';
 import { SectionTimingConfig } from './SectionTimingConfig.jsx';
 import { ServiceManpowerBaselineConfig } from './ServiceManpowerBaselineConfig.jsx';
+import { MenuSectionCategoryConfig } from './MenuSectionCategoryConfig.jsx';
 
 // ── Shared modal backdrop — or, with `embedded`, plain inline content (used
 // by the Access Manager's "Masters" tab so these same editors render as tab
@@ -258,6 +259,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     {key:'manpowerRules', icon:'🍽', label:T2("Manpower Plan Rules")},
     {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
     {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
+    {key:'menuSectionCategories', icon:'🗒', label:T2("Menu Section Categories")},
   ];
   function selectMastersSubtab(key){
     setMastersSubtab(key);
@@ -1067,6 +1069,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           <ManpowerRulesConfig open={mastersSubtab==='manpowerRules'} onClose={()=>{}} lang={lang} embedded />
           <ServiceManpowerBaselineConfig open={mastersSubtab==='serviceBaselines'} onClose={()=>{}} lang={lang} embedded />
           <SectionTimingConfig open={mastersSubtab==='sectionTimings'} onClose={()=>{}} lang={lang} embedded />
+          <MenuSectionCategoryConfig open={mastersSubtab==='menuSectionCategories'} onClose={()=>{}} lang={lang} embedded />
         </div>
       )}
 

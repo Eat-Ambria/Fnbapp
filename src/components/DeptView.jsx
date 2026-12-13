@@ -26,6 +26,7 @@ import { K, tone } from '../utils/theme.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { venueTone } from '../data/venuePalette.js';
 import { KPanel, KPill, KBanner, Icon } from './KitchenUI.jsx';
+import { MenuSectionChecklistModal } from './MenuSectionChecklistModal.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -601,6 +602,10 @@ function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual
           );
         })}
       </div>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"6px 12px",borderTop:`1px solid ${K.lineSoft}`,background:K.surface}}>
+        <span style={{fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.text}}>{T2("Total")}</span>
+        <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.accent}}>{actualTotals.waiter}W · {actualTotals.captain}C</span>
+      </div>
     </div>
   );
 }
@@ -806,6 +811,12 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     saveFailMsg: T2('Could not save that manpower actual — check your connection.'),
     resetFailMsg: T2('Could not clear that manpower actual — check your connection.'),
   });
+  // Which function's "Menu by Section" view is open, if any — null when
+  // closed. Holding the event id (not just a bool) means switching the
+  // selected function while the modal is open can't show stale data under
+  // a new header; MenuSectionChecklistModal itself re-fetches on event.id
+  // change, but closing on switch is simpler than relying on that alone.
+  const [menuByCategoryEv, setMenuByCategoryEv] = useState(null);
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
 
@@ -1391,6 +1402,10 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                   </div>
                   <div style={{display:"flex",alignItems:"center",gap:10}}>
                     <KPill toneName="brand">{T2(sel.profileMeta?sel.profileMeta.label:sel.profileKey)}</KPill>
+                    <button type="button" onClick={()=>setMenuByCategoryEv(selected)}
+                      style={{border:`1px solid ${K.accentBorder}`,background:K.accentSoft,color:K.accent,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                      {T2("Menu by Section")}
+                    </button>
                     {sel.plan&&<div style={{fontFamily:K.fontDisplay,fontSize:28,fontWeight:800,color:K.gold}}>{sel.plan.totals.waiter+sel.plan.totals.captain}</div>}
                   </div>
                 </div>
@@ -2367,7 +2382,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         );
       })()}
 
-
+      <MenuSectionChecklistModal open={!!menuByCategoryEv} onClose={()=>setMenuByCategoryEv(null)} event={menuByCategoryEv} lang={lang} />
 
     </div>
   );
