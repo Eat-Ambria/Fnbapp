@@ -218,6 +218,14 @@ function DishLibrary(props) {
   // section picker is set even for a dish with no recipe at all), so "has no
   // section yet" needs its own ANDed toggle, not another `filter` value.
   var [sectionFilter, setSectionFilter] = useState('all'); // all | nosection
+  // Also independent of `filter` and of `sectionFilter` — a dish's SOP
+  // CATEGORY tag (dish_categories/catId, shown in the Status column) is a
+  // third, separate taxonomy from both its recipe/store type and its
+  // catalogue/menu section. "Unmapped" + "No SOP tag" together is how to
+  // find dishes with genuinely nothing set up for them yet (no recipe, no
+  // store link, no SOP category) — asked for live after the Status column
+  // started surfacing the SOP tag instead of the menu section.
+  var [sopTagFilter, setSopTagFilter] = useState('all'); // all | notag
   var [dietFilter, setDietFilter] = useState('all'); // all | veg | nonveg | egg | none (dot-colour legend)
   var [showRetired, setShowRetired] = useState(false);
   // Every filter group used to float on its own row (grew to 3 rows as
@@ -349,13 +357,14 @@ function DishLibrary(props) {
   }, [props.refreshKey, showRetired, localBump, view, sectionNameById]);
 
   var totals = useMemo(function() {
-    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0, used: 0, nosection: 0 };
+    var t = { total: enriched.length, sop: 0, inv: 0, unmapped: 0, unused: 0, used: 0, nosection: 0, notag: 0 };
     enriched.forEach(function(d) {
       if (d.type === 'sop') t.sop++;
       else if (d.type === 'inv') t.inv++;
       else if (d.type === 'unmapped') t.unmapped++;
       if (d.isUnused) t.unused++; else t.used++;
       if (d.sections.length === 0) t.nosection++;
+      if (!d.catName) t.notag++;
     });
     return t;
   }, [enriched]);
@@ -367,6 +376,7 @@ function DishLibrary(props) {
       if (filter === 'inv' && d.type !== 'inv') return false;
       if (filter === 'unmapped' && d.type !== 'unmapped') return false;
       if (sectionFilter === 'nosection' && d.sections.length > 0) return false;
+      if (sopTagFilter === 'notag' && d.catName) return false;
       if (usageFilter === 'unused' && !d.isUnused) return false;
       if (usageFilter === 'used' && d.isUnused) return false;
       if (dietFilter !== 'all') {
@@ -380,7 +390,7 @@ function DishLibrary(props) {
       }
       return true;
     }).sort(function(a, b) { return a.dish_name.localeCompare(b.dish_name); });
-  }, [enriched, q, filter, sectionFilter, usageFilter, dietFilter]);
+  }, [enriched, q, filter, sectionFilter, sopTagFilter, usageFilter, dietFilter]);
 
   var selectedNames = Object.keys(selected).filter(function(k) { return selected[k]; });
   var selectedCount = selectedNames.length;
@@ -1162,10 +1172,10 @@ function DishLibrary(props) {
   // Ghost / brand buttons shared by the toolbar and bulk bar.
   var btnGhost = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 15px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.line, color: K.textBody, fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, lineHeight: 1, boxShadow: '0 1px 2px rgba(17,28,51,.04)' };
 
-  // How many of the 4 filter groups (behind the "Filters" toggle) are off
+  // How many of the 5 filter groups (behind the "Filters" toggle) are off
   // their default — drives the toggle button's badge/highlight so a closed
   // panel doesn't silently hide an active filter from view.
-  var activeFilterCount = (filter !== 'all' ? 1 : 0) + (usageFilter !== 'all' ? 1 : 0) + (sectionFilter !== 'all' ? 1 : 0) + (dietFilter !== 'all' ? 1 : 0);
+  var activeFilterCount = (filter !== 'all' ? 1 : 0) + (usageFilter !== 'all' ? 1 : 0) + (sectionFilter !== 'all' ? 1 : 0) + (sopTagFilter !== 'all' ? 1 : 0) + (dietFilter !== 'all' ? 1 : 0);
 
   // ── RENDER ───────────────────────────────────────────────────────
 
@@ -1307,10 +1317,14 @@ function DishLibrary(props) {
             ])}
             {segGroup('section-seg', [
               segItem('section-all', sectionFilter === 'all', T2('Any section'), null, 'all', T2('Show dishes whether mapped to a menu section or not'), function() { setSectionFilter('all'); }),
-              segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any SOP/menu section — assign one'), function() { setSectionFilter('nosection'); }, true),
+              segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any menu/catalogue section — assign one'), function() { setSectionFilter('nosection'); }, true),
+            ])}
+            {segGroup('soptag-seg', [
+              segItem('soptag-all', sopTagFilter === 'all', T2('Any SOP tag'), null, 'all', T2('Show dishes whether tagged to an SOP/recipe category or not'), function() { setSopTagFilter('all'); }),
+              segItem('soptag-none', sopTagFilter === 'notag', T2('No SOP tag'), totals.notag, 'danger', T2('Dishes not yet tagged to any SOP/recipe category — pair with "Unmapped" to find dishes with nothing set up at all'), function() { setSopTagFilter('notag'); }, true),
             ])}
             {activeFilterCount > 0 && (
-              <button onClick={function() { setFilter('all'); setUsageFilter('all'); setSectionFilter('all'); setDietFilter('all'); }}
+              <button onClick={function() { setFilter('all'); setUsageFilter('all'); setSectionFilter('all'); setSopTagFilter('all'); setDietFilter('all'); }}
                 style={{ background: 'none', border: 'none', padding: '0 4px', color: K.textMuted, fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
                 {T2('Clear filters')}
               </button>
