@@ -103,10 +103,13 @@ function Field({ label, value, isEditing, overridden, editingValue, onChangeValu
 // restore once a line's Field is gone from the UI); "+ Add" appends a
 // brand-new custom line the formula never produced (e.g. a one-off like
 // "Pushkar Tea"). `labelOptions` (this counter's own previously-saved
-// custom-line labels, from kitchen_manpower_custom_labels) feeds a
-// <datalist> on the add form's label input -- same pick-from-list-or-type-
-// your-own pattern ManpowerRulesConfig.jsx already uses for its dish/
-// section pickers, not a custom dropdown component.
+// custom-line labels, from kitchen_manpower_custom_labels) renders as a
+// visible, always-shown (when any exist) row of clickable chips under the
+// label input, narrowed live by what's typed -- a plain <datalist> was
+// tried first, but it gives no visible "there's a list here" affordance in
+// most browsers (and shows nothing at all once the typed text doesn't
+// exactly prefix-match), which read as "no suggestions exist" even when
+// they did. Reported live.
 function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey, onRemoveLine, onRestoreRemoved, adding, isAddingThis, onStartAdd, onChangeAddLabel, onChangeAddHeadcount, onCommitAdd, onCancelAdd, labelOptions }) {
   return (
     <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface, position: "relative" }}>
@@ -135,13 +138,26 @@ function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeVa
         {isAddingThis ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
             <input autoFocus type="text" placeholder="Pick or type a label…" value={adding.label}
-              list={"mpl-labels-" + ev.id + "-" + c.key}
               onChange={function (e) { onChangeAddLabel(e.target.value); }}
               onKeyDown={function (e) { if (e.key === "Escape") onCancelAdd(); }}
               style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "1px solid " + K.accentBorder, fontFamily: K.fontBody }} />
-            <datalist id={"mpl-labels-" + ev.id + "-" + c.key}>
-              {(labelOptions || []).map(function (l) { return <option key={l} value={l} />; })}
-            </datalist>
+            {(function () {
+              var typed = (adding.label || "").trim().toLowerCase();
+              var matches = (labelOptions || []).filter(function (l) { return !typed || l.toLowerCase().indexOf(typed) !== -1; });
+              if (matches.length === 0) return null;
+              return (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 3, maxHeight: 60, overflowY: "auto" }}>
+                  {matches.map(function (l) {
+                    return (
+                      <button key={l} type="button" onClick={function () { onChangeAddLabel(l); }}
+                        style={{ fontSize: 10, padding: "2px 6px", borderRadius: 10, border: "1px solid " + K.lineSoft, background: K.surfaceAlt, color: K.textMuted, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input type="number" placeholder="#" value={adding.headcount}
                 onChange={function (e) { onChangeAddHeadcount(e.target.value); }}
