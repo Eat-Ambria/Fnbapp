@@ -40,7 +40,7 @@ var BASE_RULE_LABEL = {
   tandoor_base: 'Tandoor',
   tandoor_fulka: 'Fulka',
   snacks_base: 'Snacks',
-  chinese_conti_base: 'Chinese & Conti snacks',
+  chinese_conti_base: 'Chinese snacks',
   fruit_base: 'Fruit',
 };
 // Every base rule shows/edits as a plain flat headcount -- "N <label>" (e.g.

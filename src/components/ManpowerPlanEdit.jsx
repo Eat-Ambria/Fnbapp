@@ -14,7 +14,7 @@
 // explicit instruction — see useManpowerPlanData.js for the shared logic
 // this builds on.
 //
-// Field/CounterCell/AdjCell are module-level, not nested inside
+// Field/CounterCell/AddLineModal/AdjCell are module-level, not nested inside
 // ManpowerPlanEdit -- a component defined inside another component's render
 // body gets a fresh function identity every render, so React treats it as a
 // different component type at that JSX position and unmounts+remounts it
@@ -100,18 +100,17 @@ function Field({ label, value, isEditing, overridden, editingValue, onChangeValu
 // useManpowerPlanData.js's removeLine/removeCustomLine for why the two
 // behave differently (hide-with-restore vs. delete-outright). A counter
 // with any hidden auto lines shows one bulk "Restore" link (no per-line
-// restore once a line's Field is gone from the UI); "+ Add" appends a
-// brand-new custom line the formula never produced (e.g. a one-off like
-// "Pushkar Tea"). `labelOptions` (this counter's merged known-type list --
-// its admin-configured trigger-rule labels plus any previously-saved
-// custom labels, see useManpowerPlanData.js's labelSuggestionsByCounter)
-// renders as a visible, always-shown (when any exist) row of clickable chips under the
-// label input, narrowed live by what's typed -- a plain <datalist> was
-// tried first, but it gives no visible "there's a list here" affordance in
-// most browsers (and shows nothing at all once the typed text doesn't
-// exactly prefix-match), which read as "no suggestions exist" even when
-// they did. Reported live.
-function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey, onRemoveLine, onRestoreRemoved, adding, isAddingThis, onStartAdd, onChangeAddLabel, onChangeAddHeadcount, onCommitAdd, onCancelAdd, labelOptions }) {
+// restore once a line's Field is gone from the UI); "+ Add" opens
+// AddLineModal (below) rather than an inline form -- an inline suggestion
+// list inside this narrow ~10%-wide column either overflowed past the cell
+// (wrapped chips) or forced single-line truncation on anything longer than
+// a few characters, both reported live as broken. A modal gets full width
+// to show the list properly, and deliberately shows every known manpower
+// type across every counter, not just this one's own -- see
+// useManpowerPlanData.js's `allLabels` for why (a Tandoor hand can
+// genuinely be added under Chinese on a busy day; the formula's own
+// per-counter trigger rules shouldn't gate what a human can manually add).
+function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey, onRemoveLine, onRestoreRemoved, onStartAdd }) {
   return (
     <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface, position: "relative" }}>
       <span style={{ position: "absolute", top: 4, right: 6, fontFamily: K.fontBody, fontSize: 11, fontWeight: 700, color: cell.overridden ? K.warn : K.textFaint }}>
@@ -136,54 +135,73 @@ function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeVa
             Restore removed ({cell.removedCount})
           </button>
         )}
-        {isAddingThis ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
-            <input autoFocus type="text" placeholder="Pick or type a label…" value={adding.label}
-              onChange={function (e) { onChangeAddLabel(e.target.value); }}
-              onKeyDown={function (e) { if (e.key === "Escape") onCancelAdd(); }}
-              style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "1px solid " + K.accentBorder, fontFamily: K.fontBody }} />
-            {(function () {
-              var typed = (adding.label || "").trim().toLowerCase();
-              var matches = (labelOptions || []).filter(function (l) { return !typed || l.toLowerCase().indexOf(typed) !== -1; });
-              if (matches.length === 0) return null;
-              return (
-                <div style={{ display: "flex", flexDirection: "column", gap: 3, maxHeight: 60, overflowY: "auto", maxWidth: "100%" }}>
-                  {matches.map(function (l) {
-                    return (
-                      <button key={l} type="button" title={l} onClick={function () { onChangeAddLabel(l); }}
-                        style={{ fontSize: 10, padding: "2px 6px", borderRadius: 10, border: "1px solid " + K.lineSoft, background: K.surfaceAlt, color: K.textMuted, cursor: "pointer", textAlign: "left", maxWidth: "100%", boxSizing: "border-box", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {l}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-              <input type="number" placeholder="#" value={adding.headcount}
-                onChange={function (e) { onChangeAddHeadcount(e.target.value); }}
-                onKeyDown={function (e) { if (e.key === "Enter") onCommitAdd(); if (e.key === "Escape") onCancelAdd(); }}
-                style={{ width: 36, fontSize: 11, padding: "3px 4px", borderRadius: 6, border: "1px solid " + K.accentBorder, textAlign: "center", fontFamily: K.fontBody }} />
-              <button type="button" onClick={onCommitAdd}
-                style={{ border: "none", borderRadius: 6, background: K.brand, color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer", padding: "3px 8px" }}>
-                ✓
-              </button>
-              <button type="button" onClick={onCancelAdd}
-                style={{ border: "none", background: "transparent", color: K.textFaint, fontSize: 13, cursor: "pointer", padding: "3px 6px" }}>
-                ×
-              </button>
-            </div>
-          </div>
-        ) : (
-          isCellEditable && (
-            <button type="button" onClick={function () { onStartAdd(ev.id, c.key); }}
-              style={{ alignSelf: "flex-start", border: "1px dashed " + K.lineSoft, background: "transparent", color: K.textFaint, fontSize: 10.5, borderRadius: 6, padding: "2px 7px", cursor: "pointer", marginTop: 2 }}>
-              + Add
-            </button>
-          )
+        {isCellEditable && (
+          <button type="button" onClick={function () { onStartAdd(ev.id, c.key); }}
+            style={{ alignSelf: "flex-start", border: "1px dashed " + K.lineSoft, background: "transparent", color: K.textFaint, fontSize: 10.5, borderRadius: 6, padding: "2px 7px", cursor: "pointer", marginTop: 2 }}>
+            + Add
+          </button>
         )}
       </div>
     </td>
+  );
+}
+
+// The "+ Add" flow, as a centered modal rather than an inline form inside
+// the narrow counter cell -- full width to list every known manpower type
+// (`allLabels`, every counter's trigger-rule + custom labels, deduped)
+// without truncating/overflowing, and deliberately NOT narrowed to the
+// cell's own counter: reported live that adding a Tandoor-type helper under
+// the Chinese column was being silently blocked by that narrowing.
+function AddLineModal({ adding, eventLabel, counterLabel, labelOptions, onChangeLabel, onChangeHeadcount, onCommit, onCancel, PT }) {
+  if (!adding) return null;
+  var typed = (adding.label || "").trim().toLowerCase();
+  var matches = (labelOptions || []).filter(function (l) { return !typed || l.toLowerCase().indexOf(typed) !== -1; });
+  return createPortal(
+    <div onClick={onCancel}
+      style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(20,20,20,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div onClick={function (e) { e.stopPropagation(); }}
+        style={{ background: K.surface, borderRadius: K.rMd, padding: 18, width: 380, maxWidth: "100%", maxHeight: "80vh", display: "flex", flexDirection: "column", gap: 10, boxShadow: "0 12px 40px rgba(0,0,0,.3)" }}>
+        <div>
+          <div style={{ fontFamily: K.fontDisplay, fontSize: 15, fontWeight: 700, color: K.text }}>{PT("Add a manpower line")}</div>
+          <div style={{ fontSize: 11.5, color: K.textMuted, marginTop: 2 }}>{eventLabel} · <strong style={{ color: K.text }}>{counterLabel}</strong></div>
+        </div>
+        <input autoFocus type="text" placeholder={PT("Pick or type a label…")} value={adding.label}
+          onChange={function (e) { onChangeLabel(e.target.value); }}
+          onKeyDown={function (e) { if (e.key === "Escape") onCancel(); if (e.key === "Enter" && !matches.length) onCommit(); }}
+          style={{ fontSize: 13, padding: "8px 10px", borderRadius: 8, border: "1px solid " + K.accentBorder, fontFamily: K.fontBody }} />
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 3, border: "1px solid " + K.lineSoft, borderRadius: 8, padding: 6, background: K.surfaceAlt }}>
+          {matches.length === 0 ? (
+            <div style={{ fontSize: 11.5, color: K.textFaint, fontStyle: "italic", padding: "6px 4px" }}>{PT("No matching type — this will be added as a new custom label.")}</div>
+          ) : matches.map(function (l) {
+            var picked = adding.label === l;
+            return (
+              <button key={l} type="button" onClick={function () { onChangeLabel(l); }}
+                style={{ textAlign: "left", fontSize: 12, padding: "6px 8px", borderRadius: 6, border: "1px solid " + (picked ? K.brand : "transparent"), background: picked ? K.accentSoft : "transparent", color: K.text, cursor: "pointer" }}>
+                {l}
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <label style={{ fontSize: 11.5, color: K.textMuted }}>{PT("Headcount")}</label>
+          <input type="number" value={adding.headcount}
+            onChange={function (e) { onChangeHeadcount(e.target.value); }}
+            onKeyDown={function (e) { if (e.key === "Enter") onCommit(); if (e.key === "Escape") onCancel(); }}
+            style={{ width: 56, fontSize: 13, padding: "6px 8px", borderRadius: 8, border: "1px solid " + K.accentBorder, textAlign: "center", fontFamily: K.fontBody }} />
+        </div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button type="button" onClick={onCancel}
+            style={{ border: "1px solid " + K.lineSoft, background: "transparent", color: K.textMuted, borderRadius: K.rPill, padding: "7px 16px", fontSize: 12.5, cursor: "pointer" }}>
+            {PT("Cancel")}
+          </button>
+          <button type="button" onClick={onCommit}
+            style={{ border: "none", background: K.brand, color: "#fff", borderRadius: K.rPill, padding: "7px 16px", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
+            {PT("Add")}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -202,7 +220,7 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
   var PT = T2 || function (s) { return s; };
   var {
     loading, loadError, rowsByEvent, dayTotal, columnTotals,
-    casualNeeded, totalCasualNeeded, dayAdjustments, labelSuggestionsByCounter,
+    casualNeeded, totalCasualNeeded, dayAdjustments, allLabels,
     saveOverride, saveLineOverride, removeLine, restoreRemovedLines,
     addCustomLine, updateCustomLineHeadcount, removeCustomLine,
     saveAdjustment, dateLabel,
@@ -321,14 +339,10 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
-                      var isAddingThis = adding && adding.eventId === ev.id && adding.counterKey === c.key;
                       return (
                         <CounterCell key={c.key} ev={ev} c={c} cell={cell} editing={editing} isCellEditable={isCellEditable}
                           onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel}
-                          onRemoveLine={handleRemoveLine} onRestoreRemoved={restoreRemovedLines}
-                          adding={isAddingThis ? adding : null} isAddingThis={isAddingThis} onStartAdd={startAdd}
-                          onChangeAddLabel={changeAddLabel} onChangeAddHeadcount={changeAddHeadcount} onCommitAdd={commitAdd} onCancelAdd={cancelAdd}
-                          labelOptions={labelSuggestionsByCounter[c.key]} />
+                          onRemoveLine={handleRemoveLine} onRestoreRemoved={restoreRemovedLines} onStartAdd={startAdd} />
                       );
                     })}
                   </tr>
@@ -381,6 +395,17 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
         <ManpowerPlanPrint dateEvs={dateEvs} date={date} rangeEnd={rangeEnd} isRange={isRange}
           onClose={function () { setShowPrint(false); }} T2={T2} autoPrint />
       )}
+
+      {adding && (function () {
+        var addingEv = (dateEvs || []).find(function (e) { return e.id === adding.eventId; });
+        var addingCounter = MANPOWER_COUNTERS.find(function (c) { return c.key === adding.counterKey; });
+        var eventLabel = addingEv ? (addingEv.venue || "") + (subVenueFor(addingEv) ? " — " + subVenueFor(addingEv) : "") : "";
+        var counterLabel = addingCounter ? PT(addingCounter.label) : "";
+        return (
+          <AddLineModal adding={adding} eventLabel={eventLabel} counterLabel={counterLabel} labelOptions={allLabels}
+            onChangeLabel={changeAddLabel} onChangeHeadcount={changeAddHeadcount} onCommit={commitAdd} onCancel={cancelAdd} PT={PT} />
+        );
+      })()}
     </div>,
     document.body
   );

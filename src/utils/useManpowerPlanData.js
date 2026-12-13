@@ -583,6 +583,20 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
   });
   Object.keys(labelSuggestionsByCounter).forEach(function (ck) { labelSuggestionsByCounter[ck].sort(); });
 
+  // Every known manpower type across every counter, deduped+sorted, for the
+  // "+ Add" modal's suggestion list -- deliberately NOT narrowed to the one
+  // counter being added to. A function can genuinely need, say, a Tandoor
+  // hand helping out under Chinese on a busy day; the modal lets anyone
+  // reuse any known label anywhere, never just the ones already configured
+  // against that specific counter (reported live as a hard "can't do that").
+  var allLabels = [];
+  Object.keys(labelSuggestionsByCounter).forEach(function (ck) {
+    labelSuggestionsByCounter[ck].forEach(function (l) {
+      if (allLabels.indexOf(l) === -1) allLabels.push(l);
+    });
+  });
+  allLabels.sort();
+
   return {
     loading: loading,
     loadError: loadError,
@@ -595,6 +609,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     dayAdjustments: dayAdjustments,
     customLabelsByCounter: customLabelsByCounter,
     labelSuggestionsByCounter: labelSuggestionsByCounter,
+    allLabels: allLabels,
     saveOverride: saveOverride,
     saveLineOverride: saveLineOverride,
     removeLine: removeLine,
