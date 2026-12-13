@@ -1410,24 +1410,22 @@ function DishLibrary(props) {
           // Print Menu now groups by) — not the exact recipe name it
           // happened to resolve against, which used to show here instead
           // and read as a confusing near-duplicate of the dish's own name.
+          // For "Unmapped" (no recipe, no store link) this used to fall
+          // back to the dish's MENU sections — but that's just the
+          // "Sections" column over, duplicated. d.catId/catName (set from
+          // dish_categories, same DISH_CAT_MAP getExplicitCatIdForDish
+          // reads elsewhere — see KitchenHub.jsx's Day Sheet fix) is the
+          // SOP tag and is independent of whether a recipe exists, so an
+          // "Unmapped" dish can still carry one (e.g. a dish tagged
+          // 'chinese' with no recipe written up yet) — show that instead.
           var mapText = d.type === 'inv' && d.store
             ? (d.store.ops_item_name + ' · ' + (d.store.qty_per_cover || 1) + ' ' + (d.store.ops_item_unit || '') + '/pax')
             : d.type === 'sop'
               ? (d.catName || 'SOP')
               : d.type === 'nosop'
                 ? T2('(no SOP set)')
-                // No recipe/SOP and no store link ("Unmapped") doesn't mean
-                // NOTHING is known about this dish — it may still be mapped
-                // to a menu section (DishMappingModal's "SOP / recipe
-                // section" field doubles as a section picker: a dish can be
-                // placed under a section like "Chaat Station" without that
-                // section having its own recipe for this dish). Show that
-                // section instead of leaving the row at a bare, unexplained
-                // "unmapped".
-                : d.sections.length
-                  ? d.sections.join(' · ')
-                  : T2('unmapped');
-          var mapColor = d.type === 'inv' ? K.teal : (d.type === 'unmapped' && d.sections.length === 0) ? K.danger : K.textMuted;
+                : d.catName || '';
+          var mapColor = d.type === 'inv' ? K.teal : (d.type === 'unmapped' && !d.catName) ? K.danger : K.textMuted;
           // dishes_master.diet's check constraint also allows 'jain' (set
           // only from the separate Sales Catalogue screen, never from this
           // veg/non-veg/egg cycle) — give it a real color/label instead of
@@ -1473,7 +1471,7 @@ function DishLibrary(props) {
               <div title={d.hindi || ''} style={{ color: K.textMuted, lineHeight: 1.4, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{d.hindi || '—'}</div>
               <div>
                 <div>{typeBadge(d.type)}</div>
-                {(d.type === 'sop' || d.type === 'inv' || (d.type === 'unmapped' && d.sections.length > 0)) && (
+                {(d.type === 'sop' || d.type === 'inv' || (d.type === 'unmapped' && d.catName)) && (
                   <div style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
                 )}
               </div>
