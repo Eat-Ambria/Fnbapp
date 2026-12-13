@@ -32,10 +32,22 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
       {loading && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#555", fontStyle: "italic" }}>{PT("Loading…")}</div>}
       {!loading && err && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#B42318" }}>{PT("Could not load: ")}{err}</div>}
 
-      {!loading && !err && MENU_CATEGORIES.map(function (cat) {
-        var dishes = byCategory[cat.key] || [];
-        var rem = reminders[cat.key] || [];
-        return (
+      {/* A category with nothing on the menu AND no standing reminders has
+          nothing to print — skip its page entirely rather than hand over a
+          page that's just the two "Nothing..."/"No reminders..." fallback
+          lines. A category with reminders but no menu items still prints
+          (it's not blank, just menu-less), same the other way round. */}
+      {!loading && !err && (function () {
+        var printable = MENU_CATEGORIES.filter(function (cat) {
+          return (byCategory[cat.key] || []).length > 0 || (reminders[cat.key] || []).length > 0;
+        });
+        if (printable.length === 0) {
+          return <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#777", fontStyle: "italic" }}>{PT("Nothing to print yet — no menu items or reminders for any section.")}</div>;
+        }
+        return printable.map(function (cat) {
+          var dishes = byCategory[cat.key] || [];
+          var rem = reminders[cat.key] || [];
+          return (
           <div key={cat.key} className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", borderBottom: "2px solid #000", paddingBottom: 8, marginBottom: 16 }}>
               <div style={{ fontSize: 22, fontWeight: 700 }}>{PT(cat.label)}</div>
@@ -67,8 +79,9 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               )}
             </div>
           </div>
-        );
-      })}
+          );
+        });
+      })()}
     </div>,
     document.body
   );
