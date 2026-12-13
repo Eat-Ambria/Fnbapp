@@ -27,6 +27,7 @@ import { useIsMobile } from '../utils/useIsMobile.js';
 import { venueTone } from '../data/venuePalette.js';
 import { KPanel, KPill, KBanner, Icon } from './KitchenUI.jsx';
 import { MenuSectionChecklistModal } from './MenuSectionChecklistModal.jsx';
+import { MenuSectionChecklistPrint } from './MenuSectionChecklistPrint.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -715,13 +716,12 @@ function useManpowerCellTable({table, active, evIds, currentUser, loadFailMsg, s
   return [data, persist, reset];
 }
 
-function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules, checklistsCfg={}}) {
+function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules}) {
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
   const [deptTab, setDeptTab] = useState(null); // null = auto-pick first tab
   const isMobile = useIsMobile();
   const [time, setTime] = useState(new Date());
-  const [svcChecks, setSvcChecks] = useState({});
   const [crockChecks, setCrockChecks] = useState({});
   const [bevChecks, setBevChecks] = useState({});
   const [fruitChecks, setFruitChecks] = useState({});
@@ -817,6 +817,10 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // a new header; MenuSectionChecklistModal itself re-fetches on event.id
   // change, but closing on switch is simpler than relying on that alone.
   const [menuByCategoryEv, setMenuByCategoryEv] = useState(null);
+  // The print overlay is a separate piece of state (not just "print the
+  // currently-open modal") so it can be closed independently — printing
+  // doesn't have to leave the on-screen modal open behind it.
+  const [menuByCategoryPrintEv, setMenuByCategoryPrintEv] = useState(null);
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
 
@@ -890,7 +894,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // same "one copy missed a fix" class KNOWN_ISSUES.md already documents
   // for menuArr()).
   const deptCheckSetters = {
-    service: { setter: setSvcChecks, flat: false },
     crockery: { setter: setCrockChecks, flat: false },
     transport_load: { setter: setLoadChecks, flat: false },
     odc: { setter: setOdcChecks, flat: false },
@@ -898,7 +901,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     fruits: { setter: setFruitChecks, flat: true },
   };
   function mergeDeptChecksRows(data){
-    const nested = { service:{}, crockery:{}, transport_load:{}, odc:{} };
+    const nested = { crockery:{}, transport_load:{}, odc:{} };
     const flatBev = {}, flatFruit = {};
     (data||[]).forEach(r=>{
       if (r.dept==='beverages') { flatBev[r.item_key] = r.value; return; }
@@ -1028,30 +1031,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     {name:"Water Jug",h:"पानी जग",perPax:0.05,icon:"🫗"},
   ];
 
-  // Service checklist template
-  // Hardcoded fallback only — the real list is the `checklists` table
-  // (type='service'), admin-editable via Access Manager's Service Checklist
-  // Manager. Same table/pattern ODCModule.jsx already uses for its own
-  // checklist types; this was seeded with matching rows but DeptView was
-  // never actually wired to read them.
-  const SERVICE_CHECKLIST_FALLBACK = [
-    {id:"briefing",label:"Event Briefing Done",h:"इवेंट ब्रीफिंग पूर्ण",icon:"📋"},
-    {id:"table_setup",label:"Tables & Chairs Setup",h:"टेबल और कुर्सी सेटअप",icon:"🪑"},
-    {id:"linen",label:"Linen & Table Covers",h:"लिनन और टेबल कवर",icon:"🧵"},
-    {id:"buffet_setup",label:"Buffet Counter Setup",h:"बुफ़े काउंटर सेटअप",icon:"🍽"},
-    {id:"live_counter",label:"Live Counters Ready",h:"लाइव काउंटर तैयार",icon:"🔥"},
-    {id:"water_station",label:"Water Station Placed",h:"पानी स्टेशन लगा",icon:"💧"},
-    {id:"napkins",label:"Napkins & Cutlery Set",h:"नैपकिन और कटलरी सेट",icon:"🍴"},
-    {id:"dustbins",label:"Dustbins Placed",h:"डस्टबिन लगाए",icon:"🗑"},
-    {id:"staff_uniform",label:"Staff Uniform Check",h:"स्टाफ यूनिफ़ॉर्म चेक",icon:"👔"},
-    {id:"vip_table",label:"VIP / Host Table Ready",h:"VIP / होस्ट टेबल तैयार",icon:"⭐"},
-    {id:"final_walkthrough",label:"Final Walkthrough Done",h:"अंतिम निरीक्षण पूर्ण",icon:"✅"},
-  ];
-  const svcRows = safeArr(checklistsCfg && checklistsCfg.service);
-  const SERVICE_CHECKLIST = svcRows.length > 0
-    ? svcRows.map(r=>({id:r.item_key, label:r.label_en, h:r.label_hi||"", icon:r.icon||"📋"}))
-    : SERVICE_CHECKLIST_FALLBACK;
-
   // ── DEPARTMENT SELECTOR ──
   if(!selDept && !forceDept) return (
     <div style={{minHeight:"100vh",background:`radial-gradient(ellipse at 30% 10%, #FFFFFF 0%, ${C.bg} 55%, #EFEEF6 100%)`,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"40px 24px"}}>
@@ -1155,7 +1134,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // Tabs per department
   const DEPT_TABS = {
     kitchen:  [{v:"kitchen",l:`👨‍🍳 ${T2("Kitchen Tasks")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
-    service:  [{v:"manpower",l:`👥 ${T2("Manpower Plan")}`},{v:"checklist",l:`📋 ${T2("Service Checklist")}`}],
+    service:  [{v:"manpower",l:`👥 ${T2("Manpower Plan")}`}],
     crockery: [{v:"requirements",l:`📦 ${T2("Requirements")}`},{v:"dispatch",l:`🚛 ${T2("Dispatch")}`}],
     beverages:[{v:"store_req",l:`📦 ${T2("Store Req")}`},{v:"live_prep",l:`🥤 ${T2("Live Prep")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
     fruits:   [{v:"store_req",l:`📦 ${T2("D-1 Store Req")}`},{v:"live_prep",l:`🍓 ${T2("Live Prep")}`},{v:"menu",l:`📜 ${T2("Menu")}`}],
@@ -1508,40 +1487,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
           </div>
         );
       })()}
-
-      {/* ══════ SERVICE: Checklist ══════ */}
-      {selDept==="service"&&activeTab==="checklist"&&(
-        <div>
-          {selEvs.map(ev=>{
-            const checks = svcChecks[ev.id]||{};
-            const doneCt = SERVICE_CHECKLIST.filter(c=>checks[c.id]).length;
-            return (
-              <Card key={ev.id} style={{marginBottom:10,padding:0,overflow:"hidden"}}>
-                <div style={{padding:"12px 16px",background:C.bg,borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                  <div><div style={{fontSize:13,fontWeight:700,color:C.text}}>{ev.guest}</div><div style={{fontSize:12,color:C.muted}}>{ev.venue} · {ev.time} · {ev.pax} {T2("pax")}</div></div>
-                  <span style={{fontSize:12,fontWeight:700,color:doneCt===SERVICE_CHECKLIST.length?C.green:C.amber}}>{doneCt}/{SERVICE_CHECKLIST.length}</span>
-                </div>
-                <div style={{padding:"12px 16px",display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(96px, 1fr))",gap:8}}>
-                  {SERVICE_CHECKLIST.map(item=>{
-                    const done = !!checks[item.id];
-                    return (
-                      <div key={item.id} onClick={()=>{const nextVal=!done;setSvcChecks(p=>({...p,[ev.id]:{...(p[ev.id]||{}),[item.id]:nextVal}}));persistCheck(ev.id,'service',item.id,nextVal);}}
-                        style={{display:"flex",flexDirection:"column",alignItems:"center",textAlign:"center",gap:4,padding:"10px 6px",borderRadius:10,cursor:"pointer",background:done?C.greenBg:C.surface,border:`1px solid ${done?C.greenBorder:C.border}`,minHeight:84}}>
-                        <span style={{fontSize:16}}>{item.icon}</span>
-                        <span style={{fontSize:10.5,lineHeight:1.25,color:done?C.green:C.text,textDecoration:done?"line-through":"none"}}>{lang==="hi"?item.h:item.label}</span>
-                        <div style={{width:18,height:18,borderRadius:4,border:`2px solid ${done?C.green:C.border}`,background:done?C.green:"transparent",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:"auto"}}>
-                          {done&&<span style={{color:"#fff",fontSize:9}}>✓</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            );
-          })}
-          {selEvs.length===0&&<div style={{textAlign:"center",padding:24,background:C.bg,borderRadius:10,color:C.muted,fontSize:12}}>{T2("No events on this date")}</div>}
-        </div>
-      )}
 
       {/* ══════ CROCKERY: Requirements ══════ */}
       {selDept==="crockery"&&activeTab==="requirements"&&(
@@ -2382,7 +2327,9 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         );
       })()}
 
-      <MenuSectionChecklistModal open={!!menuByCategoryEv} onClose={()=>setMenuByCategoryEv(null)} event={menuByCategoryEv} lang={lang} />
+      <MenuSectionChecklistModal open={!!menuByCategoryEv} onClose={()=>setMenuByCategoryEv(null)} event={menuByCategoryEv} lang={lang}
+        onPrint={()=>{ setMenuByCategoryPrintEv(menuByCategoryEv); setMenuByCategoryEv(null); }} />
+      <MenuSectionChecklistPrint event={menuByCategoryPrintEv} onClose={()=>setMenuByCategoryPrintEv(null)} lang={lang} />
 
     </div>
   );
