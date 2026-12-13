@@ -1385,6 +1385,10 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                       style={{border:`1px solid ${K.accentBorder}`,background:K.accentSoft,color:K.accent,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
                       {T2("Menu by Section")}
                     </button>
+                    <button type="button" onClick={()=>setMenuByCategoryPrintEv(selected)} title={T2("Print the 6 sections, one per page")}
+                      style={{border:`1px solid ${K.lineSoft}`,background:K.surface,color:K.textMuted,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                      🖨 {T2("Print")}
+                    </button>
                     {sel.plan&&<div style={{fontFamily:K.fontDisplay,fontSize:28,fontWeight:800,color:K.gold}}>{sel.plan.totals.waiter+sel.plan.totals.captain}</div>}
                   </div>
                 </div>
