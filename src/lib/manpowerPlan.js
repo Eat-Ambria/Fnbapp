@@ -37,14 +37,14 @@ var BASE_RULE_TO_COUNTER = {
   fruit_base: 'other',
 };
 var BASE_RULE_LABEL = {
-  tandoor_base: 'Tandoor',
+  tandoor_base: 'Tandoor Boys',
   tandoor_fulka: 'Fulka',
   snacks_base: 'Snacks',
   chinese_conti_base: 'Chinese snacks',
   fruit_base: 'Fruit',
 };
 // Every base rule shows/edits as a plain flat headcount -- "N <label>" (e.g.
-// "6 Tandoor", "2 Fulka", "2 Snacks") -- no "crew"/"set" unit wording in the
+// "6 Tandoor Boys", "2 Fulka", "2 Snacks") -- no "crew"/"set" unit wording in the
 // UI (dropped per explicit ask — it read as noise once the counter's own
 // column header already says "Tandoor"/"Snacks"/etc). Tandoor's own pax-tier rule is still internally
 // defined in twos (1 set = 2 people, via kitchen_manpower_base_rules'
