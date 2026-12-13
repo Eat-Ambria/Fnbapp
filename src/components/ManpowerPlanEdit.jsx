@@ -102,8 +102,12 @@ function Field({ label, value, isEditing, overridden, editingValue, onChangeValu
 // with any hidden auto lines shows one bulk "Restore" link (no per-line
 // restore once a line's Field is gone from the UI); "+ Add" appends a
 // brand-new custom line the formula never produced (e.g. a one-off like
-// "Pushkar Tea").
-function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey, onRemoveLine, onRestoreRemoved, adding, isAddingThis, onStartAdd, onChangeAddLabel, onChangeAddHeadcount, onCommitAdd, onCancelAdd }) {
+// "Pushkar Tea"). `labelOptions` (this counter's own previously-saved
+// custom-line labels, from kitchen_manpower_custom_labels) feeds a
+// <datalist> on the add form's label input -- same pick-from-list-or-type-
+// your-own pattern ManpowerRulesConfig.jsx already uses for its dish/
+// section pickers, not a custom dropdown component.
+function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeValue, onCommit, onCancelKey, onRemoveLine, onRestoreRemoved, adding, isAddingThis, onStartAdd, onChangeAddLabel, onChangeAddHeadcount, onCommitAdd, onCancelAdd, labelOptions }) {
   return (
     <td style={{ border: "1px solid " + K.line, padding: 5, verticalAlign: "top", background: K.surface, position: "relative" }}>
       <span style={{ position: "absolute", top: 4, right: 6, fontFamily: K.fontBody, fontSize: 11, fontWeight: 700, color: cell.overridden ? K.warn : K.textFaint }}>
@@ -130,10 +134,14 @@ function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeVa
         )}
         {isAddingThis ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 2 }}>
-            <input autoFocus type="text" placeholder="Label" value={adding.label}
+            <input autoFocus type="text" placeholder="Pick or type a label…" value={adding.label}
+              list={"mpl-labels-" + ev.id + "-" + c.key}
               onChange={function (e) { onChangeAddLabel(e.target.value); }}
               onKeyDown={function (e) { if (e.key === "Escape") onCancelAdd(); }}
               style={{ fontSize: 11, padding: "3px 6px", borderRadius: 6, border: "1px solid " + K.accentBorder, fontFamily: K.fontBody }} />
+            <datalist id={"mpl-labels-" + ev.id + "-" + c.key}>
+              {(labelOptions || []).map(function (l) { return <option key={l} value={l} />; })}
+            </datalist>
             <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input type="number" placeholder="#" value={adding.headcount}
                 onChange={function (e) { onChangeAddHeadcount(e.target.value); }}
@@ -177,7 +185,7 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
   var PT = T2 || function (s) { return s; };
   var {
     loading, loadError, rowsByEvent, dayTotal, columnTotals,
-    casualNeeded, totalCasualNeeded, dayAdjustments,
+    casualNeeded, totalCasualNeeded, dayAdjustments, customLabelsByCounter,
     saveOverride, saveLineOverride, removeLine, restoreRemovedLines,
     addCustomLine, updateCustomLineHeadcount, removeCustomLine,
     saveAdjustment, dateLabel,
@@ -302,7 +310,8 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
                           onStart={startEdit} onChangeValue={changeEditValue} onCommit={commitEdit} onCancelKey={markCancel}
                           onRemoveLine={handleRemoveLine} onRestoreRemoved={restoreRemovedLines}
                           adding={isAddingThis ? adding : null} isAddingThis={isAddingThis} onStartAdd={startAdd}
-                          onChangeAddLabel={changeAddLabel} onChangeAddHeadcount={changeAddHeadcount} onCommitAdd={commitAdd} onCancelAdd={cancelAdd} />
+                          onChangeAddLabel={changeAddLabel} onChangeAddHeadcount={changeAddHeadcount} onCommitAdd={commitAdd} onCancelAdd={cancelAdd}
+                          labelOptions={customLabelsByCounter[c.key]} />
                       );
                     })}
                   </tr>

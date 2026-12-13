@@ -81,6 +81,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
   var [triggerRules, setTriggerRules] = React.useState([]);
   var [planByEvent, setPlanByEvent] = React.useState({}); // { [event_id]: { overrides, notes } }
   var [dayAdjustments, setDayAdjustments] = React.useState({}); // { [counterKey]: { additions, salaried } } -- day-level footer rows, keyed by planKey, not by event
+  var [customLabelsByCounter, setCustomLabelsByCounter] = React.useState({}); // { [counterKey]: [label, ...] } -- the reusable "+ Add" suggestion list, shared across every function/date, not scoped to this report's own evIds/planKey
   var [loadError, setLoadError] = React.useState(null);
 
   var evIds = (dateEvs || []).map(function (e) { return e.id; });
@@ -111,6 +112,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
       fetchAllRows(function () { return supabase.from("event_items").select("event_id, dish_name").in("event_id", evIds).order("ordering", { ascending: true }); }),
       supabase.from("event_manpower_plan").select("*").in("event_id", evIds),
       supabase.from("kitchen_manpower_day_adjustments").select("*").eq("plan_key", planKey),
+      supabase.from("kitchen_manpower_custom_labels").select("counter_key, label").order("label", { ascending: true }),
     ]).then(function (res) {
       if (cancelled) return;
       var firstError = [res[0], res[2], res[3], res[5]].map(function (r) { return r && r.error; }).filter(Boolean)[0];
@@ -121,12 +123,15 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
       var triggerRuleRows = (res[3] && res[3].data) || [];
       var itemRows = res[4] || [];
       var planRows = (res[5] && res[5].data) || [];
-      // The day-adjustments footer rows are a secondary add-on to the main
-      // report (Total/Others/Salaried/Casual Needed) -- a missing migration
-      // or a transient failure here degrades to "no adjustments yet" instead
-      // of blocking the whole per-function report with a loadError banner.
+      // The day-adjustments footer rows and the "+ Add" suggestion list are
+      // both secondary add-ons to the main report -- a missing migration or
+      // a transient failure here degrades to "no adjustments yet"/"no
+      // suggestions yet" instead of blocking the whole per-function report
+      // with a loadError banner.
       if (res[6] && res[6].error) console.warn("[useManpowerPlanData] failed to load day adjustments (migration not applied yet?)", res[6].error);
       var adjRows = (res[6] && res[6].data) || [];
+      if (res[7] && res[7].error) console.warn("[useManpowerPlanData] failed to load custom-label suggestions (migration not applied yet?)", res[7].error);
+      var customLabelRows = (res[7] && res[7].data) || [];
 
       var secNameMap = {};
       secRows.forEach(function (s) { secNameMap[s.id] = s.name; });
@@ -149,6 +154,13 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
       var adjMap = {};
       adjRows.forEach(function (r) { adjMap[r.counter_key] = { additions: +r.additions || 0, salaried: +r.salaried || 0 }; });
       setDayAdjustments(adjMap);
+
+      var labelMap = {};
+      customLabelRows.forEach(function (r) {
+        if (!labelMap[r.counter_key]) labelMap[r.counter_key] = [];
+        labelMap[r.counter_key].push(r.label);
+      });
+      setCustomLabelsByCounter(labelMap);
       setLoading(false);
     }).catch(function (e) {
       console.error("[useManpowerPlanData] failed to load", e);
@@ -195,6 +207,37 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     return function () { supabase.removeChannel(ch); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evIdsKey, planKey]);
+
+  // Realtime for the "+ Add" suggestion list -- a label saved from another
+  // device/tab shows up here live too, same expectation as every other
+  // piece of this feature. Not scoped to evIds/planKey at all (this is a
+  // shared, date-independent vocabulary), so it only needs re-subscribing
+  // when the screen itself mounts/unmounts a real set of functions.
+  React.useEffect(function () {
+    if (!supabase || evIds.length === 0) return;
+    var ch = supabase.channel("manpower_custom_labels_rt_" + Date.now())
+      .on("postgres_changes", { event: "*", schema: "public", table: "kitchen_manpower_custom_labels" }, function (payload) {
+        var row = (payload.new && Object.keys(payload.new).length) ? payload.new : payload.old;
+        if (!row) return;
+        setCustomLabelsByCounter(function (p) {
+          var current = p[row.counter_key] || [];
+          if (payload.eventType === "DELETE") {
+            var without = current.filter(function (l) { return l !== row.label; });
+            if (without.length === current.length) return p;
+            var next = Object.assign({}, p);
+            next[row.counter_key] = without;
+            return next;
+          }
+          if (current.indexOf(payload.new.label) !== -1) return p;
+          var nextList = current.concat([payload.new.label]).sort();
+          var nextMap = Object.assign({}, p);
+          nextMap[row.counter_key] = nextList;
+          return nextMap;
+        });
+      }).subscribe();
+    return function () { supabase.removeChannel(ch); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evIdsKey]);
 
   function sectionsForDish(name) {
     return sectionIdsFor(name, dishSectionsMap).map(function (id) { return sectionNameById[id]; }).filter(Boolean);
@@ -383,6 +426,35 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     return persistOverrides(eventId, nextOverrides);
   }
 
+  // Upserts a label into the shared, reusable "+ Add" suggestion list for
+  // this counter (kitchen_manpower_custom_labels) -- called automatically
+  // from addCustomLine below, not a separate user action, so "stays saved
+  // for future use" needs no extra step beyond adding the line once.
+  // Case-insensitive dedupe against what's already loaded (the table's own
+  // unique constraint is exact-string, a belt-and-braces backstop, not the
+  // primary guard -- this avoids even issuing a write for "pushkar tea"
+  // after "Pushkar Tea" already exists). Best-effort: a failure here never
+  // blocks the actual override save in addCustomLine, it just means this
+  // one label doesn't show up as a future suggestion.
+  async function saveCustomLabel(counterKey, label) {
+    var trimmed = (label || "").trim();
+    if (!trimmed) return;
+    var current = customLabelsByCounter[counterKey] || [];
+    if (current.some(function (l) { return l.toLowerCase() === trimmed.toLowerCase(); })) return;
+    setCustomLabelsByCounter(function (p) {
+      var next = Object.assign({}, p);
+      next[counterKey] = current.concat([trimmed]).sort();
+      return next;
+    });
+    try {
+      var res = await supabase.from("kitchen_manpower_custom_labels")
+        .upsert({ counter_key: counterKey, label: trimmed, updated_at: new Date().toISOString() }, { onConflict: "counter_key,label" });
+      if (res.error) throw res.error;
+    } catch (e) {
+      console.warn("[useManpowerPlanData] failed to save custom-label suggestion (non-fatal)", e);
+    }
+  }
+
   // Adds a line the formula never produced (a one-off like "Pushkar Tea")
   // -- its own stable key (not derived from any rule) so it can be
   // individually re-edited or removed afterwards, same as an auto line.
@@ -395,6 +467,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     var nextOverrides = Object.assign({}, existing);
     nextOverrides.customLines = Object.assign({}, existingCustom);
     nextOverrides.customLines[counterKey] = counterCustom;
+    saveCustomLabel(counterKey, label);
     return persistOverrides(eventId, nextOverrides);
   }
 
@@ -498,6 +571,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     casualNeeded: casualNeeded,
     totalCasualNeeded: totalCasualNeeded,
     dayAdjustments: dayAdjustments,
+    customLabelsByCounter: customLabelsByCounter,
     saveOverride: saveOverride,
     saveLineOverride: saveLineOverride,
     removeLine: removeLine,
