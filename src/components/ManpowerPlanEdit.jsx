@@ -102,9 +102,10 @@ function Field({ label, value, isEditing, overridden, editingValue, onChangeValu
 // with any hidden auto lines shows one bulk "Restore" link (no per-line
 // restore once a line's Field is gone from the UI); "+ Add" appends a
 // brand-new custom line the formula never produced (e.g. a one-off like
-// "Pushkar Tea"). `labelOptions` (this counter's own previously-saved
-// custom-line labels, from kitchen_manpower_custom_labels) renders as a
-// visible, always-shown (when any exist) row of clickable chips under the
+// "Pushkar Tea"). `labelOptions` (this counter's merged known-type list --
+// its admin-configured trigger-rule labels plus any previously-saved
+// custom labels, see useManpowerPlanData.js's labelSuggestionsByCounter)
+// renders as a visible, always-shown (when any exist) row of clickable chips under the
 // label input, narrowed live by what's typed -- a plain <datalist> was
 // tried first, but it gives no visible "there's a list here" affordance in
 // most browsers (and shows nothing at all once the typed text doesn't
@@ -201,7 +202,7 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
   var PT = T2 || function (s) { return s; };
   var {
     loading, loadError, rowsByEvent, dayTotal, columnTotals,
-    casualNeeded, totalCasualNeeded, dayAdjustments, customLabelsByCounter,
+    casualNeeded, totalCasualNeeded, dayAdjustments, labelSuggestionsByCounter,
     saveOverride, saveLineOverride, removeLine, restoreRemovedLines,
     addCustomLine, updateCustomLineHeadcount, removeCustomLine,
     saveAdjustment, dateLabel,
@@ -327,7 +328,7 @@ export function ManpowerPlanEdit({ dateEvs, date, rangeEnd, isRange, onClose, T2
                           onRemoveLine={handleRemoveLine} onRestoreRemoved={restoreRemovedLines}
                           adding={isAddingThis ? adding : null} isAddingThis={isAddingThis} onStartAdd={startAdd}
                           onChangeAddLabel={changeAddLabel} onChangeAddHeadcount={changeAddHeadcount} onCommitAdd={commitAdd} onCancelAdd={cancelAdd}
-                          labelOptions={customLabelsByCounter[c.key]} />
+                          labelOptions={labelSuggestionsByCounter[c.key]} />
                       );
                     })}
                   </tr>

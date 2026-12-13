@@ -561,6 +561,28 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
 
   var dateLabel = isRange ? (prettyDate(date) + " – " + prettyDate(rangeEnd)) : prettyDate(date);
 
+  // "+ Add" suggestions = every already-known manpower type for this
+  // counter, not just ones someone has previously typed into "+ Add" --
+  // the admin-configured dish/section add-on rules (ManpowerRulesConfig.jsx's
+  // own "Dish / Section Add-ons" list, e.g. Dimsum/Sushi/Teppanyaki) are
+  // just as much a "manpower type we have" as a saved custom label, and
+  // were the first thing asked for when this was reported live as missing.
+  // Merged here (not persisted together -- triggerRules is its own
+  // admin-managed table, customLabelsByCounter its own) so a rule rename in
+  // ManpowerRulesConfig.jsx is reflected immediately with no extra sync step.
+  var labelSuggestionsByCounter = {};
+  triggerRules.forEach(function (r) {
+    if (!labelSuggestionsByCounter[r.counter_key]) labelSuggestionsByCounter[r.counter_key] = [];
+    if (labelSuggestionsByCounter[r.counter_key].indexOf(r.label) === -1) labelSuggestionsByCounter[r.counter_key].push(r.label);
+  });
+  Object.keys(customLabelsByCounter).forEach(function (ck) {
+    if (!labelSuggestionsByCounter[ck]) labelSuggestionsByCounter[ck] = [];
+    customLabelsByCounter[ck].forEach(function (l) {
+      if (labelSuggestionsByCounter[ck].indexOf(l) === -1) labelSuggestionsByCounter[ck].push(l);
+    });
+  });
+  Object.keys(labelSuggestionsByCounter).forEach(function (ck) { labelSuggestionsByCounter[ck].sort(); });
+
   return {
     loading: loading,
     loadError: loadError,
@@ -572,6 +594,7 @@ export function useManpowerPlanData({ dateEvs, date, rangeEnd, isRange }) {
     totalCasualNeeded: totalCasualNeeded,
     dayAdjustments: dayAdjustments,
     customLabelsByCounter: customLabelsByCounter,
+    labelSuggestionsByCounter: labelSuggestionsByCounter,
     saveOverride: saveOverride,
     saveLineOverride: saveLineOverride,
     removeLine: removeLine,
