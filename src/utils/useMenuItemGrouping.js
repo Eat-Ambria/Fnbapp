@@ -65,6 +65,12 @@ export function useMenuItemGrouping(params) {
   var pax = Number(params.pax) || 0;
   var noPackage = !!params.noPackage;
   var T2 = params.T2 || function(s){ return s; };
+  // { [alt_group tag]: true } for a group the team has ALREADY deliberately
+  // resolved at least once (persisted on the event, EventMenuBuilderView.jsx
+  // only -- see altGroupsByDept below). Proposals (MenuBuilderView.jsx) never
+  // passes this, so its gate stays exactly as before: live-selection-only,
+  // resetting every visit.
+  var altGroupResolvedMap = params.altGroupResolved || {};
 
   // A dish genuinely shown under 2+ pills (its own native placement, a
   // DIFFERENT catalogue section it's linked to, or an additive tag) can be
@@ -399,19 +405,27 @@ export function useMenuItemGrouping(params) {
       Object.keys(byDeptTag[dept]).sort().forEach(function(tag){
         var dishes = byDeptTag[dept][tag];
         if (dishes.length < 2) return; // nobody else shares the tag — not a real either-or
+        // Once persisted (altGroupResolvedMap[tag], set the first time this
+        // group was ever resolved — see EventMenuBuilderView.jsx's own
+        // persist effect), `resolved` stays true for good even after every
+        // dish in the group is later deselected: a deliberate "neither of
+        // these, remove it from the menu" is not the same thing as "never
+        // decided," and must not re-open the mandatory gate. Per explicit
+        // request — forcing a pick again on a dish the team already
+        // consciously removed was the exact friction this exists to avoid.
         groups.push({
           id: 'altgrp:' + dept + ':' + tag,
           tag: tag,
           name: dishes.map(function(d){ return d.name; }).slice().sort().join(' / '),
           dishes: dishes,
-          resolved: dishes.some(function(d){ return !!selectedSet[d.name]; }),
+          resolved: dishes.some(function(d){ return !!selectedSet[d.name]; }) || !!altGroupResolvedMap[tag],
         });
       });
       out[dept] = groups;
     });
     return out;
   // eslint-disable-next-line
-  }, [allDishes, dishDeptMap, templateSet, selectedSet, sectionOverrides, templateInfo.name, altGroupVer]);
+  }, [allDishes, dishDeptMap, templateSet, selectedSet, sectionOverrides, templateInfo.name, altGroupVer, altGroupResolvedMap]);
 
   var deptCounts = useMemo(function(){
     var counts = {};

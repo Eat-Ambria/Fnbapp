@@ -180,6 +180,20 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   useEffect(function(){ dishItemsRef.current = dishItems; }, [dishItems]);
   useEffect(function(){ placementsRef.current = placements; }, [placements]);
   var outsourcedDishesRef = useRef(null); // assigned once outsourcedDishes exists, below
+  // Either-or groups (events.alt_group_resolved, { [tag]: true }) the team
+  // has ever deliberately resolved on THIS event -- a one-way latch (see the
+  // persist effect below, and useMenuItemGrouping.js's own `resolved` use of
+  // this map) so that later deselecting every dish in an already-resolved
+  // group reads as "neither of these, remove it from the menu," not "never
+  // decided," and doesn't re-open the mandatory either-or gate. Declared this
+  // early (not grouped with outsourcedDishes further down) because the
+  // grouping hook call right below needs it already in scope -- same
+  // hoisting reasoning as that call's own leading comment.
+  var [altGroupResolved, setAltGroupResolved] = useState(function(){
+    return (event && event.alt_group_resolved && typeof event.alt_group_resolved === 'object') ? event.alt_group_resolved : {};
+  });
+  var altGroupResolvedRef = useRef(altGroupResolved);
+  altGroupResolvedRef.current = altGroupResolved;
   var [salesMeta, setSalesMeta]     = useState(function(){ return preload ? buildSalesMetaMap(preload.salesMeta) : {}; });
   var [loading, setLoading]         = useState(function(){ return !preload; }); // preload already has everything synchronously
   // Boot's own catch below just alerts and leaves dishItems empty — without
@@ -385,7 +399,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
     dishItems: dishItems, templateInfo: templateInfo, sections: sections, sectionOverrides: sectionOverrides,
     activeDept: activeDept, dietFilter: dietFilter, searchQ: searchQ, showAddons: showAddons,
     salesMeta: salesMeta, dishLibBump: dishLibBump, pax: event && event.pax, noPackage: !templateInfo.name, T2: T2,
-    placements: placements, eventId: event && event.id,
+    placements: placements, eventId: event && event.id, altGroupResolved: altGroupResolved,
   });
   var allDishes = grouping.allDishes;
   var allDishesByName = grouping.allDishesByName;
@@ -439,6 +453,71 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // eslint-disable-next-line
   }, [optionsGated, optionsGateSequenceDept, activeDept, wasOptionsGated]);
   function canSwitchToDept(id) { return !optionsGated || id === optionsGateSequenceDept; }
+
+  // Pick up a fresher events.alt_group_resolved that arrived via App.jsx's
+  // own `events` realtime subscription (e.g. another open tab/device
+  // resolved this same event's pick) -- altGroupResolved's own useState
+  // above is a LAZY initializer, which React only ever runs once at mount,
+  // so without this this component would otherwise never notice a fresher
+  // prop for the rest of this mount's lifetime, even though `event` itself
+  // keeps getting fresh object references as App.jsx's local `events` array
+  // updates. Merges additively only (never drops a tag this tab resolved
+  // itself moments ago, whose own write below may still be in flight) --
+  // the latch only ever grows, from either side. Caught by adversarial
+  // review.
+  useEffect(function(){
+    var fromProp = (event && event.alt_group_resolved && typeof event.alt_group_resolved === 'object') ? event.alt_group_resolved : {};
+    var newKeys = Object.keys(fromProp).filter(function(tag){ return !altGroupResolvedRef.current[tag]; });
+    if (newKeys.length === 0) return;
+    var next = Object.assign({}, altGroupResolvedRef.current);
+    newKeys.forEach(function(tag){ next[tag] = true; });
+    altGroupResolvedRef.current = next;
+    setAltGroupResolved(next);
+  // eslint-disable-next-line
+  }, [event && event.alt_group_resolved]);
+
+  // Persist the moment a group's own `resolved` first goes true (live
+  // selection, from ANY path — the either-or picker above, Load defaults,
+  // Add to section, …) so it latches for good: see
+  // useMenuItemGrouping.js's own `resolved` computation and altGroupResolved's
+  // declaration above for why. Deliberately watches every dept's groups, not
+  // just the currently-gating one — a dept not currently gating can still
+  // have its own already-resolved groups that need to stick the first time,
+  // same as the gating one does. A plain object-diff per render (not a ref
+  // gate) since altGroupsByDept is itself cheap to recompute and already
+  // memoized; this effect only does any work (and only ever writes new keys
+  // in, never removes one) on the render where a new tag actually resolves.
+  // Skipped entirely on the public, anonymous preload path (no live session
+  // to write with, same reasoning as every other write-effect in this file)
+  // -- it has no mandatory gate to unlock anyway (PublicFPHub is read-only).
+  useEffect(function(){
+    if (preload || loading || !event || !event.id) return;
+    var newlyResolved = [];
+    Object.keys(altGroupsByDept).forEach(function(dept){
+      (altGroupsByDept[dept] || []).forEach(function(g){
+        if (g.resolved && !altGroupResolvedRef.current[g.tag]) newlyResolved.push(g.tag);
+      });
+    });
+    if (newlyResolved.length === 0) return;
+    var prev = altGroupResolvedRef.current;
+    var next = Object.assign({}, prev);
+    newlyResolved.forEach(function(tag){ next[tag] = true; });
+    altGroupResolvedRef.current = next;
+    setAltGroupResolved(next);
+    supabase.from('events').update({ alt_group_resolved: next }).eq('id', event.id).then(function(res){
+      if (res.error) throw res.error;
+    }).catch(function(e){
+      // Revert the optimistic update -- a failed write must not leave this
+      // tab believing a tag is persisted when the DB never got it (same
+      // revert-on-failure pattern as toggleOutsourced above). The gate
+      // itself stays correctly unlocked regardless (still live-resolved),
+      // this only affects whether a LATER deselect in THIS tab re-locks it.
+      console.error('[EventMenuBuilder] failed to persist alt_group_resolved', e);
+      altGroupResolvedRef.current = prev;
+      setAltGroupResolved(prev);
+    });
+  // eslint-disable-next-line
+  }, [altGroupsByDept, loading, preload]);
 
   // ── Load sales_items_meta ──
   async function loadSalesMeta() {
