@@ -24,6 +24,49 @@ import {
   useManpowerPlanData, pkgNameFor, subVenueFor, sessionLabelFor, breakdownText, cellTitle, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
 
+// Column widths are computed from this report's actual data, not split
+// evenly or left to the browser's own auto-layout guess -- a day where
+// Chinese's entries run long (Dimsum +3, Sushi +2, Momos +2, Assembly Menu
+// +1) should get a wider column than a mostly-empty Indian Curry, and that
+// balance has to shift with whatever the report is showing today, not stay
+// pinned to whatever the first render happened to look like. Weighted by
+// each column's longest single rendered line (every breakdown renders as
+// one wrapping paragraph, so what drives how many lines it wraps to is the
+// widest line any one function needs -- not the column's total text volume
+// across every function). ManpowerPlanEdit.jsx deliberately keeps its own
+// equal split instead -- its fields are boxed one-per-line, not a wrapping
+// paragraph, so an even split was the right call there; this report's
+// comma-joined cells are a different shape and need this instead.
+function computeColumnWidthPercents(dateEvs, rowsByEvent, PT) {
+  function outletLineLens(ev) {
+    var subVenue = subVenueFor(ev);
+    var pkgName = pkgNameFor(ev);
+    var meta = [ev.pax ? (ev.pax + " pax") : null, sessionLabelFor(ev) || null].filter(Boolean).join(" · ");
+    return [(ev.venue || "").length, (subVenue || "").length, (meta || "").length, (pkgName || "").length];
+  }
+  var outletLen = (dateEvs || []).reduce(function (m, ev) {
+    return Math.max(m, Math.max.apply(null, outletLineLens(ev)));
+  }, 12);
+
+  var counterLens = {};
+  MANPOWER_COUNTERS.forEach(function (c) {
+    var headerLen = (PT(c.label) || "").length;
+    var maxLen = (dateEvs || []).reduce(function (m, ev) {
+      var cell = (rowsByEvent[ev.id] && rowsByEvent[ev.id][c.key]) || { breakdown: [] };
+      var lineLen = (cell.breakdown || []).map(breakdownText).join(", ").length;
+      if (c.key === "other" && cell.variety && cell.variety.length) lineLen = Math.max(lineLen, cell.variety.join(", ").length);
+      return Math.max(m, lineLen);
+    }, 0);
+    counterLens[c.key] = Math.max(headerLen, maxLen, 6);
+  });
+
+  var total = outletLen + MANPOWER_COUNTERS.reduce(function (s, c) { return s + counterLens[c.key]; }, 0);
+  var pct = {};
+  pct.outlet = Math.max(10, (outletLen / total) * 100);
+  MANPOWER_COUNTERS.forEach(function (c) { pct[c.key] = Math.max(6, (counterLens[c.key] / total) * 100); });
+  return pct;
+}
+
 export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T2, autoPrint }) {
   var PT = T2 || function (s) { return s; };
   var {
@@ -135,8 +178,14 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
           <div style={{ fontSize: 11, fontStyle: "italic", color: "#777" }}>{PT("No functions on this day.")}</div>
         )}
 
-        {!loading && !loadError && (dateEvs || []).length > 0 && (
-          <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}>
+        {!loading && !loadError && (dateEvs || []).length > 0 && (function () {
+          var colPct = computeColumnWidthPercents(dateEvs, rowsByEvent, PT);
+          return (
+          <table className="mpp-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed", fontSize: 13 }}>
+            <colgroup>
+              <col style={{ width: colPct.outlet + "%" }} />
+              {MANPOWER_COUNTERS.map(function (c) { return <col key={c.key} style={{ width: colPct[c.key] + "%" }} />; })}
+            </colgroup>
             <thead>
               <tr>
                 {["Outlet"].concat(MANPOWER_COUNTERS.map(function (c) { return c.label; })).map(function (h, i) {
@@ -264,7 +313,8 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
               </tr>
             </tbody>
           </table>
-        )}
+          );
+        })()}
         <div className="mpp-no-print" style={{ fontSize: 10, color: "#999", marginTop: 10, fontStyle: "italic" }}>
           {PT("Click a total to override the whole cell, or click a line underneath it to override just that contributor. Hover a number to see how it was computed. Click Others or Salaried Staff in the footer to edit — Casual Needed = Total + Others − Salaried Staff.")}
         </div>
