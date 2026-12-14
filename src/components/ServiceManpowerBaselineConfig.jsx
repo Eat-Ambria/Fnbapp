@@ -48,11 +48,23 @@ function normalizeValues(values, breakpointCount) {
 
 export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = false }) {
   var PT = function (s) { return T(s, lang || "en"); };
+  var [view, setView] = React.useState("baselines"); // 'baselines' | 'vendors'
   var [loading, setLoading] = React.useState(true);
   var [err, setErr] = React.useState("");
   var [rowsByProfile, setRowsByProfile] = React.useState({}); // profile_key -> { pax_breakpoints, values }
   var [activeProfile, setActiveProfile] = React.useState(SERVICE_MANPOWER_PROFILES[0].key);
   var [saving, setSaving] = React.useState(false);
+
+  // Outside-vendor roster (name + contact number) who supply Waiters/
+  // Captains on function days. Own load/CRUD, independent of the pax-tier
+  // baselines above -- same "edit locally, commit on blur" convention as
+  // the rest of this screen, no realtime (single admin edits this at a
+  // time, matching every other master editor in this app).
+  var [vendors, setVendors] = React.useState([]);
+  var [vendorsLoading, setVendorsLoading] = React.useState(true);
+  var [vendorsErr, setVendorsErr] = React.useState("");
+  var [newVendorName, setNewVendorName] = React.useState("");
+  var [newVendorContact, setNewVendorContact] = React.useState("");
 
   React.useEffect(function () {
     if (!open) return;
@@ -82,6 +94,64 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = 
     });
     return function () { cancelled = true; };
   }, [open]);
+
+  React.useEffect(function () {
+    if (!open) return;
+    var cancelled = false;
+    setVendorsLoading(true);
+    setVendorsErr("");
+    supabase.from("service_vendors").select("*").order("name").then(function (res) {
+      if (cancelled) return;
+      if (res.error) throw res.error;
+      setVendors(res.data || []);
+      setVendorsLoading(false);
+    }).catch(function (e) {
+      if (cancelled) return;
+      console.error("[ServiceManpowerBaselineConfig] failed to load vendors", e);
+      setVendorsErr((e && e.message) || String(e));
+      setVendorsLoading(false);
+    });
+    return function () { cancelled = true; };
+  }, [open]);
+
+  function setVendorField(id, field, value) {
+    setVendors(function (cur) { return cur.map(function (v) { return v.id === id ? Object.assign({}, v, { [field]: value }) : v; }); });
+  }
+
+  function commitVendor(id) {
+    var v = vendors.filter(function (x) { return x.id === id; })[0];
+    if (!v) return;
+    supabase.from("service_vendors").update({ name: v.name, contact_number: v.contact_number, updated_at: new Date().toISOString() }).eq("id", id).then(function (res) {
+      if (res.error) alert(PT("Could not save: ") + res.error.message);
+    });
+  }
+
+  function addVendor() {
+    var name = newVendorName.trim();
+    if (!name) return;
+    var contact = newVendorContact.trim();
+    supabase.from("service_vendors").insert({ name: name, contact_number: contact || null }).select().then(function (res) {
+      if (res.error) { alert(PT("Could not add vendor: ") + res.error.message); return; }
+      var row = (res.data && res.data[0]) || null;
+      if (row) {
+        setVendors(function (cur) {
+          return cur.concat([row]).sort(function (a, b) { return (a.name || "").localeCompare(b.name || ""); });
+        });
+      }
+      setNewVendorName("");
+      setNewVendorContact("");
+    });
+  }
+
+  function deleteVendor(id) {
+    var v = vendors.filter(function (x) { return x.id === id; })[0];
+    if (!v) return;
+    if (!window.confirm(PT("Delete vendor \"") + v.name + "\"?")) return;
+    supabase.from("service_vendors").delete().eq("id", id).then(function (res) {
+      if (res.error) { alert(PT("Could not delete: ") + res.error.message); return; }
+      setVendors(function (cur) { return cur.filter(function (x) { return x.id !== id; }); });
+    });
+  }
 
   var active = rowsByProfile[activeProfile];
 
@@ -214,10 +284,67 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = 
         </div>
 
         <div style={{ padding: "18px 24px", maxHeight: embedded ? "none" : "76vh", overflowY: embedded ? "visible" : "auto" }}>
-          {loading && <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
-          {!loading && err && <div style={{ fontSize: 12, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{err}</div>}
+          <div style={{ display: "flex", gap: 8, marginBottom: 18 }}>
+            {[{ key: "baselines", icon: "📊", label: "Baselines" }, { key: "vendors", icon: "🚚", label: "Vendors" }].map(function (v) {
+              var isActive = v.key === view;
+              return (
+                <button key={v.key} onClick={function () { setView(v.key); }}
+                  style={{ padding: "9px 16px", borderRadius: 10, border: "1px solid " + (isActive ? C.gold : C.border),
+                    background: isActive ? C.goldBg : C.darkCard, color: isActive ? C.gold : C.muted,
+                    fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+                  {v.icon} {PT(v.label)}
+                </button>
+              );
+            })}
+          </div>
 
-          {!loading && !err && active && (
+          {view === "vendors" && (
+            <div>
+              <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>
+                {PT("Outside vendors who supply Waiters/Captains on function days — name and a contact number to reach them.")}
+              </div>
+              {vendorsLoading && <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
+              {!vendorsLoading && vendorsErr && <div style={{ fontSize: 12, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{vendorsErr}</div>}
+              {!vendorsLoading && !vendorsErr && (
+                <div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
+                    {vendors.map(function (v) {
+                      return (
+                        <div key={v.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, background: C.bg, border: "1px solid " + C.border, borderRadius: 10, padding: "8px 10px" }}>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 1, flex: 1, minWidth: 160 }}>
+                            <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Vendor name")}</span>
+                            <input value={v.name || ""} onChange={function (e) { setVendorField(v.id, "name", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
+                              style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
+                          </div>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 1, width: 170 }}>
+                            <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Contact number")}</span>
+                            <input value={v.contact_number || ""} onChange={function (e) { setVendorField(v.id, "contact_number", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
+                              style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
+                          </div>
+                          <button onClick={function () { deleteVendor(v.id); }} title={PT("Delete vendor")} style={{ marginLeft: "auto", border: "none", background: "transparent", color: C.faint, cursor: "pointer", fontSize: 13, padding: "6px 8px" }}>✕</button>
+                        </div>
+                      );
+                    })}
+                    {vendors.length === 0 && <span style={{ fontSize: 11, color: C.faint, fontStyle: "italic" }}>{PT("No vendors yet")}</span>}
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input value={newVendorName} onChange={function (e) { setNewVendorName(e.target.value); }}
+                      onKeyDown={function (e) { if (e.key === "Enter") addVendor(); }}
+                      placeholder={PT("Vendor name") + "…"} style={{ flex: 1, minWidth: 160, padding: "9px 10px", borderRadius: 8, border: "1px solid " + C.border, background: C.surface }} />
+                    <input value={newVendorContact} onChange={function (e) { setNewVendorContact(e.target.value); }}
+                      onKeyDown={function (e) { if (e.key === "Enter") addVendor(); }}
+                      placeholder={PT("Contact number") + "…"} style={{ width: 170, padding: "9px 10px", borderRadius: 8, border: "1px solid " + C.border, background: C.surface }} />
+                    <button onClick={addVendor} style={{ padding: "9px 16px", borderRadius: 8, background: C.gold, color: "#fff", border: "none", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>+ {PT("Add Vendor")}</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {view === "baselines" && loading && <div style={{ fontSize: 12, color: C.muted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
+          {view === "baselines" && !loading && err && <div style={{ fontSize: 12, color: C.red, background: C.redBg, border: "1px solid " + C.redBorder, borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{err}</div>}
+
+          {view === "baselines" && !loading && !err && active && (
             <div>
               <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
                 {SERVICE_MANPOWER_PROFILES.map(function (p) {
