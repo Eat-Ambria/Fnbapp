@@ -13,6 +13,17 @@
 // which is intentional, not a gap).
 import { calcTierStaff } from './staffAllocation.js';
 
+// "5 Indian & 5 Imported Fruits" -> "5+5" -- the catalogue's real dish name
+// carries the full phrase (needed for matching/editing elsewhere), but the
+// sheet only ever needs the two counts, per explicit instruction to save
+// space. Falls back to the original name untouched for any fruit dish that
+// doesn't follow the "<N> Indian ... <N> Imported" pattern (e.g. a one-off
+// fruit dish that isn't named this way) -- never silently drops content.
+export function fruitVarietyShort(name) {
+  var m = /(\d+)[^\d]*Indian[^\d]*(\d+)[^\d]*Imported/i.exec(name || '');
+  return m ? (m[1] + '+' + m[2]) : name;
+}
+
 export var MANPOWER_COUNTERS = [
   { key: 'tandoor', label: 'Tandoor' },
   { key: 'snacks', label: 'Snacks' },

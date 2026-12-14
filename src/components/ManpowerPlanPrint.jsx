@@ -17,7 +17,7 @@
 // so there is no existing computation to reuse/thread through as props.
 import React from "react";
 import { createPortal } from "react-dom";
-import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { MANPOWER_COUNTERS, fruitVarietyShort } from "../lib/manpowerPlan.js";
 import { isLandscapePrintUnreliable } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import {
@@ -61,7 +61,7 @@ function computeColumnWidthPercents(dateEvs, rowsByEvent, PT) {
     var maxLen = (dateEvs || []).reduce(function (m, ev) {
       var cell = (rowsByEvent[ev.id] && rowsByEvent[ev.id][c.key]) || { breakdown: [] };
       var lineLen = (cell.breakdown || []).map(breakdownText).join(", ").length;
-      if (c.key === "other" && cell.variety && cell.variety.length) lineLen = Math.max(lineLen, cell.variety.join(", ").length);
+      if (c.key === "other" && cell.variety && cell.variety.length) lineLen = Math.max(lineLen, cell.variety.map(fruitVarietyShort).join(", ").length);
       return Math.max(m, lineLen);
     }, 0);
     counterLens[c.key] = Math.max(headerLen, maxLen, 6);
@@ -287,7 +287,7 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                             </div>
                           )}
                           {c.key === "other" && cell.variety && cell.variety.length > 0 && (
-                            <div style={{ fontSize: 11, color: "#555", marginTop: 4, fontStyle: "italic" }}>{cell.variety.join(", ")}</div>
+                            <div style={{ fontSize: 11, color: "#555", marginTop: 4, fontStyle: "italic" }}>{cell.variety.map(fruitVarietyShort).join(", ")}</div>
                           )}
                         </td>
                       );

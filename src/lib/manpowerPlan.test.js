@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeManpowerRow, setLabelFor } from './manpowerPlan.js';
+import { computeManpowerRow, setLabelFor, fruitVarietyShort } from './manpowerPlan.js';
 
 // A tiny fake catalogue: dish name -> section names (ANY membership, same
 // shape sectionIdsFor would resolve in the real app, just pre-baked here so
@@ -194,5 +194,16 @@ describe('computeManpowerRow', () => {
     expect(r.indian_sweet.total).toBe(1 + 1 + 2 + 2 + 2); // jalebi+halwa+ghewar+tillakulfi+doodhkikadhai
     expect(r.chaat.total).toBe(11); // 11 named chaat dishes above
     expect(r.other.total).toBe(3); // fruit_base(325) -- no fruit dish listed in this fixture, variety stays empty
+  });
+});
+
+describe('fruitVarietyShort', () => {
+  it('shortens the real catalogue dish name to "N+N"', () => {
+    expect(fruitVarietyShort('6 Indian + 6 Imported Fruits')).toBe('6+6');
+    expect(fruitVarietyShort('5 Indian & 5 Imported Fruits')).toBe('5+5');
+  });
+  it('falls back to the original name for anything that does not match the pattern', () => {
+    expect(fruitVarietyShort('Seasonal Fruit Platter')).toBe('Seasonal Fruit Platter');
+    expect(fruitVarietyShort('')).toBe('');
   });
 });

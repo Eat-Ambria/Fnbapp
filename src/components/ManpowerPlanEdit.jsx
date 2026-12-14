@@ -24,7 +24,7 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { K } from "../utils/theme.js";
 import { Icon } from "./KitchenUI.jsx";
-import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { MANPOWER_COUNTERS, fruitVarietyShort } from "../lib/manpowerPlan.js";
 import {
   useManpowerPlanData, subVenueFor, pkgNameFor, sessionLabelFor, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
@@ -127,7 +127,7 @@ function CounterCell({ ev, c, cell, editing, isCellEditable, onStart, onChangeVa
           );
         })}
         {c.key === "other" && cell.variety && cell.variety.length > 0 && (
-          <div style={{ fontFamily: K.fontBody, fontSize: 10, color: K.textFaint, fontStyle: "italic", padding: "0 2px" }}>{cell.variety.join(", ")}</div>
+          <div style={{ fontFamily: K.fontBody, fontSize: 10, color: K.textFaint, fontStyle: "italic", padding: "0 2px" }}>{cell.variety.map(fruitVarietyShort).join(", ")}</div>
         )}
         {cell.removedCount > 0 && (
           <button type="button" onClick={function () { onRestoreRemoved(ev.id, c.key); }}
