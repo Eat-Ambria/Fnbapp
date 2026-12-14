@@ -24,6 +24,13 @@ import {
   useManpowerPlanData, pkgNameFor, subVenueFor, sessionLabelFor, breakdownText, cellTitle, DAY_ADJ_ID,
 } from "../utils/useManpowerPlanData.js";
 
+// "Multi Cuisine Non Veg" -> "MCNV" -- first letter of each word, so the
+// package name rides on the pax/session line instead of its own line, per
+// explicit instruction to save vertical space in the Outlet column.
+function pkgInitials(pkgName) {
+  return (pkgName || "").split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase(); }).join("");
+}
+
 // Column widths are computed from this report's actual data, not split
 // evenly or left to the browser's own auto-layout guess -- a day where
 // Chinese's entries run long (Dimsum +3, Sushi +2, Momos +2, Assembly Menu
@@ -41,8 +48,8 @@ function computeColumnWidthPercents(dateEvs, rowsByEvent, PT) {
   function outletLineLens(ev) {
     var subVenue = subVenueFor(ev);
     var pkgName = pkgNameFor(ev);
-    var meta = [ev.pax ? (ev.pax + " pax") : null, sessionLabelFor(ev) || null].filter(Boolean).join(" · ");
-    return [(ev.venue || "").length, (subVenue || "").length, (meta || "").length, (pkgName || "").length];
+    var meta = [ev.pax ? (ev.pax + " pax") : null, sessionLabelFor(ev) || null, pkgName ? pkgInitials(pkgName) : null].filter(Boolean).join(" · ");
+    return [(ev.venue || "").length, (subVenue || "").length, (meta || "").length];
   }
   var outletLen = (dateEvs || []).reduce(function (m, ev) {
     return Math.max(m, Math.max.apply(null, outletLineLens(ev)));
@@ -198,14 +205,13 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                 var row = rowsByEvent[ev.id] || { };
                 var subVenue = subVenueFor(ev);
                 var pkgName = pkgNameFor(ev);
-                var meta = [ev.pax ? (ev.pax + " " + PT("pax")) : null, sessionLabelFor(ev) || null].filter(Boolean).join(" · ");
+                var meta = [ev.pax ? (ev.pax + " " + PT("pax")) : null, sessionLabelFor(ev) || null, pkgName ? pkgInitials(pkgName) : null].filter(Boolean).join(" · ");
                 return (
                   <tr key={ev.id}>
                     <td style={{ border: "1px solid #000", padding: "6px 10px", fontWeight: 700, verticalAlign: "top" }}>
                       {ev.venue || ""}
                       {subVenue && <div style={{ fontSize: 9.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{subVenue}</div>}
-                      {meta && <div style={{ fontSize: 9.5, fontWeight: 400, color: "#555", marginTop: 2 }}>{meta}</div>}
-                      {pkgName && <div style={{ fontSize: 9.5, fontWeight: 400, fontStyle: "italic", color: "#777", marginTop: 2 }}>{pkgName}</div>}
+                      {meta && <div style={{ fontSize: 9.5, fontWeight: 400, color: "#555", marginTop: 2 }} title={pkgName || undefined}>{meta}</div>}
                     </td>
                     {MANPOWER_COUNTERS.map(function (c) {
                       var cell = row[c.key] || { total: 0, breakdown: [] };
