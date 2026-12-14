@@ -18,7 +18,7 @@ import { exportPrintNodesToPdf } from '../utils/pdfExport.js';
 import { SALES_DEPTS, DEPT_CONFIGS, isDefaultConfigValue } from '../data/salesConfig.js';
 import { TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
 import { resolveDishDiet, getAllDishes } from '../data/recipeData.js';
-import { getAltGroupOverride } from '../data/menuPackages.js';
+import { getAltGroupOverride, MENU_PACKAGES } from '../data/menuPackages.js';
 import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
 
 // Veg first, then egg, then unclassified, then non-veg. resolveDishDiet
@@ -392,7 +392,37 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
   var optionSignByName = {};
   optionEntries.forEach(function(e){ optionSignByName[e.name] = e.sign; });
   var optionNamesSorted = sortedByVeg(optionEntries.map(function(e){ return e.name; }), dishSectionOrder);
-  var optionsBlock = optionEntries.length === 0 ? null : (
+  // Every either-or tag this package can offer, together with every dish
+  // name (catalogue-wide, not just currentDishNames) carrying it — used only
+  // to catch a group where NEITHER side was ever picked, so it still prints
+  // as its own "− " line under Options instead of silently not appearing at
+  // all (optionEntries above can only ever list a dish that IS on this FP,
+  // so an unresolved pair never reaches it). Same 2+-members-share-the-tag
+  // rule useMenuItemGrouping.js's own altGroupsByDept uses to decide "is
+  // this a real either-or" at all. By request, alongside the Menu Builder's
+  // own one-way-latch fix for the same either-or mechanism.
+  var unresolvedAltGroups = (function(){
+    if (!packageName) return [];
+    var pkgDishes = MENU_PACKAGES[packageName] || [];
+    var pkgDishSet = {}; pkgDishes.forEach(function(n){ pkgDishSet[n] = true; });
+    var byTag = {};
+    getAllDishes({ includeInactive: true }).forEach(function(d){
+      if (!pkgDishSet[d.dish_name]) return;
+      var ov = getAltGroupOverride(packageName, d.dish_name);
+      var tag = ov === undefined ? (d.alt_group || '') : ov;
+      if (!tag) return;
+      (byTag[tag] = byTag[tag] || []).push(d.dish_name);
+    });
+    var out = [];
+    Object.keys(byTag).sort().forEach(function(tag){
+      var names = byTag[tag];
+      if (names.length < 2) return; // nobody else shares the tag — not a real either-or
+      if (names.some(function(n){ return currentDishNames.has(n); })) return; // resolved — one side IS on this FP
+      out.push({ tag: tag, label: names.slice().sort().join(' / ') });
+    });
+    return out;
+  })();
+  var optionsBlock = (optionEntries.length === 0 && unresolvedAltGroups.length === 0) ? null : (
     <div>
       <SubHead>{T2('Options')}</SubHead>
       {optionNamesSorted.map(function(n){
@@ -404,6 +434,13 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
               : sign === '-'
               ? <span style={{ color: "#B3281F", fontWeight: 700 }}>− {n}</span>
               : <span>{n}{outTag(n)}</span>}
+          </Bullet>
+        );
+      })}
+      {unresolvedAltGroups.map(function(g){
+        return (
+          <Bullet key={'opt-none-' + g.tag} dot={!packageName}>
+            <span style={{ color: "#B3281F", fontWeight: 700 }}>− {g.label}</span>
           </Bullet>
         );
       })}

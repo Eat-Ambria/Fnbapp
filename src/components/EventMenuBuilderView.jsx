@@ -490,8 +490,21 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   // Skipped entirely on the public, anonymous preload path (no live session
   // to write with, same reasoning as every other write-effect in this file)
   // -- it has no mandatory gate to unlock anyway (PublicFPHub is read-only).
+  // Also skipped while `seeding` -- Load Defaults' own applyPackageDefaults
+  // clears alt_group_resolved to {} and awaits that write as part of its
+  // reset; without this gate, THIS effect could fire on the intervening
+  // render (triggered by that same clear's setAltGroupResolved) for some
+  // OTHER, untouched group that's still genuinely selected, writing its own
+  // {tag:true} patch concurrently with the reset's {} write -- last-write-
+  // wins, so whichever lands second on the server could silently clobber
+  // the other. Gating on `seeding` serializes the two: this effect can only
+  // run again once Load Defaults' own write has fully finished (seeding
+  // only flips back to false in its `finally`), at which point it correctly
+  // self-heals any still-resolved group from the now-settled, post-reset
+  // altGroupsByDept -- sequential, never concurrent. Caught by adversarial
+  // review.
   useEffect(function(){
-    if (preload || loading || !event || !event.id) return;
+    if (preload || loading || seeding || !event || !event.id) return;
     var newlyResolved = [];
     Object.keys(altGroupsByDept).forEach(function(dept){
       (altGroupsByDept[dept] || []).forEach(function(g){
@@ -517,7 +530,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       setAltGroupResolved(prev);
     });
   // eslint-disable-next-line
-  }, [altGroupsByDept, loading, preload]);
+  }, [altGroupsByDept, loading, preload, seeding]);
 
   // ── Load sales_items_meta ──
   async function loadSalesMeta() {
@@ -2394,6 +2407,27 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           console.error('[EventMenuBuilder] clearing outsourced flags on reset failed:', e);
         }
       }
+      // Clears the either-or one-way latch too — same "FULL reset" semantics
+      // as outsourced/placements above. The package's own auto-seedable list
+      // (filterAutoSeedable, computed by the caller before this function
+      // runs) never includes an alt-group dish — those are no_auto_select by
+      // design, exactly because one of them is meant to be a deliberate
+      // pick, never a silent default — so Load Defaults un-selects whichever
+      // alternative had been chosen. Leaving the latch set would then show
+      // the gate as already resolved with NOTHING actually selected, so the
+      // team is never asked to pick again: reported live as "Load defaults
+      // didn't make me select the either-or options."
+      var hadAltGroupResolved = Object.keys(altGroupResolvedRef.current || {}).length > 0;
+      if (hadAltGroupResolved) {
+        altGroupResolvedRef.current = {};
+        setAltGroupResolved({});
+        try {
+          var altRes = await supabase.from('events').update({ alt_group_resolved: {} }).eq('id', event.id);
+          if (altRes.error) throw altRes.error;
+        } catch (e) {
+          console.error('[EventMenuBuilder] clearing alt_group_resolved on reset failed:', e);
+        }
+      }
       var placementsTouched = 0;
       if (placements) {
         // A FULL reset, not just a backfill — decided explicitly by the
@@ -2445,7 +2479,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         }
         placementsTouched = addPairs.length + removePairs.length;
       }
-      if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0 && !hadOutsourced) { alert(T2('Menu already matches the package defaults.')); return; }
+      if (result.added.length === 0 && result.removed.length === 0 && placementsTouched === 0 && !hadOutsourced && !hadAltGroupResolved) { alert(T2('Menu already matches the package defaults.')); return; }
       var affected = (result.added || []).map(function(a){ return a.dish_name; }).concat(result.removed || []);
       if (affected.some(isKitchenTrackedDish)) await mirrorKitchenMenu(result.nextItems);
       // A placement change can flip a dish's own kitchen-tracked status
@@ -2455,7 +2489,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
       // placementDeptsByDish only reflects these writes on the NEXT render.
       if (placementsTouched > 0) setPendingKitchenMirror({ all: true });
       clearKitchenTrackingForRemovedDishes(result.removed);
-      if (result.added.length > 0 || result.removed.length > 0 || placementsTouched > 0 || hadOutsourced) {
+      if (result.added.length > 0 || result.removed.length > 0 || placementsTouched > 0 || hadOutsourced || hadAltGroupResolved) {
         logFpHistory(T2('Reset to package defaults') + (toRemove.length > 0 ? ' (' + T2('removed') + ' ' + toRemove.length + ')' : ''));
       }
     } catch (e) {
