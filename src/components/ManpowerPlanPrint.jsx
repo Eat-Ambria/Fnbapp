@@ -301,14 +301,18 @@ export function ManpowerPlanPrint({ dateEvs, date, rangeEnd, isRange, onClose, T
                   return <td key={c.key} style={{ border: "1px solid #000", borderTop: "2px solid #000", padding: "6px 10px", fontWeight: 700, textAlign: "center" }}>{columnTotals[c.key]}</td>;
                 })}
               </tr>
-              <tr>
-                <td style={{ border: "1px solid #000", padding: "6px 10px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
-                {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "additions"); })}
-              </tr>
-              <tr>
-                <td style={{ border: "1px solid #000", padding: "6px 10px" }}>{PT("Salaried Staff")}</td>
-                {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "salaried"); })}
-              </tr>
+              {MANPOWER_COUNTERS.some(function (c) { return ((dayAdjustments[c.key] && dayAdjustments[c.key].additions) || 0) !== 0; }) && (
+                <tr>
+                  <td style={{ border: "1px solid #000", padding: "6px 10px", fontStyle: "italic", color: "#555" }}>{PT("Others (last-minute)")}</td>
+                  {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "additions"); })}
+                </tr>
+              )}
+              {MANPOWER_COUNTERS.some(function (c) { return ((dayAdjustments[c.key] && dayAdjustments[c.key].salaried) || 0) !== 0; }) && (
+                <tr>
+                  <td style={{ border: "1px solid #000", padding: "6px 10px" }}>{PT("Salaried Staff")}</td>
+                  {MANPOWER_COUNTERS.map(function (c) { return adjCell(c.key, "salaried"); })}
+                </tr>
+              )}
               <tr style={{ background: "#FFF6D9" }}>
                 <td style={{ border: "1px solid #000", padding: "6px 10px", fontWeight: 700 }}>
                   {PT("Casual Needed")} <span style={{ fontWeight: 700 }}>({totalCasualNeeded})</span>
