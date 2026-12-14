@@ -611,6 +611,102 @@ function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual
   );
 }
 
+// Service Manpower Plan's "Vendor Requirement" — which outside vendors
+// (service_vendors master list) a function is drawing Waiters/Captains
+// from, Planned vs Actual per vendor. Reuses ManpowerActualStepper for
+// every number here (Planned included) — there's no computed baseline to
+// fall back to for a vendor pick the way the particular-level plan has, so
+// Planned is exactly as "pure manual, dash until set" as Actual already is.
+function VendorRequirementPanel({vendors, reqsForEvent, onAdd, onCommitField, onRemove, T2}) {
+  const [addVendorId, setAddVendorId] = useState("");
+  const addedIds = new Set(Object.keys(reqsForEvent||{}));
+  const available = (vendors||[]).filter(v=>!addedIds.has(v.id));
+  const rows = Object.values(reqsForEvent||{}).slice().sort((a,b)=>{
+    const va = (vendors||[]).find(v=>v.id===a.vendor_id);
+    const vb = (vendors||[]).find(v=>v.id===b.vendor_id);
+    return (va&&va.name||"").localeCompare(vb&&vb.name||"");
+  });
+  const totals = rows.reduce((acc,r)=>{
+    acc.plannedWaiter += (+r.planned_waiter)||0;
+    acc.plannedCaptain += (+r.planned_captain)||0;
+    acc.actualWaiter += (+r.actual_waiter)||0;
+    acc.actualCaptain += (+r.actual_captain)||0;
+    return acc;
+  }, {plannedWaiter:0, plannedCaptain:0, actualWaiter:0, actualCaptain:0});
+
+  function addSelected(){
+    if(!addVendorId) return;
+    onAdd(addVendorId);
+    setAddVendorId("");
+  }
+
+  return (
+    <div style={{border:`1px solid ${K.line}`,borderRadius:K.rLg,background:K.surface,overflow:"hidden"}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"7px 12px",borderBottom:`1px solid ${K.lineSoft}`,background:K.surfaceAlt,flexWrap:"wrap"}}>
+        <span style={{fontFamily:K.fontBody,fontSize:10,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.4}}>{T2("Vendor")}</span>
+        <span style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textMuted}}>
+          {T2("Planned")} {totals.plannedWaiter}W · {totals.plannedCaptain}C &nbsp;·&nbsp; {T2("Actual")} {totals.actualWaiter}W · {totals.actualCaptain}C
+        </span>
+      </div>
+      <div>
+        {rows.length===0&&(
+          <div style={{padding:"14px 12px",fontFamily:K.fontBody,fontSize:12,color:K.textFaint,fontStyle:"italic"}}>{T2("No vendors added for this function yet.")}</div>
+        )}
+        {rows.map((row,ri)=>{
+          const vendor = (vendors||[]).find(v=>v.id===row.vendor_id);
+          return (
+            <div key={row.vendor_id} style={{padding:"10px 12px",borderTop:ri?`1px solid ${K.lineSoft}`:"none",background:ri%2===1?K.surfaceAlt+"80":"transparent"}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:8,flexWrap:"wrap"}}>
+                <div style={{minWidth:0}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:12.5,fontWeight:700,color:K.text}}>{vendor?vendor.name:T2("Unknown vendor")}</div>
+                  {vendor&&vendor.contact_number&&<div style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted}}>📞 {vendor.contact_number}</div>}
+                </div>
+                <button type="button" onClick={()=>onRemove(row.vendor_id)} title={T2("Remove vendor")}
+                  style={{width:24,height:24,borderRadius:999,border:`1px solid ${K.line}`,background:K.surfaceAlt,color:K.textMuted,fontSize:12,flexShrink:0}}>✕</button>
+              </div>
+              <div style={{display:"flex",gap:18,flexWrap:"wrap"}}>
+                <div>
+                  <div style={{fontFamily:K.fontBody,fontSize:9.5,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.3,marginBottom:4}}>{T2("Planned")}</div>
+                  <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                    <ManpowerActualStepper label={T2("Waiter")} value={row.planned_waiter}
+                      onCommit={(n)=>onCommitField(row.vendor_id,'planned_waiter',n)}
+                      onReset={()=>onCommitField(row.vendor_id,'planned_waiter',0)} />
+                    <ManpowerActualStepper label={T2("Captain")} value={row.planned_captain}
+                      onCommit={(n)=>onCommitField(row.vendor_id,'planned_captain',n)}
+                      onReset={()=>onCommitField(row.vendor_id,'planned_captain',0)} />
+                  </div>
+                </div>
+                <div>
+                  <div style={{fontFamily:K.fontBody,fontSize:9.5,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.3,marginBottom:4}}>{T2("Actual")}</div>
+                  <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
+                    <ManpowerActualStepper label={T2("Waiter")} value={row.actual_waiter}
+                      onCommit={(n)=>onCommitField(row.vendor_id,'actual_waiter',n)}
+                      onReset={()=>onCommitField(row.vendor_id,'actual_waiter',null)} />
+                    <ManpowerActualStepper label={T2("Captain")} value={row.actual_captain}
+                      onCommit={(n)=>onCommitField(row.vendor_id,'actual_captain',n)}
+                      onReset={()=>onCommitField(row.vendor_id,'actual_captain',null)} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{display:"flex",gap:8,alignItems:"center",padding:"10px 12px",borderTop:`1px solid ${K.lineSoft}`,background:K.surfaceAlt,flexWrap:"wrap"}}>
+        <select value={addVendorId} onChange={e=>setAddVendorId(e.target.value)}
+          style={{flex:"1 1 200px",minWidth:160,padding:"7px 8px",borderRadius:K.rSm,border:`1px solid ${K.line}`,background:K.surface,fontFamily:K.fontBody,fontSize:12,color:K.text}}>
+          <option value="">{available.length===0?T2("No more vendors to add"):T2("Select a vendor…")}</option>
+          {available.map(v=>(<option key={v.id} value={v.id}>{v.name}</option>))}
+        </select>
+        <button type="button" onClick={addSelected} disabled={!addVendorId}
+          style={{padding:"7px 14px",borderRadius:K.rSm,border:"none",background:addVendorId?K.accent:K.line,color:"#fff",fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:addVendorId?"pointer":"default",whiteSpace:"nowrap"}}>
+          + {T2("Add Vendor")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // Service Manpower Plan's "Planned" (service_manpower_overrides) and
 // "Actual" (service_manpower_actuals) columns are two independent tables
 // with the exact same shape and the exact same boot-load/merge/realtime/
@@ -716,6 +812,127 @@ function useManpowerCellTable({table, active, evIds, currentUser, loadFailMsg, s
   return [data, persist, reset];
 }
 
+// Service Manpower Plan's "Vendor Requirement" — per-function, which
+// outside vendors (service_vendors) are being asked to supply Waiters/
+// Captains, how many were Planned from each, and how many Actually showed
+// up. Unlike useManpowerCellTable above (one row per overridden/recorded
+// particular+role CELL, because there are many particulars sharing one
+// plan), a vendor requirement's natural grain is one row per (event,
+// vendor) — Planned and Actual both live on that same row (see
+// event_vendor_requirements' own migration comment for why). Keyed the
+// same shape as useManpowerCellTable's `data` for consistency: event_id ->
+// vendor_id -> row.
+function useVendorRequirementsTable({active, evIds, currentUser, loadFailMsg, saveFailMsg}) {
+  const [data, setData] = useState({});
+  const warnedRef = useRef(false);
+  const loadedRef = useRef(new Set());
+  useEffect(()=>{
+    if(!active) return;
+    const ids = evIds ? evIds.split(',') : [];
+    const missing = ids.filter(id=>!loadedRef.current.has(id));
+    if(missing.length===0) return;
+    let cancelled = false;
+    supabase.from('event_vendor_requirements').select('*').in('event_id', missing)
+      .then(({data: rows, error})=>{
+        if(cancelled) return;
+        if(error){
+          console.error('[DeptView] event_vendor_requirements load failed:', error);
+          if(!warnedRef.current){ warnedRef.current = true; alert(loadFailMsg); }
+          return;
+        }
+        missing.forEach(id=>loadedRef.current.add(id));
+        const loaded = {};
+        (rows||[]).forEach(r=>{
+          if(!loaded[r.event_id]) loaded[r.event_id] = {};
+          loaded[r.event_id][r.vendor_id] = r;
+        });
+        setData(p=>{
+          const next = {...p};
+          Object.keys(loaded).forEach(evId=>{ next[evId] = {...loaded[evId], ...(p[evId]||{})}; });
+          return next;
+        });
+      });
+    return ()=>{ cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, evIds]);
+  useEffect(()=>{
+    if(!supabase) return;
+    const chan = supabase.channel('event-vendor-requirements-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_vendor_requirements' }, (payload)=>{
+        const row = payload.new && Object.keys(payload.new).length ? payload.new : payload.old;
+        if(!row || !row.event_id || !row.vendor_id) return;
+        setData(p=>{
+          const next = {...p};
+          const evRows = {...(next[row.event_id]||{})};
+          if(payload.eventType==='DELETE') delete evRows[row.vendor_id];
+          else evRows[row.vendor_id] = payload.new;
+          next[row.event_id] = evRows;
+          return next;
+        });
+      })
+      .subscribe();
+    return ()=>{ supabase.removeChannel(chan); };
+  }, []);
+  // Both of these upsert (never a plain insert/update) on the table's own
+  // (event_id, vendor_id) unique constraint — addVendor's insert and a
+  // Planned/Actual stepper tap can otherwise race (tap a stepper right
+  // after adding a vendor, before the insert's own round-trip has
+  // committed): a plain `.update().eq(...)` would match zero rows and
+  // silently no-op, then get visibly overwritten back to 0 moments later
+  // when the insert's response finally arrives. Upserting either way
+  // self-heals regardless of which request actually lands first — and a
+  // partial-column upsert (only the columns in the payload) only touches
+  // what it's given, leaving every other column (and a concurrent peer
+  // tablet's own in-flight field) alone. Caught by adversarial review.
+  function addVendor(evId, vendorId){
+    const row = { event_id: evId, vendor_id: vendorId, planned_waiter: 0, planned_captain: 0, actual_waiter: null, actual_captain: null };
+    setData(p=>({...p, [evId]: {...(p[evId]||{}), [vendorId]: {...row, id: null}}}));
+    supabase.from('event_vendor_requirements').upsert({
+      event_id: evId, vendor_id: vendorId,
+      updated_by: currentUser?.staff_id || currentUser?.id || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'event_id,vendor_id', ignoreDuplicates: false }).select().then(({data: rows, error})=>{
+      if(error){
+        console.error('[DeptView] event_vendor_requirements add failed:', error);
+        alert(saveFailMsg + ' ' + (error.message||error));
+        setData(p=>{ const next = {...p}; const evRows = {...(next[evId]||{})}; delete evRows[vendorId]; next[evId] = evRows; return next; });
+        return;
+      }
+      const saved = rows && rows[0];
+      if(saved) setData(p=>({...p, [evId]: {...(p[evId]||{}), [vendorId]: saved}}));
+    });
+  }
+  function updateField(evId, vendorId, field, value){
+    setData(p=>{
+      const next = {...p};
+      const evRows = {...(next[evId]||{})};
+      evRows[vendorId] = {...(evRows[vendorId]||{}), [field]: value};
+      next[evId] = evRows;
+      return next;
+    });
+    supabase.from('event_vendor_requirements').upsert({
+      event_id: evId, vendor_id: vendorId, [field]: value,
+      updated_by: currentUser?.staff_id || currentUser?.id || null,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'event_id,vendor_id', ignoreDuplicates: false }).then(({error})=>{
+      if(error){
+        console.error('[DeptView] event_vendor_requirements update failed:', field, error);
+        alert(saveFailMsg + ' ' + (error.message||error));
+      }
+    });
+  }
+  function removeVendor(evId, vendorId){
+    setData(p=>{ const next = {...p}; const evRows = {...(next[evId]||{})}; delete evRows[vendorId]; next[evId] = evRows; return next; });
+    supabase.from('event_vendor_requirements').delete().eq('event_id', evId).eq('vendor_id', vendorId).then(({error})=>{
+      if(error){
+        console.error('[DeptView] event_vendor_requirements remove failed:', error);
+        alert(saveFailMsg + ' ' + (error.message||error));
+      }
+    });
+  }
+  return [data, addVendor, updateField, removeVendor];
+}
+
 function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLang, onSelectDept, onLogout, currentUser, forceDept, empDb, setEmpDb, allocRules={}, setAllocRules}) {
   const T2 = s => T(s, lang);
   const [selDept, setSelDept] = useState(forceDept||null);
@@ -810,6 +1027,31 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     loadFailMsg: T2('Could not load saved manpower actuals — showing nothing recorded.'),
     saveFailMsg: T2('Could not save that manpower actual — check your connection.'),
     resetFailMsg: T2('Could not clear that manpower actual — check your connection.'),
+  });
+  // Vendor Requirement — the outside-vendor roster (service_vendors, see
+  // Access Manager → Masters → Service Manpower Baselines → Vendors) a
+  // function is drawing Waiters/Captains from, with its own Planned vs
+  // Actual per vendor. Master list loaded once per Service tab visit
+  // (mirrors svcBaselines' own load-once pattern above); per-event rows
+  // via useVendorRequirementsTable, same evIds scope as the overrides/
+  // actuals tables above.
+  const [svcVendors, setSvcVendors] = useState(null);
+  const [svcVendorsErr, setSvcVendorsErr] = useState("");
+  useEffect(()=>{
+    if(selDept!=="service") return;
+    if(svcVendors!==null) return;
+    let cancelled = false;
+    supabase.from('service_vendors').select('*').order('name').then(({data,error})=>{
+      if(cancelled) return;
+      if(error){ setSvcVendorsErr(error.message||String(error)); setSvcVendors([]); return; }
+      setSvcVendors(data||[]);
+    });
+    return ()=>{ cancelled = true; };
+  }, [selDept, svcVendors]);
+  const [vendorReqs, addVendorReq, updateVendorReqField, removeVendorReq] = useVendorRequirementsTable({
+    active: svcOverridesActive, evIds: selEvIdsForOverrides, currentUser,
+    loadFailMsg: T2('Could not load saved vendor requirements — check your connection.'),
+    saveFailMsg: T2('Could not save that vendor requirement — check your connection.'),
   });
   // Which function's "Menu by Section" view is open, if any — null when
   // closed. Holding the event id (not just a bool) means switching the
@@ -1372,6 +1614,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
             </div>
 
             {selected&&sel&&(
+              <>
               <KPanel bodyPad={0}>
                 <div style={{padding:"16px 20px",borderBottom:`1px solid ${K.lineSoft}`,display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:12,flexWrap:"wrap"}}>
                   <div>
@@ -1487,6 +1730,27 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                   )}
                 </div>
               </KPanel>
+
+              <KPanel title={T2("Vendor Requirement")} icon="users" bodyPad={0} style={{marginTop:16}}>
+                <div style={{padding:"12px"}}>
+                  {svcVendorsErr&&(
+                    <KBanner toneName="danger" icon="alert" title={T2("Could not load Vendors")} sub={svcVendorsErr} compact style={{marginBottom:10}} />
+                  )}
+                  {svcVendors===null&&<div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,fontStyle:"italic"}}>{T2("Loading…")}</div>}
+                  {svcVendors!==null&&svcVendors.length===0&&!svcVendorsErr&&(
+                    <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.textMuted,fontStyle:"italic"}}>
+                      {T2("No vendors set up yet — ask an admin to add one under Access Manager → Masters → Service Manpower Baselines → Vendors.")}
+                    </div>
+                  )}
+                  {svcVendors!==null&&svcVendors.length>0&&(
+                    <VendorRequirementPanel key={selected.id} vendors={svcVendors} reqsForEvent={vendorReqs[selected.id]||{}} T2={T2}
+                      onAdd={(vendorId)=>addVendorReq(selected.id, vendorId)}
+                      onCommitField={(vendorId,field,value)=>updateVendorReqField(selected.id, vendorId, field, value)}
+                      onRemove={(vendorId)=>removeVendorReq(selected.id, vendorId)} />
+                  )}
+                </div>
+              </KPanel>
+              </>
             )}
           </div>
         );
