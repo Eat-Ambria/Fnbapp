@@ -1205,7 +1205,13 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   useEffect(()=>{
     if(tab!=="analytics") return;
     const aEvs=safeArr(events);
-    const targetDate=analyticsDate||(analyticsEvId&&analyticsEvId!=="__combined"?aEvs.find(e=>e.id===analyticsEvId)?.date:null)||[...new Set(aEvs.map(e=>e.date))].sort().reverse()[0];
+    // Analytics looks up past events (see the historicalKt comment above) —
+    // picking the single latest date in the WHOLE table as a fallback could
+    // land on a function booked years out that has no cooking data yet, so
+    // prefer today-or-the-most-recent-past date first.
+    const aDatesDesc=[...new Set(aEvs.map(e=>e.date))].sort().reverse();
+    const aPastOrToday=aDatesDesc.filter(d=>d<=TODAY);
+    const targetDate=analyticsDate||(analyticsEvId&&analyticsEvId!=="__combined"?aEvs.find(e=>e.id===analyticsEvId)?.date:null)||aPastOrToday[0]||aDatesDesc[aDatesDesc.length-1];
     if(!targetDate) return;
     const dateEvIds=aEvs.filter(e=>e.date===targetDate).map(e=>e.id);
     fetchHistoricalKt(dateEvIds,"__combined_"+targetDate);
@@ -7483,7 +7489,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         const ktA={...historicalKt,...kt};
         const allEvs=[...todayEvs,...tomorrowEvs,...evList.filter(e=>e.date!==TODAY&&e.date!==TOMORROW)];
         const uniqueDates=[...new Set(allEvs.map(e=>e.date))].sort().reverse();
-        const selDate=analyticsDate||uniqueDates[0]||TODAY;
+        // Default to today (or the most recent past date), never the
+        // farthest-out future booking — picking the max date here once
+        // defaulted Analytics open onto a function years away with no
+        // cooking data yet (see the historicalKt comment above this tab).
+        const pastOrToday=uniqueDates.filter(d=>d<=TODAY);
+        const selDate=analyticsDate||pastOrToday[0]||uniqueDates[uniqueDates.length-1]||TODAY;
         const combKey="__combined_"+selDate;
         const hasCombined=ktA[combKey]&&Object.keys(ktA[combKey]).length>0;
         const dateEvs=allEvs.filter(e=>e.date===selDate);

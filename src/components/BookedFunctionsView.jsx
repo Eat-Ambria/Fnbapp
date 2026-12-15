@@ -475,7 +475,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
                   </button>
                   <button onClick={function(){ openMenuPrint(ev); }} title={T2("Print Menu")}
                     style={{ flex: 1, padding: "9px 10px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                    🖨 {T2("Menu")}
+                    🖨 {T2("Print")}
                   </button>
                 </div>
               </div>

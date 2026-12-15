@@ -752,8 +752,13 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
               const eid = emp.staff_id||emp.staffListId||emp.id;
               const sid = selEmp && (selEmp.staff_id||selEmp.staffListId||selEmp.id);
               const isEdit = !!sid && sid===eid;
+              // Supabase-loaded staff only carry is_active, not active (the
+              // header's own "active staff" count above already reads
+              // is_active) — read the same field here so a synced staff
+              // member doesn't show as greyed-out/inactive by default.
+              const isActive = emp.is_active !== false;
               return (
-                <div key={eid||i} style={{background:C.surface,border:`1px solid ${isEdit?C.wine:C.border}`,borderRadius:10,padding:"11px 13px",opacity:emp.active?1:.65}}>
+                <div key={eid||i} style={{background:C.surface,border:`1px solid ${isEdit?C.wine:C.border}`,borderRadius:10,padding:"11px 13px",opacity:isActive?1:.65}}>
                   {isEdit&&editEmpForm ? (
                     <div>
                       <div style={{fontSize:12,fontWeight:600,color:C.text,marginBottom:8}}>Edit — {emp.name}</div>
@@ -827,7 +832,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
                         <div style={{display:"flex",gap:6,flexShrink:0}}>
                           <button onClick={()=>{setSelEmp(emp);setEditEmpForm({name:emp.name,name_hi:emp.name_hi||transliterateName(emp.name||""),joining:emp.joining,role:emp.role,section:emp.section,section_hi:emp.section_hi||sectionHiMap[emp.section]||""});setEditPhotoFile(null);setEditPhotoPreview(emp.photo_url||null);}} style={{padding:"6px 12px",borderRadius:8,background:C.bg,border:`1px solid ${C.border}`,fontSize:10,cursor:"pointer",color:C.text}}>Edit</button>
                           {(currentUser?.role==='admin')&&<button onClick={()=>{setResetPinTarget({staff_id:emp.id||emp.staff_id||emp.staffListId,name:emp.name});setResetPinValue("");setResetPinError("");}} style={{padding:"6px 12px",borderRadius:8,background:C.bg,border:`1px solid ${C.border}`,fontSize:10,cursor:"pointer",color:C.text}}>🔑 PIN</button>}
-                          <button onClick={()=>{var eid=emp.id||emp.staff_id||emp.staffListId;var toggled=!emp.active;setEmpDb(p=>p.map(e=>(e.id||e.staff_id||e.staffListId)!==eid?e:{...e,active:toggled,is_active:toggled}));if(syncToServer)syncToServer('upsert',{...emp,active:toggled,is_active:toggled});}} style={{padding:"6px 12px",borderRadius:8,fontSize:10,cursor:"pointer",border:"none",background:emp.active?C.greenBg:C.redBg,color:emp.active?C.green:C.red}}>{emp.active?T2("Active"):T2("Off")}</button>
+                          <button onClick={()=>{var eid=emp.id||emp.staff_id||emp.staffListId;var toggled=!isActive;setEmpDb(p=>p.map(e=>(e.id||e.staff_id||e.staffListId)!==eid?e:{...e,active:toggled,is_active:toggled}));if(syncToServer)syncToServer('upsert',{...emp,active:toggled,is_active:toggled});}} style={{padding:"6px 12px",borderRadius:8,fontSize:10,cursor:"pointer",border:"none",background:isActive?C.greenBg:C.redBg,color:isActive?C.green:C.red}}>{isActive?T2("Active"):T2("Off")}</button>
                           <button onClick={()=>setDeleteConfirm(emp)} style={{padding:"6px 10px",borderRadius:8,fontSize:10,cursor:"pointer",border:`1px solid ${C.redBorder}`,background:C.redBg,color:C.red}}>🗑</button>
                         </div>
                       </div>

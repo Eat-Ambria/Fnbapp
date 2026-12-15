@@ -2167,6 +2167,9 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
               </Card>
             );
           })}
+          {selEvs.every(ev=>!safeArr(ev.menu).some(d=>sectionForDish(d)==="Fruits"))&&(
+            <div style={{textAlign:"center",padding:24,background:C.surface,borderRadius:12,border:`1px solid ${C.border}`,color:C.muted,fontSize:12}}>{T2("No fruits on this date's functions")}</div>
+          )}
         </div>
       )}
 
