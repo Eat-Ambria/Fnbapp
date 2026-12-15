@@ -65,6 +65,12 @@ function ClosingView({ events, lang="en", currentUser=null }) {
   const [closeSelDate, setCloseSelDate] = useState(null); // selected date on the calendar ("YYYY-MM-DD")
   const [closeSectionOpen, setCloseSectionOpen] = useState({}); // {catId: bool} — collapsible section state, default collapsed
   const [closeExcludeUI, setCloseExcludeUI] = useState(false); // event-level "don't affect ordering" toggle (derived from any row on load)
+  // Per-dish card collapse state. Undefined means "use the default for this
+  // dish's status" (collapsed to a one-line summary once closed, open while
+  // still pending) — only an explicit tap overrides that default, so newly
+  // closing a dish auto-collapses it without needing its id added here.
+  const [closeDishOpen, setCloseDishOpen] = useState({}); // {dishName: bool}
+  const [closeNotesOpen, setCloseNotesOpen] = useState({}); // {dishName: bool} — Notes field shown even though empty
 
   // Load production_closings for the selected event.
   useEffect(()=>{
@@ -112,6 +118,12 @@ function ClosingView({ events, lang="en", currentUser=null }) {
     if(!existingLocal){
       const val = patch[Object.keys(patch)[0]];
       if(val==='' || val==null || val===false) return;
+      // This save is about to turn a still-pending (collapsed-by-default-open)
+      // dish into a closed one, which would otherwise flip its card to the
+      // collapsed summary mid-edit — unmounting whatever the user was still
+      // typing into its other, not-yet-blurred fields. Pin it explicitly
+      // open first, synchronously, before the row's own state ever updates.
+      setCloseDishOpen(p=> p[dish]===undefined ? {...p,[dish]:true} : p);
     }
     setCloseSaving(p=>{const s=new Set(p);s.add(dish);return s;});
     try{
@@ -315,10 +327,19 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                 const isFuture = dt && dt > todayS;
                 const clickable = dt && !isFuture;
                 const shownEvs = isFuture ? [] : evs.slice(0,1);
+                // Phone width: a text chip (venue dot + guest name) has no
+                // room to breathe in a ~50px cell and was the actual source
+                // of the "janky" calendar — not the grid itself. Below it
+                // becomes a row of plain venue-colored dots (no text), which
+                // the day's own cell can always fit; .kh-calchips/.kh-caldots
+                // (theme.js) toggle which of the two renders, by viewport
+                // width, so this is CSS-only and needs no resize listener.
+                const dotEvs = isFuture ? [] : evs.slice(0,3);
+                const dotMore = isFuture ? 0 : evs.length - dotEvs.length;
                 return(
                   <div key={i} onClick={()=>{if(!clickable)return;setCloseSelDate(dt);setCloseEventId(null);}}
-                    className={clickable?"kh-calcell":undefined}
-                    style={{minHeight:68,padding:3,cursor:clickable?"pointer":"default",minWidth:0,
+                    className={`kh-calcellbox${clickable?" kh-calcell":""}`}
+                    style={{padding:3,cursor:clickable?"pointer":"default",minWidth:0,
                       borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                       opacity:cell.c?(isFuture?.5:1):.32}}>
                     <div style={{height:"100%",borderRadius:10,padding:"4px 5px",overflow:"hidden",
@@ -332,7 +353,7 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                           background:isToday?"#F2D9C8":"transparent",
                           color:isSel?K.sageText:isToday?K.gold:K.textBody}}>{cell.d}</span>
                       </div>
-                      <div style={{display:"flex",flexDirection:"column",gap:3}}>
+                      <div className="kh-calchips" style={{display:"flex",flexDirection:"column",gap:3}}>
                         {shownEvs.map(ev=>{
                           const vc = anaGp(ev.venue);
                           return(
@@ -351,6 +372,15 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                           <span style={{fontFamily:K.fontBody,fontSize:11,fontWeight:700,color:K.hdrMeta,paddingLeft:6}}>
                             +{evs.length-shownEvs.length} {T2("more")}
                           </span>
+                        )}
+                      </div>
+                      <div className="kh-caldots" style={{alignItems:"center",gap:3,height:7}}>
+                        {dotEvs.map(ev=>{
+                          const vc = anaGp(ev.venue);
+                          return <span key={ev.id} title={ev.guest||""} style={{width:5,height:5,borderRadius:"50%",background:vc.c,flexShrink:0,display:"block"}}/>;
+                        })}
+                        {dotMore>0 && (
+                          <span style={{fontFamily:K.fontBody,fontSize:8.5,fontWeight:700,color:K.hdrMeta,lineHeight:1}}>+{dotMore}</span>
                         )}
                       </div>
                     </div>
@@ -519,9 +549,46 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                     const notes = row?.notes || "";
                     const isSaving = closeSaving.has(dish);
                     const isClosed = !!row;
+                    // A closed dish defaults to a collapsed one-line summary
+                    // (87 dishes of full-height cards was the "huge" layout
+                    // this replaces); a still-pending dish defaults open,
+                    // since that's the one needing action. Either default is
+                    // just a fallback — an explicit tap always wins.
+                    const dishOpen = closeDishOpen[dish] ?? !isClosed;
+                    const notesOpen = closeNotesOpen[dish] ?? !!notes;
+                    const miniField = (label, value, field, placeholder, inputMode, step) => (
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{...type.label,fontSize:8.5,letterSpacing:".5px",color:K.hdrMeta,marginBottom:2}}>{T2(label)}</div>
+                        <input type="number" step={step} inputMode={inputMode}
+                          defaultValue={value??""}
+                          key={field+"-"+dish+"-"+(row?.id||"new")}
+                          onBlur={e=>saveClosing(dish, {[field]:e.target.value}, ctx)}
+                          placeholder={placeholder}
+                          style={{width:"100%",boxSizing:"border-box",padding:"6px 8px",borderRadius:8,border:`1px solid ${K.line}`,fontSize:13.5,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",fontFamily:K.fontBody,outline:"none",background:"#FFFFFF",height:30}}/>
+                      </div>
+                    );
+                    if (!dishOpen) {
+                      // Collapsed summary row — tap re-opens it for correction.
+                      return (
+                        <button key={dish} onClick={()=>setCloseDishOpen(p=>({...p,[dish]:true}))}
+                          className="kh-rip" onPointerDown={ripple}
+                          style={{width:"100%",display:"flex",alignItems:"center",gap:10,padding:"10px 12px",
+                            borderRadius:12,border:`1px solid ${K.okBorder}`,background:K.okBg,textAlign:"left",
+                            cursor:"pointer",fontFamily:K.fontBody}}>
+                          <span style={{color:K.ok,display:"flex",flexShrink:0}}><Icon name="check" size={15} strokeWidth={2.3}/></span>
+                          <span style={{flex:1,minWidth:0}}>
+                            <div style={{fontSize:13.5,fontWeight:700,color:K.hdrTitle,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{dishLabel(dish, lang)}</div>
+                            <div style={{fontSize:11.5,color:K.hdrMeta,marginTop:1,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                              {T2("Made")} {mkg??0} kg · {T2("Leftover")} {lkg??0} kg{notes?" 📝":""}
+                            </div>
+                          </span>
+                          <span style={{color:K.textFaint,flexShrink:0,display:"flex"}}><Icon name="chevronR" size={14} strokeWidth={2.1} style={{transform:"rotate(90deg)"}}/></span>
+                        </button>
+                      );
+                    }
                     return(
-                      <div key={dish} style={{borderRadius:14,border:`1px solid ${isClosed?K.okBorder:K.cardWarmLine}`,backgroundColor:isClosed?K.okBg:"#FFFFFF",boxShadow:K.shadowCard,overflow:"hidden"}}>
-                        <div style={{padding:"13px 14px 0",display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+                      <div key={dish} style={{borderRadius:12,border:`1px solid ${isClosed?K.okBorder:K.cardWarmLine}`,backgroundColor:isClosed?K.okBg:"#FFFFFF",boxShadow:K.shadowCard,padding:"10px 12px"}}>
+                        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8,marginBottom:8}}>
                           {/* minWidth:0 (not a fixed 180) lets the dish name
                               actually shrink/wrap instead of permanently
                               squeezing the status badge beside it into less
@@ -529,49 +596,43 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                               what was clipping "Closed" down to a bare "C"
                               against this card's own overflow:hidden. */}
                           <div style={{flex:1,minWidth:0}}>
-                            <div style={{fontSize:14.5,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle}}>{dishLabel(dish, lang)}</div>
-                            {planKg!=null && <div style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12,color:K.brandText,background:K.brandBg,border:`1px solid ${K.brandBorder}`,borderRadius:K.rPill,padding:"3px 10px",marginTop:5,fontWeight:600}}>🎯 {T2("Planned")}: {planKg} kg</div>}
+                            <div style={{fontSize:13.5,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{dishLabel(dish, lang)}</div>
+                            {planKg!=null && <div style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:10.5,color:K.brandText,background:K.brandBg,border:`1px solid ${K.brandBorder}`,borderRadius:K.rPill,padding:"2px 8px",marginTop:4,fontWeight:600}}>🎯 {planKg} kg</div>}
                           </div>
-                          <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,flexShrink:0,whiteSpace:"nowrap",color:isSaving?K.warn:isClosed?K.ok:K.textFaint}}>{isSaving?<><Icon name="refresh" size={13} strokeWidth={2.1}/>{T2("Saving")}…</>:isClosed?<><Icon name="check" size={13} strokeWidth={2.3}/>{T2("Closed")}</>:null}</div>
+                          <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
+                            <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:11,fontWeight:700,whiteSpace:"nowrap",color:isSaving?K.warn:isClosed?K.ok:K.textFaint}}>{isSaving?<><Icon name="refresh" size={12} strokeWidth={2.1}/>{T2("Saving")}…</>:isClosed?<><Icon name="check" size={12} strokeWidth={2.3}/>{T2("Closed")}</>:null}</div>
+                            {isClosed && (
+                              <button onClick={()=>setCloseDishOpen(p=>({...p,[dish]:false}))} aria-label={T2("Collapse")}
+                                style={{display:"flex",color:K.textFaint,background:"none",border:"none",cursor:"pointer",padding:2}}>
+                                <Icon name="chevronR" size={13} strokeWidth={2.1} style={{transform:"rotate(-90deg)"}}/>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div style={{padding:"10px 14px 14px",display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,alignItems:"end"}}>
-                          <div>
-                            <div style={{...type.label,fontSize:10.5,color:K.hdrMeta,marginBottom:6}}>{T2("Made kg")}</div>
-                            <input type="number" step="0.1" inputMode="decimal"
-                              defaultValue={mkg??""}
-                              key={"mkg-"+dish+"-"+(row?.id||"new")}
-                              onBlur={e=>saveClosing(dish, {made_kg:e.target.value}, ctx)}
-                              placeholder="0"
-                              style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:`1px solid ${K.line}`,fontSize:15,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",fontFamily:K.fontBody,outline:"none",background:"#FFFFFF",minHeight:38}}/>
-                          </div>
-                          <div>
-                            <div style={{...type.label,fontSize:10.5,color:K.hdrMeta,marginBottom:6}}>{T2("Leftover kg")}</div>
-                            <input type="number" step="0.1" inputMode="decimal"
-                              defaultValue={lkg??""}
-                              key={"lkg-"+dish+"-"+(row?.id||"new")}
-                              onBlur={e=>saveClosing(dish, {leftover_kg:e.target.value}, ctx)}
-                              placeholder="0"
-                              style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:`1px solid ${K.line}`,fontSize:15,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",fontFamily:K.fontBody,outline:"none",background:C.surface,minHeight:38}}/>
-                          </div>
-                          <div>
-                            <div style={{...type.label,fontSize:10.5,color:K.hdrMeta,marginBottom:6}}>{T2("Pcs (opt.)")}</div>
-                            <input type="number" step="1" inputMode="numeric"
-                              defaultValue={lpcs??""}
-                              key={"lpcs-"+dish+"-"+(row?.id||"new")}
-                              onBlur={e=>saveClosing(dish, {leftover_pcs:e.target.value}, ctx)}
-                              placeholder="0"
-                              style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:`1px solid ${K.line}`,fontSize:15,fontWeight:700,color:K.text,fontVariantNumeric:"tabular-nums",fontFamily:K.fontBody,outline:"none",background:"#FFFFFF",minHeight:38}}/>
-                          </div>
-                          <div style={{gridColumn:"1 / -1"}}>
-                            <div style={{...type.label,fontSize:10.5,color:K.hdrMeta,marginBottom:6}}>{T2("Notes")}</div>
+                        <div style={{display:"flex",alignItems:"flex-end",gap:6}}>
+                          {miniField("Made", mkg, "made_kg", "kg", "decimal", "0.1")}
+                          {miniField("Left.", lkg, "leftover_kg", "kg", "decimal", "0.1")}
+                          {miniField("Pcs", lpcs, "leftover_pcs", "—", "numeric", "1")}
+                          {!notesOpen && (
+                            <button onClick={()=>setCloseNotesOpen(p=>({...p,[dish]:true}))}
+                              style={{flexShrink:0,display:"flex",alignItems:"center",gap:4,padding:"0 9px",height:30,
+                                borderRadius:8,border:`1px dashed ${K.idleBorder}`,background:K.idleBg,color:K.hdrMeta,
+                                fontSize:10.5,fontWeight:700,whiteSpace:"nowrap",cursor:"pointer",fontFamily:K.fontBody}}>
+                              + {T2("Note")}
+                            </button>
+                          )}
+                        </div>
+                        {notesOpen && (
+                          <div style={{marginTop:8}}>
+                            <div style={{...type.label,fontSize:8.5,letterSpacing:".5px",color:K.hdrMeta,marginBottom:2}}>{T2("Notes")}</div>
                             <input type="text"
                               defaultValue={notes}
                               key={"nts-"+dish+"-"+(row?.id||"new")}
                               onBlur={e=>saveClosing(dish, {notes:e.target.value}, ctx)}
                               placeholder={T2("optional")}
-                              style={{width:"100%",padding:"10px 12px",borderRadius:10,border:`1px solid ${K.line}`,fontSize:13.5,color:K.text,background:"#FFFFFF",boxSizing:"border-box",fontFamily:K.fontBody,outline:"none"}}/>
+                              style={{width:"100%",padding:"8px 10px",borderRadius:8,border:`1px solid ${K.line}`,fontSize:13,color:K.text,background:"#FFFFFF",boxSizing:"border-box",fontFamily:K.fontBody,outline:"none"}}/>
                           </div>
-                        </div>
+                        )}
                       </div>
                     );
                   })}</div>)}
