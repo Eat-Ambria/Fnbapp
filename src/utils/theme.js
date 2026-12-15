@@ -519,6 +519,17 @@ const KITCHEN_CSS = `
    their own background on the child, which sits above this. */
 .kh-calcell:hover { background: ${K.sageBg}; }
 
+/* Shared touch-target floor. min-width/min-height are a different property
+   than an element's own inline width/height, so this floors the box at 40px
+   without needing to touch any of the inline sizes it's added alongside. */
+.kh-tapmin {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* Production planning: the column heads and the dish rows under them share one
    grid template, so a column cannot drift away from the heading that names it.
    Below 720px the heads go and the row stacks - four columns in a phone's

@@ -1060,8 +1060,10 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   </div>
                   {isAdmin&&<div style={{display:"flex",gap:6,marginTop:8}}>
                     <button onClick={()=>{setVehForm({id:veh.id,name:veh.name,icon:veh.icon||"🚛",type:veh.type||"dry",note:veh.note||"",base_location:veh.base_location||"AP Kitchen"});setEditVehId(veh.id);setShowAddVeh(true);}}
+                      className="kh-tapmin"
                       style={{padding:"4px 10px",borderRadius:8,background:C.bg,border:`1px solid ${C.border}`,color:C.muted,fontSize:11,cursor:"pointer"}}>✏ {T2("Edit")}</button>
                     <button onClick={()=>{if(confirm(T2("Delete")+' '+veh.name+'?'))deleteVehicle(veh.id);}}
+                      className="kh-tapmin"
                       style={{padding:"4px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,cursor:"pointer"}}>🗑</button>
                   </div>}
                 </div>

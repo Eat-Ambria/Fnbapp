@@ -311,12 +311,12 @@ function ClosingView({ events, lang="en", currentUser=null }) {
               <div style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
                 {T2(MO_N[closeCalMo])} {closeCalYr}
               </div>
-              <button onClick={prevMo} className="kh-calnav" aria-label={T2("Previous month")}
+              <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
                 style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                   cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                 <Icon name="chevronL" size={15} strokeWidth={2.1} />
               </button>
-              <button onClick={nextMo} className="kh-calnav" aria-label={T2("Next month")}
+              <button onClick={nextMo} className="kh-calnav kh-tapmin" aria-label={T2("Next month")}
                 style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                   cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                 <Icon name="chevronR" size={15} strokeWidth={2.1} />

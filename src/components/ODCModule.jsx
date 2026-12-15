@@ -513,7 +513,7 @@ function ODCModule({ events=[], lang="en", currentUser=null, checklistsCfg=null 
               const pct = phasePct(selEvId, ph);
               const active = phase === ph;
               return (
-                <button key={ph} onClick={() => setPhase(ph)}
+                <button key={ph} onClick={() => setPhase(ph)} className="kh-tapmin"
                   style={{padding:"7px 14px",borderRadius:20,fontSize:11,fontWeight:active?600:400,cursor:"pointer",
                     background:active?m.color:"transparent",color:active?"#fff":C.muted,
                     border:`1.5px solid ${active?m.color:C.border}`,display:"flex",alignItems:"center",gap:4}}>

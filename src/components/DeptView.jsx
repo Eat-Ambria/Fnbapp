@@ -661,7 +661,7 @@ function VendorRequirementPanel({vendors, reqsForEvent, onAdd, onCommitField, on
                   <div style={{fontFamily:K.fontBody,fontSize:12.5,fontWeight:700,color:K.text}}>{vendor?vendor.name:T2("Unknown vendor")}</div>
                   {vendor&&vendor.contact_number&&<div style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted}}>📞 {vendor.contact_number}</div>}
                 </div>
-                <button type="button" onClick={()=>onRemove(row.vendor_id)} title={T2("Remove vendor")}
+                <button type="button" onClick={()=>onRemove(row.vendor_id)} title={T2("Remove vendor")} className="kh-tapmin"
                   style={{width:24,height:24,borderRadius:999,border:`1px solid ${K.line}`,background:K.surfaceAlt,color:K.textMuted,fontSize:12,flexShrink:0}}>✕</button>
               </div>
               <div style={{display:"flex",gap:18,flexWrap:"wrap"}}>

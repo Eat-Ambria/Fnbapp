@@ -1280,10 +1280,10 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
             <div style={{...type.sectionHead,fontSize:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:8}}>
               {calView==="week" ? wkTitle : `${T2(MO_FULL[calMo])} ${calYr}`}
             </div>
-            <button onClick={calView==="week"?wkPrev:calPrev} className="kh-calnav" aria-label={T2("Previous")} style={navBtn}>
+            <button onClick={calView==="week"?wkPrev:calPrev} className="kh-calnav kh-tapmin" aria-label={T2("Previous")} style={navBtn}>
               <Icon name="chevronL" size={15} strokeWidth={2.1}/>
             </button>
-            <button onClick={calView==="week"?wkNext:calNext} className="kh-calnav" aria-label={T2("Next")} style={navBtn}>
+            <button onClick={calView==="week"?wkNext:calNext} className="kh-calnav kh-tapmin" aria-label={T2("Next")} style={navBtn}>
               <Icon name="chevronR" size={15} strokeWidth={2.1}/>
             </button>
             <button onClick={goToday} className="kh-calnav"

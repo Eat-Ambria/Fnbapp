@@ -934,15 +934,15 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
             </div>
             <div style={{padding:"18px 24px"}}>
               {!isNarrowScreens&&(
-                <div style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
+                <div style={{display:"grid",gridTemplateColumns:"92px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
                   <span></span><span>{T2("Icon")}</span><span>{T2("Label")}</span><span>{T2("Group")}</span><span>{T2("Visible")}</span><span></span>
                 </div>
               )}
               <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
                 {screenItems.map(function(it,idx){
                   var isBuiltin = !!(SCREEN_PERMISSIONS_DEFAULT[it.screen_key]);
-                  var moveUp = <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>;
-                  var moveDown = <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>;
+                  var moveUp = <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} className="kh-tapmin" style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>;
+                  var moveDown = <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} className="kh-tapmin" style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>;
                   var iconInput = <input value={it.icon} onChange={function(e){updateScreenItem(idx,{icon:e.target.value});}} maxLength={4} style={{...fld,minHeight:34,padding:"6px",textAlign:"center",fontSize:16}}/>;
                   var labelInput = <div><input value={it.label} onChange={function(e){updateScreenItem(idx,{label:e.target.value});}} style={{...fld,minHeight:34,padding:"6px 10px",width:"100%",boxSizing:"border-box"}}/>{!isBuiltin&&<div style={{fontSize:9,color:C.faint,marginTop:2}}>{it.screen_key}</div>}</div>;
                   var groupInput = <input value={it.group} onChange={function(e){updateScreenItem(idx,{group:e.target.value});}} placeholder={T2("(ungrouped)")} style={{...fld,minHeight:34,padding:"6px 10px",width:"100%",boxSizing:"border-box"}}/>;
@@ -964,7 +964,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                     );
                   }
                   return (
-                    <div key={it.screen_key} style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,alignItems:"center",padding:"8px 4px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
+                    <div key={it.screen_key} style={{display:"grid",gridTemplateColumns:"92px 40px 1fr 1fr 70px 90px",gap:8,alignItems:"center",padding:"8px 4px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
                       <div style={{display:"flex",gap:3}}>{moveUp}{moveDown}</div>
                       {iconInput}
                       {labelInput}

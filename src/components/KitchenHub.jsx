@@ -6448,12 +6448,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     <div style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
                       {T2(MO_FULL[planCalMo])} {planCalYr}
                     </div>
-                    <button onClick={prevMo} className="kh-calnav" aria-label={T2("Previous month")}
+                    <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
                       style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                         cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                       <Icon name="chevronL" size={15} strokeWidth={2.1} />
                     </button>
-                    <button onClick={nextMo} className="kh-calnav" aria-label={T2("Next month")}
+                    <button onClick={nextMo} className="kh-calnav kh-tapmin" aria-label={T2("Next month")}
                       style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                         cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                       <Icon name="chevronR" size={15} strokeWidth={2.1} />
@@ -7597,7 +7597,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,
                     padding:"16px 20px",flexWrap:"wrap"}}>
                     <div style={{display:"flex",alignItems:"center",gap:10}}>
-                      <button onClick={prevMo} className="kh-calnav" aria-label={T2("Previous month")}
+                      <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
                         style={{width:32,height:32,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                           cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                         <Icon name="chevronL" size={15} strokeWidth={2.1}/>
@@ -7605,7 +7605,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       <div style={{...type.sectionHead,fontSize:21,color:K.hdrTitle,minWidth:168,textAlign:"center"}}>
                         {T2(MO_N[calMo])} {calYr}
                       </div>
-                      <button onClick={nextMo} className="kh-calnav" aria-label={T2("Next month")}
+                      <button onClick={nextMo} className="kh-calnav kh-tapmin" aria-label={T2("Next month")}
                         style={{width:32,height:32,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                           cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                         <Icon name="chevronR" size={15} strokeWidth={2.1}/>
