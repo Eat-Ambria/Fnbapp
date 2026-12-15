@@ -5,7 +5,7 @@
 // moved out to its own sidebar screen/permission so access to it can be
 // granted independently of the rest of Kitchen Hub (see
 // SCREEN_PERMISSIONS_DEFAULT.production_closing in data/permissions.js).
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { pinnedDeptForDish } from '../data/salesConfig.js';
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
@@ -57,6 +57,20 @@ function ClosingView({ events, lang="en", currentUser=null }) {
   const allowedCatIds = isSectionUser ? (hasCats ? userCats : null) : null;
 
   const [closeEventId, setCloseEventId] = useState(null); // eventId whose closing is being edited
+  // On a narrow (single-column) container, the day's function list and its
+  // detail are stacked in DOM order, so a busy day means scrolling past
+  // every other card before reaching the one just tapped — looking like the
+  // wrong function's detail had appeared out of nowhere. On a wide
+  // container the rail and the detail already sit side by side, so this is
+  // a no-op there (nothing to scroll to).
+  const detailRef = useRef(null);
+  useEffect(()=>{
+    if(!closeEventId) return;
+    const id = requestAnimationFrame(()=>{
+      detailRef.current?.scrollIntoView({behavior:"smooth", block:"nearest"});
+    });
+    return ()=>cancelAnimationFrame(id);
+  }, [closeEventId]);
   const [closeRows, setCloseRows] = useState({}); // {dishName: production_closings row} for closeEventId
   const [planRows, setPlanRows] = useState({}); // {dishName: target_yield_kg} for closeEventId
   const [closeSaving, setCloseSaving] = useState(new Set()); // dish names currently saving
@@ -353,7 +367,12 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                           background:isToday?"#F2D9C8":"transparent",
                           color:isSel?K.sageText:isToday?K.gold:K.textBody}}>{cell.d}</span>
                       </div>
-                      <div className="kh-calchips" style={{display:"flex",flexDirection:"column",gap:3}}>
+                      {/* display is CSS-only (.kh-calchips/.kh-caldots in theme.js,
+                          toggled by viewport width) — an inline display here would
+                          outrank that media query and defeat the toggle, which is
+                          exactly what was showing both the chip AND the dots at once
+                          on phone. */}
+                      <div className="kh-calchips" style={{flexDirection:"column",gap:3}}>
                         {shownEvs.map(ev=>{
                           const vc = anaGp(ev.venue);
                           return(
@@ -435,7 +454,7 @@ function ClosingView({ events, lang="en", currentUser=null }) {
           )}
           </div>{/* end .kh-an-rail */}
 
-          <div className="kh-an-below">
+          <div className="kh-an-below" ref={detailRef}>
           {!selEv && (
             <div className="kh-cardart-sm" style={{padding:"28px 20px",textAlign:"center",backgroundColor:K.brandSoft,
               border:`1px solid ${K.brandBorder}`,borderRadius:20,boxShadow:K.shadowCard}}>
