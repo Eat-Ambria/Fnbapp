@@ -86,7 +86,6 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   var [range, setRange] = useState({ from: null, to: null });
   var [venue, setVenue] = useState('all');
   var [salesKey, setSalesKey] = useState('all');
-  var [includeCancelled, setIncludeCancelled] = useState(true);
   var [pkgFilter, setPkgFilter] = useState(null);
   var [fyOffset, setFyOffset] = useState(0); // 0 = the FY containing today
   // Which FY+filter combination the user explicitly clicked "Compute" for —
@@ -164,16 +163,21 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   // venue/sales-person/cancelled/package filters but over its OWN financial-
   // year date range instead of the page's From/To `range` filter.
   function matchesCommonFilters(e) {
+    // Possibly-cancelled (flagged missing from the LMS sync) functions are
+    // dropped from every report entirely rather than offered as an optional
+    // include/exclude toggle. The underlying events row is untouched --
+    // auto-delete on this signal is still permanently disabled (see
+    // lms-sync/index.ts) -- this just keeps it off the figures.
+    if (e.lms_missing_since) return false;
     if (venue !== 'all' && e.venue !== venue) return false;
     if (salesKey !== 'all' && salesPersonBucket(e).key !== salesKey) return false;
-    if (!includeCancelled && e.lms_missing_since) return false;
     if (pkgFilter && (resolvePkgName(e.menu_package || e.menuPackage) || T2('No package')) !== pkgFilter) return false;
     return true;
   }
 
   var filtered = useMemo(function () {
     return dateFiltered.filter(matchesCommonFilters);
-  }, [dateFiltered, venue, salesKey, includeCancelled, pkgFilter, T2]);
+  }, [dateFiltered, venue, salesKey, pkgFilter, T2]);
 
   var totalPlates = useMemo(function () {
     return filtered.reduce(function (s, e) { return s + (+e.pax || 0); }, 0);
@@ -228,7 +232,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       if (e.date < fyBounds.from || e.date > fyBounds.to) return false;
       return matchesCommonFilters(e);
     });
-  }, [allEvents, fyBounds, venue, salesKey, includeCancelled, pkgFilter, T2]);
+  }, [allEvents, fyBounds, venue, salesKey, pkgFilter, T2]);
 
   // Only an event whose Items tab was opened has real placement data to diff
   // against its package baseline — same rule as the function list's own
@@ -238,7 +242,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return fySectionAllEvents.filter(function (e) { return e.event_items_initialized; });
   }, [fySectionAllEvents]);
 
-  var fyKey = [fyBounds.from, fyBounds.to, venue, salesKey, includeCancelled, pkgFilter].join('|');
+  var fyKey = [fyBounds.from, fyBounds.to, venue, salesKey, pkgFilter].join('|');
   var fyConsented = fyConsentKey === fyKey;
   var fyUnderThreshold = fySectionDiffableEvents.length <= FY_AUTO_FETCH_LIMIT;
   var fyShouldFetch = fyUnderThreshold || fyConsented;
@@ -352,7 +356,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     });
   }, [sortedList, searchQuery]);
 
-  useEffect(function () { setPage(0); }, [venue, salesKey, includeCancelled, pkgFilter, range.from, range.to, searchQuery]);
+  useEffect(function () { setPage(0); }, [venue, salesKey, pkgFilter, range.from, range.to, searchQuery]);
 
   var pageCount = Math.max(1, Math.ceil(searchedList.length / PAGE_SIZE));
   var safePage = Math.min(page, pageCount - 1);
@@ -729,10 +733,6 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
             <option value="all">{T2('All sales people')}</option>
             {salesOptions.map(function (o) { return <option key={o.key} value={o.key}>{o.label}</option>; })}
           </select>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, color: K.textBody, cursor: "pointer" }}>
-            <input type="checkbox" checked={includeCancelled} onChange={function (e) { setIncludeCancelled(e.target.checked); }} />
-            {T2('Include possibly-cancelled')}
-          </label>
           {pkgFilter && (
             <button onClick={function () { setPkgFilter(null); }}
               style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 999, border: "1px solid " + K.accentBorder, background: K.accentSoft, color: K.accent, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
@@ -781,7 +781,6 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                           onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
                           <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.text, fontWeight: 600 }}>
                             {e.guest || T2('Function')}
-                            {e.lms_missing_since && <span style={{ marginLeft: 7 }}><KPill toneName="danger" size="sm">{T2('Possibly cancelled')}</KPill></span>}
                           </td>
                           <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{e.venue || ''}</td>
                           <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{e.pax || 0}</td>
@@ -843,7 +842,6 @@ function EventReportOverlay({ event, report, loading, failed, T2, onClose }) {
               <span>{event.pax || 0} {T2('pax')}</span>
               <span>{sp.label}</span>
             </div>
-            {event.lms_missing_since && <div style={{ marginTop: 8 }}><KPill toneName="danger" size="sm">{T2('Possibly cancelled (LMS)')}</KPill></div>}
           </div>
           <button onClick={onClose} style={{ background: "transparent", border: "none", cursor: "pointer", color: K.textMuted, padding: 4 }}>
             <Icon name="close" size={18} strokeWidth={2} />

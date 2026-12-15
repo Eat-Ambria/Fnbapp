@@ -147,8 +147,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     }
     setLmsSyncing(false);
   }
+  // Possibly-cancelled (flagged missing from the LMS sync) functions are
+  // dropped from every Dashboard list/calendar entirely rather than shown
+  // with a badge. The underlying events row is untouched -- auto-delete on
+  // this signal is still permanently disabled (see lms-sync/index.ts) -- so
+  // this only hides it from the UI; nothing is destroyed.
   const safeEvs = useMemo(function(){
-    return Array.isArray(events)?events.filter(e=>e&&typeof e.date==="string"&&e.date.length===10):NO_EVS;
+    return Array.isArray(events)?events.filter(e=>e&&typeof e.date==="string"&&e.date.length===10&&!e.lms_missing_since):NO_EVS;
   }, [events]);
   const today = new Date(); today.setHours(0,0,0,0);
   const todayStr = TODAY;
@@ -1510,12 +1515,6 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="users" size={13} strokeWidth={1.9}/>{ev.pax} {T2("pax")}</span>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="building" size={13} strokeWidth={1.9}/>{ev.venue||"—"}</span>
                             </div>
-                            {ev.lms_missing_since&&(
-                              <div title={T2("Missing from LMS since")+' '+new Date(ev.lms_missing_since).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+'. '+T2("Confirm in LMS, then delete here if it's really cancelled.")}
-                                style={{marginTop:6}}>
-                                <span style={badgeStyle(K.danger,K.dangerBg,K.dangerBorder)}>⚠ {T2("Possibly cancelled (LMS)")}</span>
-                              </div>
-                            )}
                           </div>
                           <span style={{flexShrink:0,padding:"4px 10px",borderRadius:8,fontFamily:K.fontBody,
                             fontSize:10.5,fontWeight:700,letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{(VP[ev.venue]||{}).code||"EV"}</span>
@@ -1576,17 +1575,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                         {ev.venue}{ev.venue==="Outdoor Catering (ODC)"?" — "+(ev.odc_location||"Location TBD"):""} · {ev.time} · {describeEventMenu(ev)}
                       </span>
                     </div>
-                    {(ev.lms_source||ev.external_caterer||ev.special||ev.lms_missing_since)&&(
+                    {(ev.lms_source||ev.external_caterer||ev.special)&&(
                       <div style={{display:"flex",gap:7,flexWrap:"wrap",alignItems:"center",marginTop:7}}>
                         {ev.lms_source&&<span style={badgeStyle(K.hdrMeta,"#FFFFFF",K.cardWarmLine)}>LMS</span>}
                         {ev.external_caterer&&<span style={badgeStyle(K.warn,K.warnBg,K.warnBorder)}>{ev.external_caterer_name||T2("External caterer")}</span>}
                         {ev.special&&<span style={{display:"inline-flex",alignItems:"center",gap:6,
                           fontFamily:K.fontBody,fontSize:12,color:K.danger}}>
                           <Icon name="alert" size={13} strokeWidth={2}/>{ev.special}</span>}
-                        {ev.lms_missing_since&&(
-                          <span title={T2("Missing from LMS since")+' '+new Date(ev.lms_missing_since).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+'. '+T2("Confirm in LMS, then delete here if it's really cancelled.")}
-                            style={badgeStyle(K.danger,K.dangerBg,K.dangerBorder)}>⚠ {T2("Possibly cancelled (LMS)")}</span>
-                        )}
                       </div>
                     )}
                   </div>
@@ -1702,12 +1697,6 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                     </div>
                     <div style={{marginTop:3,fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,
                       overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{describeEventMenu(ev)}</div>
-                    {ev.lms_missing_since&&(
-                      <div title={T2("Missing from LMS since")+' '+new Date(ev.lms_missing_since).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+'. '+T2("Confirm in LMS, then delete here if it's really cancelled.")}
-                        style={{marginTop:4}}>
-                        <span style={badgeStyle(K.danger,K.dangerBg,K.dangerBorder)}>⚠ {T2("Possibly cancelled (LMS)")}</span>
-                      </div>
-                    )}
                   </div>
                   <div style={{textAlign:"right",flexShrink:0,fontFamily:K.fontBody}}>
                     <div style={{fontSize:13,fontWeight:600,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{ev.time}</div>
