@@ -1146,19 +1146,22 @@ const KITCHEN_CSS = `
 .kh-scope .kh-calcell { transition: background .14s ease; }
 .kh-scope .kh-calcell:hover { background: ${K.surfaceAlt} !important; }
 
-/* Closing-tab calendar on phone: a day cell is ~50px wide there, nowhere
-   near enough for a venue-name chip to read without overflowing — that
-   overflow, not the grid itself, was the "janky" mobile calendar. Below
-   680px each day switches to plain dots (no text) and shrinks a little,
-   since dots need far less vertical room than a chip. The grid itself
-   (7 columns, click-to-pick-a-date) is unchanged at every width. */
-.kh-scope .kh-calcellbox { min-height: 68px; }
-.kh-scope .kh-calchips { display: flex; }
-.kh-scope .kh-caldots { display: none; }
+/* Any day-grid calendar on phone (Closing, Dashboard, Kitchen Hub Planning
+   and Analytics all share this markup): a day cell is ~50px wide there,
+   nowhere near enough for a venue-name chip to read without overflowing —
+   that overflow, not the grid itself, was the "janky" mobile calendar.
+   Below 680px each day switches to plain dots (no text) and shrinks a
+   little, since dots need far less vertical room than a chip. The grid
+   itself (7 columns, click-to-pick-a-date) is unchanged at every width.
+   .ash-shell alongside .kh-scope since Dashboard's calendar isn't inside
+   a .kh-scope wrapper, only the top-level admin shell (see line ~257). */
+.kh-scope .kh-calcellbox, .ash-shell .kh-calcellbox { min-height: 68px; }
+.kh-scope .kh-calchips, .ash-shell .kh-calchips { display: flex; }
+.kh-scope .kh-caldots, .ash-shell .kh-caldots { display: none; }
 @media (max-width: 680px) {
-  .kh-scope .kh-calcellbox { min-height: 50px; }
-  .kh-scope .kh-calchips { display: none; }
-  .kh-scope .kh-caldots { display: flex; }
+  .kh-scope .kh-calcellbox, .ash-shell .kh-calcellbox { min-height: 50px; }
+  .kh-scope .kh-calchips, .ash-shell .kh-calchips { display: none; }
+  .kh-scope .kh-caldots, .ash-shell .kh-caldots { display: flex; }
 }
 
 /* Selects inside the SOP editors. The native control draws an OS arrow in an

@@ -6497,10 +6497,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         setPlanSelDate(dt); setPlanRangeEnd(null); setPlanEvId(makeCombinedId(dt));
                       }
                       const shownEvs = evs2.slice(0,1);
+                      // Phone width: a text chip (venue dot + guest name) has
+                      // no room to breathe in a ~50px cell — the actual
+                      // source of a janky mobile calendar, not the grid
+                      // itself. Below it becomes a row of plain venue-colored
+                      // dots (no text); .kh-calchips/.kh-caldots (theme.js)
+                      // toggle which renders, by viewport width, so this is
+                      // CSS-only and needs no resize listener.
+                      const dotEvs = evs2.slice(0,3);
+                      const dotMore = evs2.length-dotEvs.length;
                       return(
                         <div key={i} onClick={onClick}
-                          className={dt?"kh-calcell":undefined}
-                          style={{minHeight:68,padding:3,cursor:dt?"pointer":"default",minWidth:0,
+                          className={`kh-calcellbox${dt?" kh-calcell":""}`}
+                          style={{padding:3,cursor:dt?"pointer":"default",minWidth:0,
                             borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                             opacity:cell.c?1:.32}}>
                           {/* The selection is an inset tile, not a flooded cell:
@@ -6521,7 +6530,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 background:isToday?"#F2D9C8":"transparent",
                                 color:isSel?K.sageText:isToday?K.gold:K.textBody}}>{cell.d}</span>
                             </div>
-                            <div style={{display:"flex",flexDirection:"column",gap:3}}>
+                            <div className="kh-calchips" style={{flexDirection:"column",gap:3}}>
                               {shownEvs.map(ev=>{
                                 const vc = anaGp(ev.venue);
                                 return(
@@ -6541,6 +6550,13 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                   +{evs2.length-shownEvs.length} {T2("more")}
                                 </span>
                               )}
+                            </div>
+                            <div className="kh-caldots" style={{alignItems:"center",gap:3,height:7}}>
+                              {dotEvs.map(ev=>{
+                                const vc = anaGp(ev.venue);
+                                return <span key={ev.id} title={ev.guest||""} style={{width:5,height:5,borderRadius:"50%",background:vc.c,flexShrink:0,display:"block"}}/>;
+                              })}
+                              {dotMore>0 && (<span style={{fontFamily:K.fontBody,fontSize:8.5,fontWeight:700,color:K.hdrMeta,lineHeight:1}}>+{dotMore}</span>)}
                             </div>
                           </div>
                         </div>
@@ -7615,19 +7631,27 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       </div>
                     </div>
                   </div>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",background:"#F4F2EC",
+                  {/* minmax(0,1fr), not a bare 1fr — a bare 1fr track's min
+                      size defaults to its content's min-content width, so
+                      the last (Saturday) column was growing past its share
+                      and clipping off the right edge whenever a day's own
+                      content (the day-name header, or a row of dot tracker
+                      swatches) was wider than one-seventh of the available
+                      width. Every other calendar in this codebase already
+                      uses minmax(0,1fr) for this reason. */}
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",
                     borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
                     {DY.map(d=><div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:12,
                       fontWeight:600,color:K.hdrMeta,padding:"9px 0"}}>{T2(d)}</div>)}
                   </div>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)"}}>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
                     {cells2.map((cell,i)=>{const dt=cDate(cell);const evs2=dt?eod2(dt):[];const isT=dt===todayS;const isS=dt===selDate;
                       const vCols=[...new Set(evs2.map(e=>anaGp(e.venue).c))];
                       const hasTracked=evs2.some(e=>Object.keys(ktA[e.id]||{}).filter(k=>!k.startsWith("__")).length>0);
                       return(
                         <div key={i} onClick={()=>{if(!dt)return;setAnalyticsDate(dt);setAnalyticsEvId(null);setAnalyticsExp(new Set());}}
                           className={dt?"kh-calcell":undefined}
-                          style={{height:58,padding:4,cursor:dt?"pointer":"default",
+                          style={{height:58,padding:4,cursor:dt?"pointer":"default",minWidth:0,overflow:"hidden",
                             borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                             opacity:cell.c?1:.28}}>
                           {/* Inset tile, not a flooded cell: tracked days run in

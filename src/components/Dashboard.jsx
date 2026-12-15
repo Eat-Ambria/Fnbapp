@@ -1327,12 +1327,20 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
               const evs2=dt?evsOn(dt):[];
               const isT=dt===todayStr, isS=dt===sel;
               const shownEvs=evs2.slice(0,1);
+              // Phone width: a text chip (venue dot + guest name) has no
+              // room to breathe in a ~50px cell — the actual source of a
+              // janky mobile calendar, not the grid itself. Below it becomes
+              // a row of plain venue-colored dots (no text); .kh-calchips/
+              // .kh-caldots (theme.js) toggle which renders, by viewport
+              // width, so this is CSS-only and needs no resize listener.
+              const dotEvs=evs2.slice(0,3);
+              const dotMore=evs2.length-dotEvs.length;
               return(
                 <div key={i} onClick={()=>{if(dt)setSel(isS?null:dt);}}
                   onDoubleClick={()=>{if(dt)openAdd(dt);}}
-                  className={dt?"kh-calcell":undefined}
+                  className={`kh-calcellbox${dt?" kh-calcell":""}`}
                   title={dt?T2("Double-click to add a function"):undefined}
-                  style={{minHeight:86,padding:"8px 8px 6px",cursor:dt?"pointer":"default",minWidth:0,overflow:"hidden",
+                  style={{padding:"8px 8px 6px",cursor:dt?"pointer":"default",minWidth:0,overflow:"hidden",
                     borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                     background:isS?K.sageSel:isT?"#F8F0DC":"transparent",
                     opacity:cell.c?1:.32}}>
@@ -1348,13 +1356,20 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                         mark today without it. */}
                     {isT&&!isMobile&&<span style={{fontFamily:K.fontBody,fontSize:10,fontWeight:700,letterSpacing:.7,color:K.gold,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{T2("TODAY")}</span>}
                   </div>
-                  <div style={{display:"flex",flexDirection:"column",gap:4}}>
+                  <div className="kh-calchips" style={{flexDirection:"column",gap:4}}>
                     {shownEvs.map(ev=>evChip(ev,false))}
                     {evs2.length>shownEvs.length&&(
                       <span style={{fontFamily:K.fontBody,fontSize:11,fontWeight:600,color:K.hdrMeta,paddingLeft:2}}>
                         +{evs2.length-shownEvs.length} {T2("more")}
                       </span>
                     )}
+                  </div>
+                  <div className="kh-caldots" style={{alignItems:"center",gap:3,height:7}}>
+                    {dotEvs.map(ev=>{
+                      const vc=gp(ev.venue);
+                      return <span key={ev.id} title={ev.guest||""} style={{width:5,height:5,borderRadius:"50%",background:vc.c,flexShrink:0,display:"block"}}/>;
+                    })}
+                    {dotMore>0 && (<span style={{fontFamily:K.fontBody,fontSize:8.5,fontWeight:700,color:K.hdrMeta,lineHeight:1}}>+{dotMore}</span>)}
                   </div>
                 </div>
               );
@@ -1377,7 +1392,14 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                       fontFamily:K.fontBody,fontSize:15,fontWeight:700,fontVariantNumeric:"tabular-nums",
                       background:isT?K.brand:"transparent",color:isT?"#FFFFFF":K.hdrTitle}}>{d.getDate()}</div>
                   </div>
-                  <div style={{display:"flex",flexDirection:"column",gap:6}}>
+                  {/* A 7-column week at phone width is ~45px/day — even less
+                      room than Month's cells, so the full guest+time card
+                      below (unchanged on tablet/desktop) can't render at all
+                      there. Unlike Month's dots (visual-only — Month has its
+                      own day-click-to-select drill-in), Week has no other
+                      way to reach a day's functions, so these dots stay
+                      clickable buttons, same onClick as the full card. */}
+                  <div className="kh-calchips" style={{flexDirection:"column",gap:6}}>
                     {evs2.map(ev=>{
                       const vc=gp(ev.venue);
                       return(
@@ -1391,6 +1413,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                           <span style={{fontSize:11,color:K.hdrMeta}}>{ev.time||"—"} · {ev.pax} {T2("pax")}</span>
                         </button>
                       );
+                    })}
+                  </div>
+                  <div className="kh-caldots" style={{flexWrap:"wrap",gap:4,justifyContent:"center"}}>
+                    {evs2.map(ev=>{
+                      const vc=gp(ev.venue);
+                      return <button key={ev.id} onClick={()=>openEdit(ev)} title={`${ev.guest||""} · ${ev.time||""}`}
+                        style={{width:11,height:11,borderRadius:"50%",background:vc.c,border:"none",padding:0,cursor:"pointer",flexShrink:0}}/>;
                     })}
                   </div>
                 </div>
