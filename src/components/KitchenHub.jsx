@@ -7522,7 +7522,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           const hasData=Object.keys(d2s).length>0;
           const storeT=d2s.storeEnd&&d2s.storeStart?Math.floor((d2s.storeEnd-d2s.storeStart)/1000):null;
           const totalT=d2s.dishCompletedAt&&d2s.dishStartedAt?Math.floor((d2s.dishCompletedAt-d2s.dishStartedAt)/1000):null;
-          let expT=0,actT=0,overC=0,underC=0;
+          let expT=0,actT=0,overC=0,underC=0,stepsTotal=0,stepsLogged=0;
           const sPerfs=steps.map((step,si)=>{
             const sk="step_"+si;const hs=Array.isArray(step.subs)&&step.subs.length>0;
             if(hs){
@@ -7530,6 +7530,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 const sbk=sk+"_sub_"+sbi;const exp=sb.tm||0;const act=d2s.doneElapsed?.[sbk];
                 const done=!!(d2s.manual?.[sbk]);const delta=act!=null&&exp?act-exp:null;
                 if(exp)expT+=exp;if(act!=null)actT+=act;
+                stepsTotal++;if(act!=null)stepsLogged++;
                 if(delta!=null){if(delta>0)overC++;if(delta<0)underC++;}
                 return{l:sb.t,exp,act,done,delta};
               });
@@ -7538,11 +7539,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             const exp=step.tm||0;const act=d2s.doneElapsed?.[sk];
             const done=!!(d2s.manual?.[sk]);const delta=act!=null&&exp?act-exp:null;
             if(exp)expT+=exp;if(act!=null)actT+=act;
+            stepsTotal++;if(act!=null)stepsLogged++;
             if(delta!=null){if(delta>0)overC++;if(delta<0)underC++;}
             return{l:step.t,hs:false,exp,act,done,delta};
           });
           const status=d2s.mesaDone?"done":hasData?"in_progress":"not_started";
-          return{name:dishName,catId,catName:cat.name||"",catIcon:cat.icon||"🍽",catColor:cat.color||C.muted,isDone:status==="done",status,hasData,storeT,totalT,expT,actT,overC,underC,delta:hasData?actT-expT:0,sPerfs};
+          return{name:dishName,catId,catName:cat.name||"",catIcon:cat.icon||"🍽",catColor:cat.color||C.muted,isDone:status==="done",status,hasData,storeT,totalT,expT,actT,overC,underC,stepsTotal,stepsLogged,delta:hasData?actT-expT:0,sPerfs};
         }
         const perfs=[];const seen=new Set();
         if(selId==="__combined"){
@@ -7560,6 +7562,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         const fS=s=>{if(s==null)return"—";const m=Math.floor(Math.abs(s)/60);const sc=Math.abs(s)%60;return m+"m"+(sc>0?" "+sc+"s":"");};
         const dC=d=>d==null?C.faint:d>5?C.red:d<-5?C.green:C.muted;
         const dBadge=d=>d==null?"—":d>0?"+"+fS(d):d<0?fS(Math.abs(d))+" under":"on time";
+        // Per-ingredient usage logged at "Save & Done" (ingredient_usage_log)
+        // -- scaled vs actual -- reduced to a variance count/avg/worst so a
+        // dish's row can say which ingredient(s) actually drove it off plan
+        // without opening every ingredient individually.
+        function usageStatsFor(usageLog){
+          if(!usageLog) return null;
+          const ings=usageLog.ingredients||[];
+          const varIngs=ings.filter(i=>i.actual_qty!=null&&i.scaled_qty!=null&&Math.abs(i.actual_qty-i.scaled_qty)>0.01)
+            .map(i=>({name:i.name,pct:i.scaled_qty>0?Math.round((i.actual_qty-i.scaled_qty)/i.scaled_qty*100):0}));
+          const avgAbs=varIngs.length?Math.round(varIngs.reduce((s,x)=>s+Math.abs(x.pct),0)/varIngs.length):0;
+          const worst=varIngs.reduce((w,x)=>!w||Math.abs(x.pct)>Math.abs(w.pct)?x:w,null);
+          return{total:ings.length,varIngs,avgAbs,worst,yieldQty:usageLog.yield_qty,yieldUnit:usageLog.yield_unit};
+        }
         
         const selEv=selId&&selId!=="__combined"?allEvs.find(e=>e.id===selId):null;
         return(
@@ -7807,7 +7822,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             <div style={{...type.label,fontSize:11,color:K.hdrMeta,marginBottom:10,letterSpacing:.7}}>{T2("Dishes by Section")}</div>
             {/* Section tiles, four to a row (.kh-secgrid in theme.js); a tile opens its dishes in a modal. */}
             <div className="kh-secgrid" style={{marginBottom:20}}>
-              {Object.entries(byS).map(([cid,sec])=>{const dn=sec.ds.filter(d=>d.isDone).length;const ov=sec.ds.reduce((s,d)=>s+d.overC,0);const un=sec.ds.reduce((s,d)=>s+d.underC,0);const pct=sec.ds.length>0?Math.round(dn/sec.ds.length*100):0;const secOpen=anSecModal===cid;return(
+              {Object.entries(byS).map(([cid,sec])=>{
+                const dn=sec.ds.filter(d=>d.isDone).length;
+                const pr=sec.ds.filter(d=>d.status==="in_progress").length;
+                const idl=sec.ds.length-dn-pr;
+                const ov=sec.ds.reduce((s,d)=>s+d.overC,0);const un=sec.ds.reduce((s,d)=>s+d.underC,0);const secOpen=anSecModal===cid;return(
                 <div key={cid} style={{borderRadius:16,border:`1px solid ${K.cardWarmLine}`,
                   backgroundColor:K.cardWarm,boxShadow:K.shadowCard,overflow:"hidden"}}>
                   <div onClick={()=>setAnSecModal(cid)} role="button" tabIndex={0}
@@ -7824,63 +7843,73 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             tell which mattered. It belongs on the progress bar,
                             where it labels a quantity. */}
                         <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle}}>{sec.n}</div>
-                        <div style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
-                          {dn}/{sec.ds.length} {T2("done")}
+                        {/* Done/in-progress/not-started as three numbers, not
+                            one bare "X/Y done" -- a section mid-prep with real
+                            overruns piling up used to look identical to one
+                            nobody has touched yet (both just read "0%"). */}
+                        <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
+                          <b style={{color:K.ok}}>{dn}</b> {T2("done")} · <b style={{color:K.warn}}>{pr}</b> {T2("in progress")} · <b>{idl}</b> {T2("not started")}
                         </div>
                       </div>
                     </div>
-                    <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:"auto"}}>
-                      <div style={{display:"flex",alignItems:"center",gap:9,flex:"1 1 100%"}}>
-                        <div style={{flex:1,height:7,background:K.lineSoft,borderRadius:999,overflow:"hidden"}}>
-                          <div style={{height:"100%",width:pct+"%",background:sec.co,borderRadius:999}}/>
-                        </div>
-                        <span style={{fontFamily:K.fontBody,fontSize:12,fontWeight:700,color:K.hdrMeta,
-                          fontVariantNumeric:"tabular-nums",minWidth:34,textAlign:"right"}}>{pct}%</span>
+                    <div style={{display:"flex",flexDirection:"column",gap:8,marginTop:"auto"}}>
+                      {/* Three-segment bar replaces the single done-only fill. */}
+                      <div style={{display:"flex",height:7,borderRadius:999,overflow:"hidden",background:K.lineSoft}}>
+                        {dn>0&&<span style={{width:(dn/sec.ds.length*100)+"%",background:K.ok}}/>}
+                        {pr>0&&<span style={{width:(pr/sec.ds.length*100)+"%",background:K.warn}}/>}
                       </div>
-                      {/* These printed "—0 —0" on every row: an em dash where an
-                          arrow was meant, and a zero that is not news. Shown
-                          only when there is something to report. */}
-                      {un>0&&<span style={{padding:"4px 10px",borderRadius:999,fontFamily:K.fontBody,fontSize:11.5,
-                        fontWeight:600,background:K.okBg,color:K.ok,border:`1px solid ${K.okBorder}`,whiteSpace:"nowrap"}}>{un} {T2("under")}</span>}
-                      {ov>0&&<span style={{padding:"4px 10px",borderRadius:999,fontFamily:K.fontBody,fontSize:11.5,
-                        fontWeight:600,background:K.dangerBg,color:K.danger,border:`1px solid ${K.dangerBorder}`,whiteSpace:"nowrap"}}>{ov} {T2("over")}</span>}
+                      {/* The step tally is a count of STEPS with a logged time
+                          across every dish, not a count of dishes -- labelled
+                          and only shown once something has actually been
+                          logged, instead of a dead "—0 —0" on an idle section. */}
+                      {(ov>0||un>0)
+                        ? <div style={{fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,background:K.warnBg,border:`1px solid ${K.warnBorder}`,borderRadius:8,padding:"4px 9px"}}>
+                            ⏱ <b style={{color:K.hdrTitle}}>{ov+un}</b> {T2("steps timed")} — <b style={{color:K.danger}}>{ov} {T2("over")}</b> · <b style={{color:K.ok}}>{un} {T2("under")}</b>
+                          </div>
+                        : <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.hdrMeta,fontStyle:"italic"}}>{T2("No timing logged yet")}</div>}
                     </div>
                   </div>
                   <KModal open={secOpen} onClose={()=>setAnSecModal(null)} toneName="brand" iconTone="brand" icon="chart"
                     width={680} confirmLabel={T2("Close")} title={<span>{sec.ic} {sec.n}</span>}
-                    subhead={<span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>{dn}/{sec.ds.length} {T2("done")} · {pct}%</span>}
+                    subhead={<span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>
+                      {dn} {T2("done")} · {pr} {T2("in progress")} · {idl} {T2("not started")}
+                      {(ov>0||un>0)&&<> · {ov+un} {T2("steps timed")} (<span style={{color:K.danger,fontWeight:700}}>{ov} {T2("over")}</span> · <span style={{color:K.ok,fontWeight:700}}>{un} {T2("under")}</span>)</>}
+                    </span>}
                     body={<div style={{maxHeight:"62vh",overflowY:"auto",whiteSpace:"normal",paddingBottom:4}}>
-                    {sec.ds.sort((a,b)=>{const o={done:0,in_progress:1,not_started:2};return o[a.status]-o[b.status];}).map(p=>{const isOpen=analyticsExp.has(p.name);const usageLog=(usageLogs||[]).find(l=>l.dish_name===p.name);const stColor=p.status==="done"?C.green:p.status==="in_progress"?C.amber:C.faint;const stLabel=p.status==="done"?"✅":p.status==="in_progress"?"⏳":"⏸";return(
+                    {sec.ds.sort((a,b)=>{const o={done:0,in_progress:1,not_started:2};return o[a.status]-o[b.status];}).map(p=>{
+                      const isOpen=analyticsExp.has(p.name);
+                      const usageLog=(usageLogs||[]).find(l=>l.dish_name===p.name);
+                      const us=usageStatsFor(usageLog);
+                      const stLabel=p.status==="done"?"✅":p.status==="in_progress"?"⏳":"⏸";
+                      return(
                       // Full strength in the modal: dimming not-started rows (opacity .6 + faint text) left them unreadable on its pale plate; the ⏸/⏳/✅ mark already says the status.
                       <div key={p.name} style={{marginTop:6,borderRadius:8,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF"}}>
-                        <div onClick={()=>{if(p.hasData)toggleAnalyticsDish(p.name);}} style={{padding:"10px 12px",cursor:p.hasData?"pointer":"default",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                        <div onClick={()=>{if(p.hasData)toggleAnalyticsDish(p.name);}} style={{padding:"10px 12px",cursor:p.hasData?"pointer":"default",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
                           <div style={{minWidth:0,flex:1}}>
                             <div style={{fontSize:12,fontWeight:600,color:K.hdrTitle}}>{stLabel} {p.name}</div>
-                            <div style={{fontSize:11,color:K.hdrMeta,marginTop:2}}>{p.isDone&&p.totalT!=null?"Total: "+fS(p.totalT)+" · ":""}Expected: {fS(p.expT)||"—"}</div>
-                            {usageLog&&(()=>{
-                              const ings=usageLog.ingredients||[];
-                              const varIngs=ings.filter(i=>i.actual_qty!=null&&i.scaled_qty!=null&&Math.abs(i.actual_qty-i.scaled_qty)>0.01);
-                              const pcts=varIngs.map(i=>({name:i.name,pct:i.scaled_qty>0?Math.round((i.actual_qty-i.scaled_qty)/i.scaled_qty*100):0}));
-                              const absPcts=pcts.map(x=>Math.abs(x.pct));
-                              const avgAbs=absPcts.length?Math.round(absPcts.reduce((s,x)=>s+x,0)/absPcts.length):0;
-                              const worst=pcts.reduce((w,x)=>Math.abs(x.pct)>Math.abs(w?.pct||0)?x:w,null);
-                              const hasYield=usageLog.yield_qty!=null;
-                              const hasVar=varIngs.length>0;
-                              if(!hasVar&&!hasYield&&ings.length===0) return null;
-                              return(
-                                <div style={{fontSize:10,color:C.muted,marginTop:3,display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-                                  {hasVar?(<>
-                                    <span>📊 <b style={{color:C.text}}>{varIngs.length}</b>/{ings.length} +—</span>
-                                    <span>avg <b style={{color:avgAbs>10?C.amber:C.text}}>{avgAbs}%</b></span>
-                                    {worst&&<span>worst <span style={{fontWeight:700,color:worst.pct>0?C.red:C.green,padding:"1px 5px",borderRadius:3,background:worst.pct>0?C.redBg:C.greenBg}}>{worst.pct>0?"+":""}{worst.pct}%</span> <span style={{color:C.faint}}>{worst.name}</span></span>}
-                                  </>):ings.length>0?<span style={{color:C.faint}}>✅ all ingredients on target</span>:null}
-                                  {hasYield&&<span>-+ yield <b style={{color:C.gold}}>{usageLog.yield_qty} {usageLog.yield_unit||""}</b></span>}
-                                </div>
-                              );
-                            })()}
+                            {/* Steps-logged count shown even mid-prep, not only
+                                once a dish is fully Done -- a half-logged dish
+                                used to show nothing here beyond its icon. */}
+                            <div style={{fontSize:11,color:K.hdrMeta,marginTop:2}}>
+                              {p.hasData?`${p.stepsLogged}/${p.stepsTotal} ${T2("steps logged")} · `:""}{p.isDone&&p.totalT!=null?T2("Total")+": "+fS(p.totalT)+" · ":""}{T2("Expected")}: {fS(p.expT)||"—"}
+                            </div>
+                            {/* Qty made + ingredient-usage variance, logged once
+                                at completion (ingredient_usage_log) -- plain
+                                words now, replacing the "📊 3/6 +—" / "-+ yield"
+                                shorthand this used to show unlabelled. */}
+                            {us&&(us.varIngs.length>0||us.yieldQty!=null)&&(
+                              <div style={{fontSize:10.5,color:C.muted,marginTop:4,background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 8px",display:"flex",gap:10,flexWrap:"wrap"}}>
+                                {us.yieldQty!=null&&<span>⚖️ {T2("Made")} <b style={{color:C.text}}>{us.yieldQty} {us.yieldUnit||""}</b></span>}
+                                {us.varIngs.length>0
+                                  ? <span>🥘 <b style={{color:C.amber}}>{us.varIngs.length}/{us.total}</b> {T2("ingredients off target")} ({T2("avg")} {us.avgAbs}%{us.worst?` · ${T2("worst")} ${us.worst.name} ${us.worst.pct>0?"+":""}${us.worst.pct}%`:""})</span>
+                                  : us.total>0?<span style={{color:C.green}}>✅ {T2("on target")}</span>:null}
+                              </div>
+                            )}
                           </div>
-                          <div style={{display:"flex",alignItems:"center",gap:8}}>
-                            {p.isDone&&p.hasData&&<div style={{padding:"3px 8px",borderRadius:6,fontSize:10,fontWeight:700,background:p.delta>5?C.redBg:p.delta<-5?C.greenBg:C.surface,border:`1px solid ${p.delta>5?C.redBorder:p.delta<-5?C.greenBorder:C.border}`,color:p.delta>5?C.red:p.delta<-5?C.green:C.muted}}>{p.delta>0?"+":""}{fS(p.delta)}</div>}
+                          <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+                            {p.status==="not_started"
+                              ? <span style={{padding:"2px 8px",borderRadius:6,fontSize:9.5,fontWeight:700,color:C.muted,background:C.bg,border:`1px solid ${C.border}`,whiteSpace:"nowrap"}}>{T2("not started")}</span>
+                              : p.hasData&&<div style={{padding:"3px 8px",borderRadius:6,fontSize:10,fontWeight:700,whiteSpace:"nowrap",background:p.delta>5?C.redBg:p.delta<-5?C.greenBg:C.surface,border:`1px solid ${p.delta>5?C.redBorder:p.delta<-5?C.greenBorder:C.border}`,color:p.delta>5?C.red:p.delta<-5?C.green:C.muted}}>{p.delta>0?"+":""}{fS(p.delta)}</div>}
                             {p.hasData&&<span style={{fontSize:12,color:C.faint}}>{isOpen?"+":"—"}</span>}
                           </div>
                         </div>
@@ -7895,8 +7924,15 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                     <div key={sbi} style={{display:"flex",justifyContent:"space-between",padding:"2px 0",fontSize:10}}>
                                       <span style={{color:sub.done?C.green:C.text}}>{si+1}{String.fromCharCode(97+sbi)}. {sub.l}</span>
                                       <div style={{display:"flex",gap:6,flexShrink:0}}>
-                                        <span style={{color:C.faint}}>SOP {sub.exp?fS(sub.exp):"—"}</span>
-                                        <span style={{fontWeight:600,color:sub.done?dc:C.faint}}>{sub.act!=null?fS(sub.act):"—"}</span>
+                                        <span style={{color:C.muted}}>SOP {sub.exp?fS(sub.exp):"—"}</span>
+                                        {/* A logged actual time is real data and
+                                            must read clearly even before the
+                                            step's own manual-done checkbox is
+                                            ticked -- this used to fall back to
+                                            C.faint (near-invisible) whenever
+                                            `done` was false, hiding an actual
+                                            value that was sitting right there. */}
+                                        <span style={{fontWeight:600,color:sub.act!=null?(sub.delta!=null?dc:C.text):C.faint}}>{sub.act!=null?fS(sub.act):"—"}</span>
                                         {sub.delta!=null&&<span style={{fontWeight:700,color:dc,fontSize:9}}>{sub.delta>0?"+":""}{fS(Math.abs(sub.delta))}</span>}
                                       </div>
                                     </div>
@@ -7909,24 +7945,24 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               <div key={si} style={{display:"flex",justifyContent:"space-between",padding:"4px 0",borderBottom:`1px solid ${C.borderLight}`,fontSize:11}}>
                                 <span style={{color:sp.done?C.green:C.text}}>{si+1}. {sp.l} {sp.done&&"—"}</span>
                                 <div style={{display:"flex",gap:8,flexShrink:0}}>
-                                  <span style={{color:C.faint,fontSize:10}}>SOP {sp.exp?fS(sp.exp):"—"}</span>
-                                  <span style={{fontWeight:600,color:sp.done?dc:C.faint,fontSize:10}}>{sp.act!=null?fS(sp.act):"—"}</span>
+                                  <span style={{color:C.muted,fontSize:10}}>SOP {sp.exp?fS(sp.exp):"—"}</span>
+                                  <span style={{fontWeight:600,color:sp.act!=null?(sp.delta!=null?dc:C.text):C.faint,fontSize:10}}>{sp.act!=null?fS(sp.act):"—"}</span>
                                   {sp.delta!=null&&<span style={{fontSize:9,fontWeight:700,color:dc,padding:"1px 4px",borderRadius:4,background:sp.delta>0?C.redBg:C.greenBg}}>{sp.delta>0?"+":""}{fS(sp.delta)}</span>}
                                 </div>
                               </div>
                             );
                           })}
-                          {usageLog&&(()=>{const dts=(usageLog.ingredients||[]).filter(i=>i.actual_qty!=null);if(dts.length===0)return null;return(
+                          {us&&us.total>0&&(
                             <div style={{marginTop:8,padding:"8px 10px",borderRadius:6,background:C.bg,border:`1px solid ${C.border}`}}>
-                              <div style={{fontSize:10,fontWeight:700,color:C.gold,marginBottom:4}}>🥄 Ingredients</div>
-                              {dts.map((ing,ii)=>{const diff=ing.actual_qty-ing.scaled_qty;const pct=ing.scaled_qty>0?Math.round(diff/ing.scaled_qty*100):0;return(
-                                <div key={ii} style={{display:"flex",justifyContent:"space-between",padding:"2px 0",fontSize:10,borderBottom:ii<dts.length-1?`1px solid ${C.borderLight}`:"none"}}>
+                              <div style={{fontSize:10,fontWeight:700,color:C.gold,marginBottom:4}}>🥘 {T2("Ingredients")}</div>
+                              {usageLog.ingredients.filter(i=>i.actual_qty!=null).map((ing,ii,arr)=>{const diff=ing.actual_qty-ing.scaled_qty;const pct=ing.scaled_qty>0?Math.round(diff/ing.scaled_qty*100):0;const varied=Math.abs(diff)>0.01;return(
+                                <div key={ii} style={{display:"flex",justifyContent:"space-between",padding:"2px 0",fontSize:10,borderBottom:ii<arr.length-1?`1px solid ${C.borderLight}`:"none"}}>
                                   <span style={{color:C.text}}>{ing.name}</span>
-                                  <span><span style={{color:C.faint}}>{ing.scaled_qty}{ing.unit}</span> — <b style={{color:C.text}}>{ing.actual_qty}{ing.unit}</b> <span style={{fontWeight:700,color:diff>0?C.red:C.green}}>{diff>0?"+":""}{pct}%</span></span>
+                                  <span><span style={{color:C.muted}}>{ing.scaled_qty}{ing.unit}</span> — <b style={{color:C.text}}>{ing.actual_qty}{ing.unit}</b> {varied?<span style={{fontWeight:700,color:diff>0?C.red:C.green}}>{diff>0?"+":""}{pct}%</span>:<span style={{color:C.muted}}>{T2("on target")}</span>}</span>
                                 </div>
                               );})}
                             </div>
-                          );})()}
+                          )}
                         </div>}
                       </div>
                     );})}
