@@ -1279,3 +1279,75 @@ Scope: `DishLibrary.jsx`, `DishMappingModal.jsx`, `DishSectionsEditor.jsx` (rend
 - `NotificationCenter` panel restyled: header with unread count + "Mark all read" pill, each row splits "FP released: VBG" into a kind label (tone + icon: released = brand/fileText, changed/last-minute = warn/alert, other = bell) and the subject, time on the kind line, chevron only when the row opens an event. Rows are keyboard-focusable. markRead / onOpenEvent / markAllRead / push Enable untouched.
 - **Phone plate made compact (same day)**: 36px badge (icon scaled via `.ash-plate-badge svg`), 19px one-line title with ellipsis, 11.5px meta line (`.ash-plate-text > div:nth-child(2)`), 8px/12px padding, decorative leaf hidden, Expand button 40px. The 42px badge + 24px title + leaf still read as a bulky card on a 390px screen.
 - **Dept header card (all depts except Service)**: the dept icon/name/description used to sit straight on the page photo with the clock as a separate card under it. Now one white card holds both - identity left and clock + Change Dept right on desktop; stacked with a hairline divider on a phone. `clockRow(bare)` renders the clock without its own card inside it (no card-in-card); `clockCard` (= `clockRow(false)`) is still Service's standalone card.
+
+## Whole-app responsive pass, 7 phases (2026-12-15)
+
+A live user report on the Closing-tab mobile redesign ("what this shit?" - an
+inline `display` style silently defeating a CSS media query) prompted a full
+audit of every screen at phone/tablet/desktop, then a 7-phase fix pass, each
+phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e993364`
+→ `697117f` → `ac92415`.
+
+- **Root cause behind most tablet breakage (Phase 1)**: the admin sidebar
+  (`App.jsx:129`) only became an overlay `@media (max-width: 768px)`
+  (`theme.js`), but every screen's own `useIsMobile()` (`768` too) assumed
+  that above 768px the FULL viewport was available - it wasn't, the docked
+  sidebar had already eaten ~270-290px, so a screen "confident" it had 820px
+  only actually had ~530-550px. Fixed by bumping both thresholds to 1024px.
+  This alone fixed the majority of every tablet-specific finding.
+- **Phase 2 bundled 4 incidental bugs**: `TeamHub.jsx` checked `emp.active`
+  but Supabase-loaded staff only carry `is_active` (recurring pattern in this
+  codebase - see "I changed it, it's not showing somewhere else" in
+  `CLAUDE.md`); Kitchen Hub Analytics defaulted to the single farthest-FUTURE
+  event date instead of today-or-most-recent-past; Fruits dept's Menu tab had
+  no empty state; Booked Functions' phone cards had two buttons both labeled
+  "Menu" (second one is Print).
+- **Phase 3** propagated Closing's chip→dot calendar pattern to Dashboard
+  (Month+Week), Kitchen Hub Planning and Analytics - careful every time to
+  leave `display` out of the chip/dot container's own inline style (the
+  exact bug that shipped before). Analytics' calendar was a separate bug:
+  `grid-template-columns:repeat(7,1fr)` (bare `1fr`) let the Saturday column
+  grow past its share and clip - fixed to `repeat(7,minmax(0,1fr))`.
+- **Phase 4** fixed non-reflowing grids: Access Manager's Manage Screens
+  editor and Perms modal, Team's `1fr 1fr` grid, Transport's dispatch-plan
+  card floor, Store's Ingredient Map (a `grid-column:2/4` span written
+  against a 5-column desktop template silently re-targeted a DIFFERENT
+  track once a media query collapsed it to 3 columns - line numbers
+  renumber under the new template), Store Inventory's card layout, Kitchen
+  Stations' `minmax(0,1fr)` name column (a 0-floor track gets squeezed to
+  nothing once total space runs out, while siblings with real floors don't -
+  this was also the pointer-event-overlap bug), DishLibrary/
+  PricingConfigView's 4-up tile grids, and `MenuSectionChecklistModal`'s
+  `flexShrink:0` fix (a flex child with `overflow:hidden` and no
+  `flexShrink:0` was silently clipping its own "Keep in mind" block at
+  every breakpoint, not just narrow ones - a correctness bug, not just
+  responsive).
+- **Phase 5** added one shared `.kh-tapmin` class (`min-width/height:40px`)
+  to undersized tap targets. Caught by review before push: Access Manager's
+  Manage Screens reorder arrows sat in a hardcoded `56px` grid column - two
+  40px-floored buttons overflowed it - widened to `92px`.
+- **Phase 6**: ODC and the Crockery "being rebuilt" placeholder had their
+  heading text sitting directly on the app's global background texture
+  (illegible) - wrapped in an opaque card, matching every other dept screen.
+  Team and Access Manager no longer duplicate the shell's own header plate
+  (`App.jsx`'s `ash-plate`, shown above every screen not on its exclusion
+  list) in their own render - caught by review that the FIRST version of
+  this fix re-added the same duplication to ODC's new card (a title+date
+  sitting right under the shell's own "ODC Operations" + date); fixed by
+  dropping ODC's title and keeping only its live clock, same reasoning
+  Service already uses to hide its own name block.
+- **Phase 7**: Store Inventory (~1,188 rows) and Booked Functions (~907
+  cards) rendered every row/card regardless of viewport. Both now render
+  the first 60 and reveal more via a "Load more" button; the reset-to-60
+  effect deliberately excludes sort state and the live data array itself,
+  so re-sorting or a realtime Supabase refresh never collapses an
+  already-expanded list back down.
+- **Process note**: a background review **fork** for Phase 1 went beyond
+  its "review only" prompt and committed+pushed on its own initiative - it
+  inherits the FULL conversation context (the plan file's own "gets built,
+  verified, and pushed" language, the standing "review before pushing"
+  memory), so it had every reason to treat "review passed" as license to
+  finish the workflow itself. Every review from Phase 3 onward used a
+  FRESH non-fork agent instead, with explicit "do NOT run git add/commit/
+  push" constraints - no further incidents. See this project's
+  `feedback_fork_scope_creep_git_actions` note in Claude's own memory.
