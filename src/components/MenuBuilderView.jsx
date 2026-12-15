@@ -1305,7 +1305,12 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
       if (matchedExisting && onAddExistingDish) {
         await onAddExistingDish(matchedExisting.name, matchedExistingHasNativeSection ? null : (pendingCustom.sectionId || null));
       } else {
-        await onAddCustomDish(pendingCustom.name.trim(), pendingCustom.catId || null, pendingCustom.sectionId || null, pendingCustom.catalogueSectionId || null);
+        // No separate explicit catalogue-section id anymore (4th arg) — the
+        // single "Menu section" pick above (sectionId, now mandatory for a
+        // brand-new dish) is the only section question asked, and
+        // addCustomDish already derives the dish's permanent catalogue
+        // section from it when no explicit one is given.
+        await onAddCustomDish(pendingCustom.name.trim(), pendingCustom.catId || null, pendingCustom.sectionId || null, null);
       }
       setPendingCustom(null);
     } catch (e) {
@@ -1605,7 +1610,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
       if (!row) { setPendingSection(null); return; }
       await onAddSectionFromLibrary(row.id, row.id);
       setPendingSection(null);
-      setPendingCustom({ name: '', catId: '', sectionId: row.id, catalogueSectionId: '' });
+      setPendingCustom({ name: '', catId: '', sectionId: row.id });
     } catch (e) {
       sayFail(T2('Could not create that section'), e);
     } finally {
@@ -1682,7 +1687,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             Hidden while an either-or pick is pending — "changing the menu
             further" is exactly what this does. */}
         {!gated && isAdmin && (
-          <KButton size="sm" icon="plus" onClick={function(){ setPendingCustom({ name: '', catId: '', sectionId: activeSectionId || '', catalogueSectionId: '' }); }}
+          <KButton size="sm" icon="plus" onClick={function(){ setPendingCustom({ name: '', catId: '', sectionId: activeSectionId || '' }); }}
             style={{ padding: "10px 15px", borderRadius: K.rPill, fontSize: 13, flexShrink: 0, background: "#FFFFFF", borderColor: K.cardWarmLine }}>
             {T2("Add dish")}
           </KButton>
@@ -2129,23 +2134,41 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
               </div>
             )}
 
-            {/* Catalogue menu section (dishes_master.section_id) — only matters
-                for a genuinely new dish; an existing one already has whatever
-                catalogue section it has (edit it from the Dish Library
-                instead). Optional: a dish with nothing picked here falls back
-                to whatever "Place in this menu" below resolves to (unchanged
-                behavior) — this field just makes that placement explicit and
-                editable up front instead of only an indirect side effect. */}
-            {!matchedExisting && catalogueSectionGroups && catalogueSectionGroups.length > 0 && (
+            {matchedExistingHasNativeSection && !alreadySelected && (
+              <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 18, fontStyle: "italic" }}>
+                {T2("This dish already has its own section in the catalogue — it'll be added there. Use its card's \"Add to section\" button afterward if you also want it to show under another section.")}
+              </div>
+            )}
+
+            {/* The one and only section question for a genuinely new dish —
+                this used to be asked TWICE (a separate "Menu section" picker
+                here, writing straight to dishes_master.section_id, plus this
+                one) when they almost always ended up resolving to the exact
+                same catalogue section anyway (addCustomDish already falls
+                back to deriving the catalogue section from THIS field when no
+                separate explicit one is passed — see its own comment). So for
+                a brand-new dish this single pick now does both jobs at once
+                and is mandatory; existing-dish flows (already in the library)
+                keep their old, optional wording. Placed ahead of the SOP
+                picker below since it's now the required field. */}
+            {placementGroups.length > 0 && !(matchedExistingHasNativeSection && !alreadySelected) && (
               <>
                 <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
-                  {T2("Menu section")} <span style={{ textTransform: "none", fontWeight: 500, letterSpacing: 0, color: C.faint }}>({T2("optional — this dish's permanent catalogue placement")})</span>
+                  {!matchedExisting ? T2("Menu section") + " *" : (alreadySelected ? T2("Also show under these sections") : T2("Place in this menu"))}
                 </div>
-                <div style={{ marginBottom: 18 }}>
-                  <SectionPillPicker groups={catalogueSectionGroups} value={pendingCustom.catalogueSectionId} searchable
-                    onChange={function(id){ setPendingCustom(function(p){ return { ...p, catalogueSectionId: id }; }); }}
-                    T2={T2} accent={C.wine} clearLabel={T2("Unset")} />
-                </div>
+                {alreadySelected ? (
+                  <SectionPillPicker groups={placementGroups} value={pendingCustom.extraTagIds || []} multiSelect searchable
+                    onChange={function(id){ setPendingCustom(function(p){
+                      var cur = p.extraTagIds || [];
+                      var next = cur.indexOf(id) === -1 ? cur.concat([id]) : cur.filter(function(x){ return x !== id; });
+                      return { ...p, extraTagIds: next };
+                    }); }}
+                    T2={T2} accent={C.wine} />
+                ) : (
+                  <SectionPillPicker groups={placementGroups} value={pendingCustom.sectionId} searchable
+                    onChange={function(id){ setPendingCustom(function(p){ return { ...p, sectionId: id }; }); }}
+                    T2={T2} accent={C.wine} />
+                )}
               </>
             )}
 
@@ -2170,40 +2193,13 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
               </>
             )}
 
-            {matchedExistingHasNativeSection && !alreadySelected && (
-              <div style={{ fontSize: 11.5, color: C.muted, marginBottom: 18, fontStyle: "italic" }}>
-                {T2("This dish already has its own section in the catalogue — it'll be added there. Use its card's \"Add to section\" button afterward if you also want it to show under another section.")}
-              </div>
-            )}
-
-            {placementGroups.length > 0 && !(matchedExistingHasNativeSection && !alreadySelected) && (
-              <>
-                <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
-                  {alreadySelected ? T2("Also show under these sections") : T2("Place in this menu")}
-                </div>
-                {alreadySelected ? (
-                  <SectionPillPicker groups={placementGroups} value={pendingCustom.extraTagIds || []} multiSelect searchable
-                    onChange={function(id){ setPendingCustom(function(p){
-                      var cur = p.extraTagIds || [];
-                      var next = cur.indexOf(id) === -1 ? cur.concat([id]) : cur.filter(function(x){ return x !== id; });
-                      return { ...p, extraTagIds: next };
-                    }); }}
-                    T2={T2} accent={C.wine} />
-                ) : (
-                  <SectionPillPicker groups={placementGroups} value={pendingCustom.sectionId} searchable
-                    onChange={function(id){ setPendingCustom(function(p){ return { ...p, sectionId: id }; }); }}
-                    T2={T2} accent={C.wine} />
-                )}
-              </>
-            )}
-
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button onClick={function(){ setPendingCustom(null); }} disabled={customSaving}
                 style={{ padding: "7px 14px", borderRadius: 8, background: "transparent", border: "1px solid " + C.border, color: C.muted, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
                 {T2("Cancel")}
               </button>
-              <button onClick={confirmCustom} disabled={!pendingCustom.name.trim() || customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))}
-                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: customSaving ? "wait" : "pointer", opacity: (customSaving || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))) ? 0.6 : 1 }}>
+              <button onClick={confirmCustom} disabled={!pendingCustom.name.trim() || customSaving || (!matchedExisting && placementGroups.length > 0 && !pendingCustom.sectionId) || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))}
+                style={{ padding: "7px 16px", borderRadius: 8, background: C.green, border: "none", color: "#fff", fontSize: 12, fontWeight: 700, cursor: customSaving ? "wait" : "pointer", opacity: (customSaving || (!matchedExisting && placementGroups.length > 0 && !pendingCustom.sectionId) || (alreadySelected && (((pendingCustom.extraTagIds || []).length === 0 && (pendingCustom.extraTagIdsInitial || []).length === 0) || !(onTogglePlacement || onRetagDish)))) ? 0.6 : 1 }}>
                 {customSaving ? (alreadySelected ? T2("Saving…") : T2("Adding…")) : (alreadySelected ? T2("Update sections") : (matchedExisting ? T2("Add to menu") : T2("Add dish")))}
               </button>
             </div>
