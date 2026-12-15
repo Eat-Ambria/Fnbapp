@@ -4,7 +4,7 @@
 import React, { useState, useEffect } from "react";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, TOMORROW, safeArr } from '../utils/helpers.js';
+import { TODAY, TODAY_LABEL, TOMORROW, safeArr } from '../utils/helpers.js';
 import { Card, Avatar, Chip } from './SharedUI.jsx';
 import { supabase } from '../lib/supabase.js';
 import { logActivity } from './ActivityLog.jsx';
@@ -50,6 +50,12 @@ function ODCModule({ events=[], lang="en", currentUser=null, checklistsCfg=null 
   // ── Checklist template (from DB or fallback) ──
   const [template, setTemplate] = useState(() => resolveTemplate(checklistsCfg));
   useEffect(() => { setTemplate(resolveTemplate(checklistsCfg)); }, [checklistsCfg]);
+
+  // Live clock, matching the dept-header clock every DeptView screen shows —
+  // ODC is reached as its own top-level nav item (not through DeptView's
+  // dept-picker), so there's no "Change Dept" button to pair it with here.
+  const [time, setTime] = useState(new Date());
+  useEffect(() => { const t = setInterval(() => setTime(new Date()), 30000); return () => clearInterval(t); }, []);
 
   // ── Admin editing state ──
   const [editingPhase, setEditingPhase] = useState(null); // null = not editing, "site" etc
@@ -380,7 +386,16 @@ function ODCModule({ events=[], lang="en", currentUser=null, checklistsCfg=null 
   if (odcEvs.length === 0) {
     return (
       <div>
-        <div style={{fontSize:20,fontWeight:700,color:C.text,marginBottom:4,fontFamily:"var(--font-display)"}}>🏕 {T2("Outdoor Catering")}</div>
+        {/* The shell's own header plate above already shows the "ODC Operations"
+            title + today's date (App.jsx), so this card carries only the live
+            clock — same reasoning Service already uses to hide its own name
+            block below the same plate. */}
+        <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:16,padding:"14px 18px",marginBottom:14,boxShadow:"0 1px 3px rgba(17,28,51,.08)",display:"flex",justifyContent:"flex-end"}}>
+          <div style={{textAlign:"right"}}>
+            <div style={{fontSize:15.5,fontWeight:700,color:C.text,fontVariantNumeric:"tabular-nums",lineHeight:1.2}}>{time.toLocaleTimeString(lang==="hi"?"hi-IN":"en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})}</div>
+            <div style={{fontSize:12,color:C.muted}}>{TODAY_LABEL}</div>
+          </div>
+        </div>
         <div style={{textAlign:"center",padding:"60px 20px"}}>
           <div style={{fontSize:48,marginBottom:16}}>🏕</div>
           <div style={{fontSize:18,fontWeight:500,color:C.text,marginBottom:8}}>{T2("No ODC events")}</div>
@@ -396,8 +411,16 @@ function ODCModule({ events=[], lang="en", currentUser=null, checklistsCfg=null 
 
   return (
     <div>
-      {/* ── Header ── */}
-      <div style={{fontSize:20,fontWeight:700,color:C.text,marginBottom:4,fontFamily:"var(--font-display)"}}>🏕 {T2("Outdoor Catering")}</div>
+      {/* The shell's own header plate above already shows the "ODC Operations"
+          title + today's date (App.jsx), so this card carries only the live
+          clock — same reasoning Service already uses to hide its own name
+          block below the same plate. */}
+      <div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:16,padding:"14px 18px",marginBottom:14,boxShadow:"0 1px 3px rgba(17,28,51,.08)",display:"flex",justifyContent:"flex-end"}}>
+        <div style={{textAlign:"right"}}>
+          <div style={{fontSize:15.5,fontWeight:700,color:C.text,fontVariantNumeric:"tabular-nums",lineHeight:1.2}}>{time.toLocaleTimeString(lang==="hi"?"hi-IN":"en-IN",{hour:"2-digit",minute:"2-digit",timeZone:"Asia/Kolkata"})}</div>
+          <div style={{fontSize:12,color:C.muted}}>{TODAY_LABEL}</div>
+        </div>
+      </div>
 
       {/* ── Gopal/Yatender routing banner ── */}
       {upcomingOdc.some(e => e.date === TODAY) && (

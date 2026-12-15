@@ -724,13 +724,10 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
 
   return(
     <div>
-      {/* ══════ HEADER ══════ */}
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-        <div>
-          <div style={{fontSize:20,fontWeight:600,color:C.text,fontFamily:"var(--font-display)"}}>🔐 {T2("Access Manager")}</div>
-          <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Staff accounts, roles & permissions")}</div>
-        </div>
-        <div style={{display:"flex",gap:8,alignItems:"center"}}>
+      {/* The shell's own header plate above already shows "Access Manager" +
+          today's date (App.jsx), so only this screen's actions live here now. */}
+      <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",marginBottom:16,flexWrap:"wrap",gap:8}}>
+        <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           {staff.length>0&&(
             <label style={{display:"flex",alignItems:"center",gap:6,cursor:"pointer",fontSize:12,color:C.muted,padding:"8px 12px",borderRadius:10,background:C.darkCard,border:`1px solid ${C.border}`}}>
               <input type="checkbox" checked={selected.size===staff.length&&staff.length>0}

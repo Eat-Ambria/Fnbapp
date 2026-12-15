@@ -4,11 +4,11 @@ import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
 import { C, ALL_DEPARTMENTS, SECTION_META, OUTSIDE_VENDORS, TEAM_DEPTS } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, TODAY_LABEL, CUR_YEAR, safeArr, safePct, uploadStaffPhoto, transliterateName } from '../utils/helpers.js';
+import { TODAY, CUR_YEAR, safeArr, safePct, uploadStaffPhoto, transliterateName } from '../utils/helpers.js';
 import { yrsOfService, EVENT_VENUES } from '../data/staffData.js';
 import { Avatar, Card, Btn, Chip, STag, DonutChart } from './SharedUI.jsx';
-import { K, type } from '../utils/theme.js';
-import { Icon, KTabs } from './KitchenUI.jsx';
+import { K } from '../utils/theme.js';
+import { KTabs } from './KitchenUI.jsx';
 import { dbUpsert } from '../lib/db.js';
 import { hasPermission } from '../data/permissions.js';
 import { RECIPE_DB } from '../data/recipeData.js';
@@ -247,26 +247,11 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
   return (
     <div>
 
-      {/* Header — brand plate, same construction as the other screens */}
-      <div className="kh-cardart" style={{backgroundColor:K.surface,border:`1px solid ${K.hdrLine}`,borderRadius:K.rXl,
-        boxShadow:K.shadowCard,padding:"18px 22px",marginBottom:14,
-        display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,flexWrap:"wrap"}}>
-        <div style={{display:"flex",alignItems:"center",gap:14,minWidth:0}}>
-          <span style={{width:46,height:46,borderRadius:15,flexShrink:0,background:K.hdrBadge,color:K.hdrBadgeIcon,
-            display:"flex",alignItems:"center",justifyContent:"center"}}>
-            <Icon name="users" size={22} strokeWidth={1.85}/>
-          </span>
-          <div style={{minWidth:0}}>
-            <div style={{...type.sectionHead,fontSize:24,color:K.hdrTitle}}>{T2("Team")}</div>
-            <div style={{display:"flex",alignItems:"center",gap:7,fontSize:12.5,color:K.hdrMeta,marginTop:2,flexWrap:"wrap"}}>
-              <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="calendar" size={13} strokeWidth={2}/>{TODAY_LABEL}</span>
-              <span style={{color:K.textFaint}}>·</span>
-              <span style={{fontVariantNumeric:"tabular-nums"}}>
-                <b style={{color:K.hdrMetaStrong,fontWeight:700}}>{totalActive}</b> {T2("active staff")}
-              </span>
-            </div>
-          </div>
-        </div>
+      {/* The shell's own header plate above already shows "Team" + today's date
+          (App.jsx), so this screen no longer repeats that — just the one fact
+          the shell doesn't carry. */}
+      <div style={{fontSize:12.5,color:K.hdrMeta,marginBottom:10,fontVariantNumeric:"tabular-nums"}}>
+        <b style={{color:K.hdrMetaStrong,fontWeight:700}}>{totalActive}</b> {T2("active staff")}
       </div>
 
       {/* Tab bar — the shared ivory tray with a solid deep-green active pill,

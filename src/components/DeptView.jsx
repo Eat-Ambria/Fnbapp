@@ -1351,7 +1351,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   if (selDept==="crockery") {
     return (
       <div style={{padding:"4px 0"}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16,padding:"12px 16px",borderRadius:16,background:C.surface,border:`1px solid ${C.border}`,boxShadow:"0 1px 3px rgba(17,28,51,.08)"}}>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
             <div style={{width:48,height:48,borderRadius:14,background:dept.color+"15",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>{dept.icon}</div>
             <div>
