@@ -2160,7 +2160,7 @@ export default function App() {
         {/* ── Nav ── */}
         <nav className="kh-shellscroll" style={{position:"relative",zIndex:1,flex:1,minHeight:0,padding:sideOpen?"4px 14px 10px":"4px 10px 10px",overflowY:"auto"}}>
           {screen==="access"&&sideOpen&&(
-            <button className="ash-btn ash-btn-ghost" onClick={()=>{setActiveDept(null);setScreen("dashboard");}}
+            <button className="ash-btn ash-btn-ghost" onClick={()=>{setActiveDept(null);setScreen("dashboard");if(window.innerWidth<=768) setSideOpen(false);}}
               style={{width:"100%",padding:"10px 14px",borderRadius:12,marginBottom:10,cursor:"pointer",background:K.sbChipBg,border:`1px solid ${K.sbChipLine}`,color:K.sbText,fontSize:12.5,fontWeight:600,display:"flex",alignItems:"center",gap:8,minHeight:42}}>
               <Icon name="chevronL" size={14}/> Back to Departments
             </button>
@@ -2184,7 +2184,13 @@ export default function App() {
               const active=screen===item.id;
               const badge=0;
               return(
-                <button key={item.id} className={"ash-nav kh-rip"+(active?" is-active":"")} onPointerDown={ripple} onClick={()=>setScreen(item.id)}
+                <button key={item.id} className={"ash-nav kh-rip"+(active?" is-active":"")} onPointerDown={ripple}
+                  // On a phone .ash-sidebar is a slide-in overlay (see the
+                  // lazy sideOpen init above) sitting on top of the screen
+                  // the user is trying to reach, so picking a tab must also
+                  // close it — unlike the docked tablet sidebar further up
+                  // in this file, which deliberately stays put on navigate.
+                  onClick={()=>{setScreen(item.id);if(window.innerWidth<=768) setSideOpen(false);}}
                   title={!sideOpen?T(item.label,lang):undefined}
                   style={{
                     position:"relative",overflow:"hidden",

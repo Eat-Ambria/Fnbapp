@@ -522,11 +522,17 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                     return(
                       <div key={dish} style={{borderRadius:14,border:`1px solid ${isClosed?K.okBorder:K.cardWarmLine}`,backgroundColor:isClosed?K.okBg:"#FFFFFF",boxShadow:K.shadowCard,overflow:"hidden"}}>
                         <div style={{padding:"13px 14px 0",display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
-                          <div style={{flex:1,minWidth:180}}>
+                          {/* minWidth:0 (not a fixed 180) lets the dish name
+                              actually shrink/wrap instead of permanently
+                              squeezing the status badge beside it into less
+                              space than its own text needs — that squeeze is
+                              what was clipping "Closed" down to a bare "C"
+                              against this card's own overflow:hidden. */}
+                          <div style={{flex:1,minWidth:0}}>
                             <div style={{fontSize:14.5,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle}}>{dishLabel(dish, lang)}</div>
                             {planKg!=null && <div style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12,color:K.brandText,background:K.brandBg,border:`1px solid ${K.brandBorder}`,borderRadius:K.rPill,padding:"3px 10px",marginTop:5,fontWeight:600}}>🎯 {T2("Planned")}: {planKg} kg</div>}
                           </div>
-                          <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,color:isSaving?K.warn:isClosed?K.ok:K.textFaint}}>{isSaving?<><Icon name="refresh" size={13} strokeWidth={2.1}/>{T2("Saving")}…</>:isClosed?<><Icon name="check" size={13} strokeWidth={2.3}/>{T2("Closed")}</>:null}</div>
+                          <div style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,flexShrink:0,whiteSpace:"nowrap",color:isSaving?K.warn:isClosed?K.ok:K.textFaint}}>{isSaving?<><Icon name="refresh" size={13} strokeWidth={2.1}/>{T2("Saving")}…</>:isClosed?<><Icon name="check" size={13} strokeWidth={2.3}/>{T2("Closed")}</>:null}</div>
                         </div>
                         <div style={{padding:"10px 14px 14px",display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10,alignItems:"end"}}>
                           <div>
