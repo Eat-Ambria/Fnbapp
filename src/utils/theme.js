@@ -1373,7 +1373,7 @@ const KITCHEN_CSS = `
    a new interaction to build. The backdrop only has to exist for this: it's
    display:none on desktop. */
 .ash-sidebar-backdrop { display: none; }
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .ash-shell .ash-sidebar {
     position: fixed !important;
     top: 10px !important; bottom: 10px !important; left: 10px !important;
@@ -1396,7 +1396,7 @@ const KITCHEN_CSS = `
    flex-basis could not fit beside the badge, so the title wrapped UNDER the
    icon and the Expand button sat beside a squeezed card. Inline styles win
    over classes, hence the !important on every repaint here. */
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   .ash-hdrrow { padding: 8px 12px 0 !important; gap: 8px !important; }
   .ash-hdrrow ~ .kh-shellscroll { padding: 12px 12px 20px !important; }
   .ash-hdrrow > .ash-iconbtn { width: 40px !important; height: 40px !important; border-radius: 12px !important; }

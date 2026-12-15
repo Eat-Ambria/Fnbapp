@@ -126,7 +126,7 @@ export default function App() {
   // Lazy init: on a phone the sidebar is a slide-in overlay (see .ash-sidebar
   // mobile CSS in theme.js), so starting it open would cover the whole screen
   // on first load. Desktop keeps the old always-open default.
-  const [sideOpen,setSideOpen]       = useState(()=>typeof window==='undefined'||window.innerWidth>768);
+  const [sideOpen,setSideOpen]       = useState(()=>typeof window==='undefined'||window.innerWidth>1024);
   const [allocRules,setAllocRules]   = useState({});
   const [dbChecklists,setDbChecklists] = useState({});
   const [tabletScreen,setTabletScreen] = useState("kitchen");
@@ -2089,8 +2089,8 @@ export default function App() {
           section-tablet shell uses. */}
       {sideOpen&&(
       <>
-      {/* Phone only (see .ash-sidebar-backdrop in theme.js) — the sidebar
-          becomes a slide-in overlay below 768px, so tapping outside it
+      {/* Phone/tablet only (see .ash-sidebar-backdrop in theme.js) — the sidebar
+          becomes a slide-in overlay below 1024px, so tapping outside it
           should close it like any drawer. Invisible/inert on desktop. */}
       <div className="ash-sidebar-backdrop" onClick={()=>setSideOpen(false)}/>
       <div className="ash-sidebar" style={{width:K.sbWidth,margin:"10px 0 10px 10px",background:K.sbBg,border:`1px solid ${K.sbLine}`,borderRadius:22,boxShadow:K.sidebarShadow,zIndex:3,display:"flex",flexDirection:"column",flexShrink:0,position:"relative",overflow:"hidden"}}>
@@ -2160,7 +2160,7 @@ export default function App() {
         {/* ── Nav ── */}
         <nav className="kh-shellscroll" style={{position:"relative",zIndex:1,flex:1,minHeight:0,padding:sideOpen?"4px 14px 10px":"4px 10px 10px",overflowY:"auto"}}>
           {screen==="access"&&sideOpen&&(
-            <button className="ash-btn ash-btn-ghost" onClick={()=>{setActiveDept(null);setScreen("dashboard");if(window.innerWidth<=768) setSideOpen(false);}}
+            <button className="ash-btn ash-btn-ghost" onClick={()=>{setActiveDept(null);setScreen("dashboard");if(window.innerWidth<=1024) setSideOpen(false);}}
               style={{width:"100%",padding:"10px 14px",borderRadius:12,marginBottom:10,cursor:"pointer",background:K.sbChipBg,border:`1px solid ${K.sbChipLine}`,color:K.sbText,fontSize:12.5,fontWeight:600,display:"flex",alignItems:"center",gap:8,minHeight:42}}>
               <Icon name="chevronL" size={14}/> Back to Departments
             </button>
@@ -2190,7 +2190,7 @@ export default function App() {
                   // the user is trying to reach, so picking a tab must also
                   // close it — unlike the docked tablet sidebar further up
                   // in this file, which deliberately stays put on navigate.
-                  onClick={()=>{setScreen(item.id);if(window.innerWidth<=768) setSideOpen(false);}}
+                  onClick={()=>{setScreen(item.id);if(window.innerWidth<=1024) setSideOpen(false);}}
                   title={!sideOpen?T(item.label,lang):undefined}
                   style={{
                     position:"relative",overflow:"hidden",
