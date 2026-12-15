@@ -201,6 +201,7 @@ const HI = {
   "Item Name *":"आइटम नाम *","Barcode":"बारकोड","Brand":"ब्रांड","Supplier":"सप्लायर",
   "Unit":"इकाई","Min Stock":"न्यूनतम","Per Pax":"प्रति पैक्स","Location":"स्थान",
   "No items found.":"कोई आइटम नहीं।","No upcoming events. Add from Dashboard.":"कोई इवेंट नहीं। डैशबोर्ड से जोड़ें।",
+  "Load more":"और लोड करें",
 
   // VENDOR
   "Vendor Directory":"वेंडर डायरेक्टरी","+ Add Vendor":"+ वेंडर जोड़ें",
@@ -246,7 +247,7 @@ const HI = {
   "Staff today":"आज का स्टाफ","Manage →":"प्रबंधित करें →",
   "On Leave":"छुट्टी पर","Pending leave":"लंबित छुट्टी","Grooming":"ग्रूमिंग",
   "All present ✓":"सभी उपस्थित ✓","No leaves today":"आज कोई छुट्टी नहीं",
-  "Launch Kiosk →":"किओस्क खोलें →","of":"में से","present":"उपस्थित",
+  "Launch Kiosk →":"किओस्क खोलें →","of":"में से","present":"उपस्थित","shown":"दिखाए गए",
   "on-roll":"ऑन-रोल","checked in":"चेक-इन",
 
   // KITCHEN NEW

@@ -2117,6 +2117,13 @@ function StoreModule({events, lang="en", currentUser=null}) {
     return mc && ms && mv && mst && msrc;
   }), [items, catFil, search, venueFil, stockFil, sourceFil]);
 
+  // Inventory can run past a thousand rows — render only the first page's
+  // worth and let "Load more" grow it, instead of mounting every row/card.
+  const INV_PAGE_SIZE = 60;
+  const [invVisibleCount, setInvVisibleCount] = useState(INV_PAGE_SIZE);
+  useEffect(() => { setInvVisibleCount(INV_PAGE_SIZE); }, [catFil, search, venueFil, stockFil, sourceFil]);
+  const visibleItems = filteredItems.slice(0, invVisibleCount);
+
   return (
     <div>
       {/* Header — title, sync status, Add Item and the tabs in one warm card.
@@ -2300,7 +2307,7 @@ function StoreModule({events, lang="en", currentUser=null}) {
           {/* ── Table (desktop/tablet) / cards (phone) ── */}
           {isNarrowInv ? (
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
-              {filteredItems.map(item=>{
+              {visibleItems.map(item=>{
                 const hasReorder = item.reorderQty > 0;
                 const low = item.available > 0 && hasReorder && item.available <= item.reorderQty;
                 const out = item.available <= 0;
@@ -2365,7 +2372,7 @@ function StoreModule({events, lang="en", currentUser=null}) {
                 </tr>
               </thead>
               <tbody>
-                {filteredItems.map((item,idx)=>{
+                {visibleItems.map((item,idx)=>{
                   const hasReorder = item.reorderQty > 0;
                   const low = item.available > 0 && hasReorder && item.available <= item.reorderQty;
                   const out = item.available <= 0;
@@ -2425,9 +2432,18 @@ function StoreModule({events, lang="en", currentUser=null}) {
           </div>
           )}
 
+          {invVisibleCount < filteredItems.length && (
+            <div style={{textAlign:"center",marginTop:14}}>
+              <button onClick={()=>setInvVisibleCount(v=>v+INV_PAGE_SIZE)}
+                style={{padding:"9px 22px",borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",color:K.textBody,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:K.fontBody}}>
+                {T2("Load more")} ({filteredItems.length-invVisibleCount} {T2("more")})
+              </button>
+            </div>
+          )}
+
           {/* Footer */}
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,padding:"0 4px",fontSize:11,color:C.faint}}>
-            <span>{filteredItems.length} {T2("items")}</span>
+            <span>{visibleItems.length} {T2("of")} {filteredItems.length} {T2("items")}</span>
             <div style={{display:"flex",gap:10,alignItems:"center"}}>
               <div style={{display:"flex",gap:6}}>
                 {Object.entries(VENUE_COLORS).map(([code,vc])=>(

@@ -300,6 +300,13 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
     });
   }, [events, searchQ, sortKey, sortDir, fFrom, fTo, fVenue, fMadeBy, fFpStatus, fPackage, fpMap]);
 
+  // This list can run past 900 cards/rows — render only the first page's
+  // worth and let "Load more" grow it, instead of mounting every one at once.
+  var BF_PAGE_SIZE = 60;
+  var [bfVisibleCount, setBfVisibleCount] = useState(BF_PAGE_SIZE);
+  useEffect(function(){ setBfVisibleCount(BF_PAGE_SIZE); }, [searchQ, fFrom, fTo, fVenue, fMadeBy, fFpStatus, fPackage]);
+  var visibleList = filteredList.slice(0, bfVisibleCount);
+
   if (menuBuilderEvent) {
     return (
       <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 100, background: C.bg }}>
@@ -407,7 +414,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
            on a phone, so each event becomes its own card with labelled
            fields instead of shrinking columns past readability. ── */
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {filteredList.map(function(ev){
+          {visibleList.map(function(ev){
             var fpSt = fpStatusFor(ev);
             return (
               <div key={ev.id} style={{ background: C.surface, borderRadius: 12, border: "1px solid " + C.border, padding: "14px 14px" }}>
@@ -511,7 +518,7 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
             <div style={{ textAlign: "right" }}>{T2("Actions")}</div>
           </div>
 
-          {filteredList.map(function(ev){
+          {visibleList.map(function(ev){
             var fpSt = fpStatusFor(ev);
             var madeBy = madeByFor(ev);
             var chefAck = chefAckFor(ev);
@@ -571,9 +578,19 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
         );
       })()}
 
+      {bfVisibleCount < filteredList.length && (
+        <div style={{ textAlign: "center", marginTop: 14 }}>
+          <button onClick={function(){ setBfVisibleCount(function(v){ return v + BF_PAGE_SIZE; }); }}
+            style={{ padding: "9px 22px", borderRadius: 999, border: "1px solid " + C.border, background: C.surface, color: C.text, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>
+            {T2("Load more")} ({filteredList.length - bfVisibleCount} {T2("more")})
+          </button>
+        </div>
+      )}
+
       {/* Footer */}
       <div style={{ marginTop: 18, textAlign: "center", fontSize: 11, color: C.muted }}>
         {T2("Signed in as")} <b style={{ color: C.text }}>{(currentUser && currentUser.name) || '—'}</b> · {T2("role")}: <b style={{ color: C.text }}>{(currentUser && currentUser.role) || '—'}</b>
+        <span style={{ marginLeft: 10 }}>· {visibleList.length} {T2("of")} {filteredList.length} {T2("shown")}</span>
       </div>
     </div>
   );
