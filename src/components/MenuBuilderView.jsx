@@ -917,12 +917,14 @@ function LiveTotalRows({ T2, deptCounts, deptAddonTotal, grandTotal }) {
 // ═══════════════════════════════════════════════════════════════
 function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSearchQ, showAddons, setShowAddons, deptDishes, visibleDishes, groupedByCat, catalogueTree, templateSet, selectedSet, outsourcedSet, onToggleOutsourced, focSet, onToggleFoc, salesMeta, onToggle, templateInfo, deptCounts, allDeptCounts, onLoadDefaults, seeding, onAddCustomDish, onAddExistingDish, onRetagDish, sectionOverrides, allDishes, catalogueSectionOptions, catalogueSectionGroups, onAddSectionFromLibrary, onCreateCustomSection, onRemoveSection, onRemoveWholeSection, altGroupsForDept, onTogglePlacement, placements }) {
   var isMobile = useIsMobile();
-  // "Add dish" (free-text create) and "Add section" are the only two places
-  // left that can create brand-new master catalogue data (a dish or a
-  // section) by typo or near-duplicate — admin only, by request. Everyone
-  // else still gets "Add to section" below, which only ever tags an EXISTING
-  // catalogue dish into an extra section for this event; it can never create
-  // a dish or touch the master catalogue.
+  // "Add section" is the one place left that can create a brand-new master
+  // catalogue SECTION by typo or near-duplicate — still admin only, by
+  // request. "Add dish" (free-text create) used to be admin-only for the
+  // same reason, but was opened to everyone by a later request — its own
+  // now-mandatory "Menu section" field (see the pendingCustom modal below)
+  // already makes a genuinely new dish land somewhere real, and the
+  // search-the-library-first step still catches a near-duplicate name
+  // before it becomes a second catalogue entry.
   var isAdmin = !!(currentUser && currentUser.role === 'admin');
   var deptTotal = deptCounts ? deptCounts.total : 0;
   // Read only by the template summary bar, which is commented out further down.
@@ -1686,7 +1688,7 @@ function ItemsTab({ T2, currentUser, activeDept, setActiveDept, searchQ, setSear
             active so a brand-new dish lands somewhere sensible by default.
             Hidden while an either-or pick is pending — "changing the menu
             further" is exactly what this does. */}
-        {!gated && isAdmin && (
+        {!gated && (
           <KButton size="sm" icon="plus" onClick={function(){ setPendingCustom({ name: '', catId: '', sectionId: activeSectionId || '' }); }}
             style={{ padding: "10px 15px", borderRadius: K.rPill, fontSize: 13, flexShrink: 0, background: "#FFFFFF", borderColor: K.cardWarmLine }}>
             {T2("Add dish")}
