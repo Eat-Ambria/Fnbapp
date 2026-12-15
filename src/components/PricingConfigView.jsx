@@ -448,7 +448,7 @@ function PricingConfigView({ lang = 'en', currentUser = null }) {
               return blocks.map(function(b, bi){
                 if (b.type === 'leaves') {
                   return (
-                    <div key={'l' + bi} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 10 }}>
+                    <div key={'l' + bi} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 10 }}>
                       {b.items.map(function(sec){
                         return <Chip key={sec.id} name={sec.name} value={sec.addon_price_per_pax} mode={sec.pricing_mode}
                           saving={savingKey === 'sec:' + sec.id} onSave={function(v){ saveSectionPrice(sec.id, v); }}
@@ -478,7 +478,7 @@ function PricingConfigView({ lang = 'en', currentUser = null }) {
                         onChange={function(m){ saveSectionMode(b.parent.id, m); }} />
                     </div>
                     {!collapsed && (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
                         {b.kids.map(function(k){
                           return <Chip key={k.id} name={k.name} value={k.addon_price_per_pax} mode={k.pricing_mode}
                             saving={savingKey === 'sec:' + k.id} onSave={function(v){ saveSectionPrice(k.id, v); }}

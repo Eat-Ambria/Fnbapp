@@ -1241,7 +1241,11 @@ function DishLibrary(props) {
         {T2('All your dishes in one place. Click any dish to see or change its details. Use the filters to find dishes that still need a recipe or store link.')}
       </div>
       {/* SUMMARY STRIP */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 18 }}>
+      {/* auto-fit/minmax instead of a forced 4-up row — a tile needs ~160px
+          to read its number/label/tooltip without cramping, so this steps
+          down to 2 (and eventually 1) on its own as the container narrows,
+          instead of squeezing 4 tiles into a phone-width row. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 18 }}>
         {summaryTile('layers', 'idle', T2('Total dishes'), totals.total, null, T2('Every dish in the library'))}
         {summaryTile('book', 'ok', 'SOP ' + T2('mapped'), totals.sop, totals.total ? Math.round(totals.sop / totals.total * 100) + '%' : '', T2('Has a kitchen recipe (SOP)'))}
         {summaryTile('box', 'teal', T2('Inventory'), totals.inv, totals.total ? Math.round(totals.inv / totals.total * 100) + '%' : '', T2('Linked to a store item'))}

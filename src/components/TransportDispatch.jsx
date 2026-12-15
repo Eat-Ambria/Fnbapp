@@ -637,8 +637,8 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                     <span style={{display:"inline-flex",alignItems:"center",gap:8}}><Icon name="plate" size={17} strokeWidth={1.8}/><b>{describeEventMenu(ev)}</b></span>
                   </div>
                 </div>
-                <div style={{flex:"1 1 260px",display:"flex",alignItems:"center",gap:26,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`,minHeight:64}}>
-                  <div style={{flex:1,minWidth:180}}>
+                <div style={{flex:"1 1 260px",display:"flex",alignItems:"center",flexWrap:"wrap",gap:26,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`,minHeight:64}}>
+                  <div style={{flex:1,minWidth:150}}>
                     <div style={{display:"flex",alignItems:"center",gap:10}}>
                       <span style={{color:"#B98A3E",display:"flex"}}><Icon name="utensils" size={22} strokeWidth={1.8}/></span>
                       <div>
@@ -685,7 +685,13 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                 </div>
                   );
                 })()}
-                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(380px, 1fr))",gap:16,maxWidth:dispatch.assignments.length<3?900:"none"}}>
+                {/* 380px was wider than a phone's own content area, so a
+                    single assignment card never had room to lay out at all
+                    there — just overflowed sideways instead of wrapping to
+                    its own row. 280px still fits every field at a readable
+                    width and is narrow enough that one card alone fits on
+                    phone. */}
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(280px, 1fr))",gap:16,maxWidth:dispatch.assignments.length<3?900:"none"}}>
                   {dispatch.assignments.map((asgn,ai)=>{
                     const loc=getVehicleLocation(asgn.vehicleId);
                     const loadedCount=loadedRowsFor(ev.id,asgn.vehicleId).length;

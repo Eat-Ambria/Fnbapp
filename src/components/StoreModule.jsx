@@ -1,5 +1,6 @@
 // Ambria FnB — Store & Inventory (reads live data from Ambria Ops Supabase)
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useIsMobile } from "../utils/useIsMobile.js";
 import { createPortal } from "react-dom";
 import { C, OPS_IMG_BASE } from '../data/constants.js';
 import { T } from '../data/translations.js';
@@ -454,6 +455,11 @@ function DayPicker({ value, onChange, markDates, T2 }) {
 function StoreModule({events, lang="en", currentUser=null}) {
   const T2 = s => T(s, lang||"en");
   const safeEvs = (Array.isArray(events)?events:[]).filter(e=>e&&e.date);
+  // The Inventory table's fixed-layout % column widths (36/13/27/10/14)
+  // squeeze every column into illegibility below ~900px — a card per item
+  // (same stacked label:value pattern BookedFunctionsView/ProposalsView
+  // already use) reads better than a cramped table at that width.
+  const isNarrowInv = useIsMobile(900);
 
   const [items,    setItems]    = useState([]);
   const [loading,  setLoading]  = useState(true);
@@ -2291,7 +2297,57 @@ function StoreModule({events, lang="en", currentUser=null}) {
             </div>);
           })()}
 
-          {/* ── Table ── */}
+          {/* ── Table (desktop/tablet) / cards (phone) ── */}
+          {isNarrowInv ? (
+            <div style={{display:"flex",flexDirection:"column",gap:8}}>
+              {filteredItems.map(item=>{
+                const hasReorder = item.reorderQty > 0;
+                const low = item.available > 0 && hasReorder && item.available <= item.reorderQty;
+                const out = item.available <= 0;
+                const sc = out ? C.red : low ? C.amber : C.green;
+                return (
+                  <div key={item.id} style={{border:`1px solid ${K.cardWarmLine}`,borderRadius:14,padding:"12px 14px",background:out?K.dangerBg:K.cardWarm,boxShadow:K.shadowCard}}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:10}}>
+                      <div style={{minWidth:0}}>
+                        <div style={{fontSize:13.5,fontWeight:600,color:K.hdrTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.name}</div>
+                        {item.h&&<div style={{fontSize:12,color:K.hdrMeta,marginTop:1}}>{item.h}</div>}
+                        <div style={{fontSize:11,color:K.textMuted,marginTop:2}}>
+                          {item.brand?item.brand:""}
+                          {item.packSize?(item.brand?" · ":"")+item.packSize:""}
+                          {item.inventoryId&&<span style={{marginLeft:4,fontFamily:"monospace",fontSize:10,color:C.muted,background:C.bg,padding:"1px 5px",borderRadius:4}}>{item.inventoryId}</span>}
+                        </div>
+                      </div>
+                      <div style={{textAlign:"right",flexShrink:0}}>
+                        <div style={{fontSize:16,fontWeight:700,color:sc,fontVariantNumeric:"tabular-nums"}}>{item.available}</div>
+                        <div style={{fontSize:11,color:K.hdrMeta}}>{item.unit}</div>
+                      </div>
+                    </div>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8,gap:8,flexWrap:"wrap"}}>
+                      <span style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12,color:K.textBody}}>
+                        <span style={{width:7,height:7,borderRadius:"50%",background:catDotColor(item.catCode),flexShrink:0}}/>
+                        {item.cat}
+                      </span>
+                      <span style={{display:"inline-block",padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:500,
+                        background:out?C.redBg:low?C.amberBg:C.greenBg,color:sc}}>
+                        {out?T2("Out"):low?T2("Low"):T2("OK")}
+                      </span>
+                    </div>
+                    {item.venues.length > 0 && (
+                      <div style={{display:"flex",gap:4,flexWrap:"wrap",marginTop:8}}>
+                        {item.venues.map(v=>{
+                          const vc = venueColor(v.venueCode);
+                          return <span key={v.venueId} style={{display:"inline-flex",alignItems:"center",gap:3,padding:"3px 8px",borderRadius:6,fontSize:11,fontWeight:500,background:vc.bg,color:vc.text}}>{vc.label} {v.qty}</span>;
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredItems.length===0 && !loading && (
+                <div style={{textAlign:"center",padding:40,color:C.muted,fontSize:13}}>{T2("No items found.")}</div>
+              )}
+            </div>
+          ) : (
           <div style={{border:`1px solid ${K.cardWarmLine}`,borderRadius:18,overflow:"hidden",backgroundColor:K.cardWarm,boxShadow:K.shadowCard}}>
             <table style={{width:"100%",borderCollapse:"collapse",tableLayout:"fixed",fontSize:13}}>
               <colgroup>
@@ -2367,6 +2423,7 @@ function StoreModule({events, lang="en", currentUser=null}) {
               <div style={{textAlign:"center",padding:40,color:C.muted,fontSize:13}}>{T2("No items found.")}</div>
             )}
           </div>
+          )}
 
           {/* Footer */}
           <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,padding:"0 4px",fontSize:11,color:C.faint}}>

@@ -746,8 +746,12 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
             </div>
           )}
 
-          {/* Employee cards */}
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+          {/* Employee cards. auto-fit/minmax instead of a fixed 1fr 1fr —
+              two columns at 240px+ each works down to a comfortable tablet
+              width, and collapses to one column itself once the container
+              can't fit even one 240px card beside another, rather than
+              squeezing both into half-width on a phone. */}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:8}}>
             {dirFiltered.map((emp,i)=>{
               const eid = emp.staff_id||emp.staffListId||emp.id;
               const sid = selEmp && (selEmp.staff_id||selEmp.staffListId||selEmp.id);

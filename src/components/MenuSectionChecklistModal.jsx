@@ -48,7 +48,14 @@ export function MenuSectionChecklistModal({ open, onClose, event, onPrint, lang 
             var dishes = byCategory[cat.key] || [];
             var rem = reminders[cat.key] || [];
             return (
-              <div key={cat.key} style={{ border: "1px solid " + K.accentBorder, borderRadius: K.rLg, background: K.accentSoft + "40", overflow: "hidden" }}>
+              // flexShrink:0 — the parent column (below) is flex +
+              // overflow:auto with a fixed maxHeight, so without this a
+              // flex child defaults to shrinking to fit; combined with this
+              // card's own overflow:hidden, that silently clipped content
+              // (including the "Keep in mind" reminders block, which sits
+              // below "On the menu" inside the same card) at every width,
+              // not just narrow ones.
+              <div key={cat.key} style={{ border: "1px solid " + K.accentBorder, borderRadius: K.rLg, background: K.accentSoft + "40", overflow: "hidden", flexShrink: 0 }}>
                 <div style={{ padding: "8px 14px", background: K.surface, borderBottom: "1px solid " + K.lineSoft, fontFamily: K.fontBody, fontSize: 12.5, fontWeight: 700, color: K.text }}>
                   {PT(cat.label)}
                 </div>

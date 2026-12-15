@@ -814,7 +814,21 @@ const KITCHEN_CSS = `
 /* Ingredient Map rows: checkbox | recipe ingredient | arrow | store item | actions.
    Stacks to two lines on a narrow screen. */
 .kh-ingmap-grid { display: grid; grid-template-columns: 22px minmax(0,1.1fr) 22px minmax(0,1fr) auto; gap: 12px; align-items: center; }
-@media (max-width: 760px) { .kh-ingmap-grid { grid-template-columns: 22px minmax(0,1fr) auto; } .kh-ingmap-grid > :nth-child(3) { display: none; } .kh-ingmap-grid > :nth-child(4) { grid-column: 2 / 4; } }
+/* Below 760px there's only room for one content column, not two side by
+   side — the recipe-ingredient and store-item blocks stack into the same
+   column across two rows instead. The old rule span the store-item block
+   from column 2 clear to column 4, which in this narrower 3-column
+   template meant spanning INTO the actions column's own track — so the
+   actions button had nowhere left on that row and wrapped onto a new row
+   under the checkbox instead. */
+@media (max-width: 760px) {
+  .kh-ingmap-grid { grid-template-columns: 22px minmax(0,1fr) auto; grid-template-rows: auto auto; }
+  .kh-ingmap-grid > :nth-child(1) { grid-column: 1; grid-row: 1 / 3; }
+  .kh-ingmap-grid > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .kh-ingmap-grid > :nth-child(3) { display: none; }
+  .kh-ingmap-grid > :nth-child(4) { grid-column: 2; grid-row: 2; }
+  .kh-ingmap-grid > :nth-child(5) { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+}
 /* Clickable tile cards (Store Day Sheet stations, All ingredients): lift a
    little and pick up the sage edge on hover, so they read as buttons. */
 .kh-hovercard { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
@@ -934,18 +948,28 @@ const KITCHEN_CSS = `
 /* ── Kitchen Stations grid ──
    Header and rows share this template so columns always line up.
    Narrow screens progressively drop the numeric columns. */
+/* The name column (2nd track) used minmax(0,1fr) — an explicit 0 floor,
+   so once the row got narrower than the sum of the OTHER tracks' own
+   floors (the fixed px columns plus the Cooked-progress track's own
+   minmax(90/120px,1fr)), the grid's sizing algorithm satisfied every
+   other track's floor first and let this one collapse toward 0 instead —
+   station names disappearing, and at the point two tracks both near 0
+   their cells visually overlapped enough that a tap meant for a neighbour
+   (caught by an audit's click-test) landed on .kh-col-dishes instead.
+   minmax(80px,1fr) keeps a readable floor here like every other track
+   already had. */
 .kh-scope .kh-strow {
   display: grid;
-  grid-template-columns: 34px minmax(0,1fr) 76px 76px minmax(120px,1fr) 116px 26px;
+  grid-template-columns: 34px minmax(80px,1fr) 76px 76px minmax(120px,1fr) 116px 26px;
   align-items: center;
   gap: 12px;
 }
 @media (max-width: 1100px) {
-  .kh-scope .kh-strow { grid-template-columns: 34px minmax(0,1fr) 76px minmax(90px,1fr) 116px 26px; }
+  .kh-scope .kh-strow { grid-template-columns: 34px minmax(80px,1fr) 76px minmax(90px,1fr) 116px 26px; }
   .kh-scope .kh-col-ready { display: none; }
 }
 @media (max-width: 780px) {
-  .kh-scope .kh-strow { grid-template-columns: 28px minmax(0,1fr) 100px 26px; gap: 10px; }
+  .kh-scope .kh-strow { grid-template-columns: 28px minmax(80px,1fr) 100px 26px; gap: 10px; }
   .kh-scope .kh-col-dishes, .kh-scope .kh-col-progress { display: none; }
 }
 

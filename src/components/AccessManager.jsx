@@ -1,5 +1,6 @@
 // Ambria FnB — Access Manager (RBAC) — Redesigned with modal forms
 import React, { useState } from "react";
+import { useIsMobile } from "../utils/useIsMobile.js";
 import { C, ALL_DEPARTMENTS, TEAM_DEPTS } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { TODAY, safeArr } from '../utils/helpers.js';
@@ -52,6 +53,10 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // buttons cluttering the header) ──
   const [topTab, setTopTab] = useState('staff');
   const [mastersSubtab, setMastersSubtab] = useState('sections');
+  // The Manage Screens editor's 6-column grid (56/40/1fr/1fr/70/90) has a
+  // wider intrinsic minimum than most tablets, let alone a phone — its own
+  // breakpoint, not the shared 1024px shell one.
+  const isNarrowScreens = useIsMobile(900);
   // Curated order/wording for the roles with special routing elsewhere in the
   // app (tablet shell, gate kiosk, admin bypass...) — kept as a fixed list so
   // their position/wording in the dropdown doesn't shuffle as roles are
@@ -928,27 +933,43 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
               <div style={{fontSize:12,color:C.muted,marginTop:2}}>{T2("Reorder, rename, regroup, or hide any tab in the app — this is the same list every login (department, section tablet, sales, management) builds its sidebar from. A screen's key is tied to real app code, so there's no add/delete here — \"Hide\" is how you remove one for everybody without touching code.")}</div>
             </div>
             <div style={{padding:"18px 24px"}}>
-              <div style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
-                <span></span><span>{T2("Icon")}</span><span>{T2("Label")}</span><span>{T2("Group")}</span><span>{T2("Visible")}</span><span></span>
-              </div>
+              {!isNarrowScreens&&(
+                <div style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,padding:"0 4px 8px",fontSize:10,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.5}}>
+                  <span></span><span>{T2("Icon")}</span><span>{T2("Label")}</span><span>{T2("Group")}</span><span>{T2("Visible")}</span><span></span>
+                </div>
+              )}
               <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
                 {screenItems.map(function(it,idx){
                   var isBuiltin = !!(SCREEN_PERMISSIONS_DEFAULT[it.screen_key]);
+                  var moveUp = <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>;
+                  var moveDown = <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>;
+                  var iconInput = <input value={it.icon} onChange={function(e){updateScreenItem(idx,{icon:e.target.value});}} maxLength={4} style={{...fld,minHeight:34,padding:"6px",textAlign:"center",fontSize:16}}/>;
+                  var labelInput = <div><input value={it.label} onChange={function(e){updateScreenItem(idx,{label:e.target.value});}} style={{...fld,minHeight:34,padding:"6px 10px",width:"100%",boxSizing:"border-box"}}/>{!isBuiltin&&<div style={{fontSize:9,color:C.faint,marginTop:2}}>{it.screen_key}</div>}</div>;
+                  var groupInput = <input value={it.group} onChange={function(e){updateScreenItem(idx,{group:e.target.value});}} placeholder={T2("(ungrouped)")} style={{...fld,minHeight:34,padding:"6px 10px",width:"100%",boxSizing:"border-box"}}/>;
+                  var visToggle = <PToggle on={!it.hidden} onChange={function(){updateScreenItem(idx,{hidden:!it.hidden});}}/>;
+                  if(isNarrowScreens){
+                    return (
+                      <div key={it.screen_key} style={{display:"flex",flexDirection:"column",gap:8,padding:"10px 12px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
+                        <div style={{display:"flex",alignItems:"center",gap:8}}>
+                          <div style={{display:"flex",gap:3}}>{moveUp}{moveDown}</div>
+                          <div style={{width:40,flexShrink:0}}>{iconInput}</div>
+                          <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8}}>
+                            {it.hidden&&<span style={{fontSize:10,color:C.red}}>{T2("Hidden")}</span>}
+                            {visToggle}
+                          </div>
+                        </div>
+                        {labelInput}
+                        {groupInput}
+                      </div>
+                    );
+                  }
                   return (
                     <div key={it.screen_key} style={{display:"grid",gridTemplateColumns:"56px 40px 1fr 1fr 70px 90px",gap:8,alignItems:"center",padding:"8px 4px",borderRadius:10,border:`1px solid ${C.border}`,background:it.hidden?C.darkCard:C.bg,opacity:it.hidden?.6:1}}>
-                      <div style={{display:"flex",gap:3}}>
-                        <button onClick={function(){moveScreenItem(idx,-1);}} disabled={idx===0} title={T2("Move up")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===0?C.faint:C.muted,fontSize:11,cursor:idx===0?"not-allowed":"pointer"}}>↑</button>
-                        <button onClick={function(){moveScreenItem(idx,1);}} disabled={idx===screenItems.length-1} title={T2("Move down")} style={{padding:"5px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:idx===screenItems.length-1?C.faint:C.muted,fontSize:11,cursor:idx===screenItems.length-1?"not-allowed":"pointer"}}>↓</button>
-                      </div>
-                      <input value={it.icon} onChange={function(e){updateScreenItem(idx,{icon:e.target.value});}} maxLength={4} style={{...fld,minHeight:34,padding:"6px",textAlign:"center",fontSize:16}}/>
-                      <div>
-                        <input value={it.label} onChange={function(e){updateScreenItem(idx,{label:e.target.value});}} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
-                        {!isBuiltin&&<div style={{fontSize:9,color:C.faint,marginTop:2}}>{it.screen_key}</div>}
-                      </div>
-                      <input value={it.group} onChange={function(e){updateScreenItem(idx,{group:e.target.value});}} placeholder={T2("(ungrouped)")} style={{...fld,minHeight:34,padding:"6px 10px"}}/>
-                      <div style={{display:"flex",justifyContent:"center"}}>
-                        <PToggle on={!it.hidden} onChange={function(){updateScreenItem(idx,{hidden:!it.hidden});}}/>
-                      </div>
+                      <div style={{display:"flex",gap:3}}>{moveUp}{moveDown}</div>
+                      {iconInput}
+                      {labelInput}
+                      {groupInput}
+                      <div style={{display:"flex",justifyContent:"center"}}>{visToggle}</div>
                       <div style={{fontSize:10,color:it.hidden?C.red:C.faint,textAlign:"right",paddingRight:4}}>{it.hidden?T2("Hidden"):""}</div>
                     </div>
                   );
@@ -1261,9 +1282,14 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                     </div>
                   </div>
                 ))}
-                <div style={{display:"flex",gap:6,marginTop:8}}>
+                <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
                   <button onClick={()=>setEditPerms(permsFromScreens(allScreenIds))} style={{padding:"5px 10px",borderRadius:8,background:C.greenBg,border:`1px solid ${C.greenBorder}`,color:C.green,fontSize:10,fontWeight:600,cursor:"pointer"}}>✅ All On</button>
                   <button onClick={()=>setEditPerms([])} style={{padding:"5px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:10,fontWeight:600,cursor:"pointer"}}>🔒 All Off</button>
+                  {/* marginLeft:auto only pulls this beside the two buttons
+                      when there's room; with flexWrap above, a modal this
+                      narrow (the Perms modal is 640px max, so ~360px on
+                      phone) just drops it to its own row instead of
+                      clipping the select. */}
                   <div style={{display:"flex",alignItems:"center",gap:6,marginLeft:"auto"}}>
                     <span style={{fontSize:10,color:C.faint}}>Copy from:</span>
                     <select value={copyFromId} onChange={e=>handleCopyFrom(e.target.value)} style={{padding:"4px 8px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:10,color:C.text,background:C.bg,minWidth:100}}>
@@ -1277,7 +1303,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
               {/* ── Screen Toggles (simple on/off per tab) ── */}
               <div style={{padding:"16px 24px"}}>
                 <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:10,textTransform:"uppercase",letterSpacing:.6}}>{T2("Tab access")}</div>
-                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:6}}>
                   {allScreenIds.map(sid=>{
                     const screen = SCREEN_PERMISSIONS[sid];
                     const isOn = enabledScreens.includes(sid);
