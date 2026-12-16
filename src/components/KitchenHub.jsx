@@ -409,6 +409,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const [renameCatIconBuf, setRenameCatIconBuf] = useState("");
   const [sopRecipe, setSopRecipe] = useState(null);
   const [sopSearch, setSopSearch] = useState("");
+  const [sopNoStepsOnly, setSopNoStepsOnly] = useState(false);
   const [editingSteps, setEditingSteps] = useState(false);
   const [sopBulkMode, setSopBulkMode] = useState(false);
   const [sopSelected, setSopSelected] = useState(()=>new Set());
@@ -4636,7 +4637,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               })()
             ):(()=>{
               const stepsOf=(r)=>safeArr(r.steps).length;
-              const allR=safeArr(RECIPE_DB.recipes[sopCat]).filter(r=>!sopSearch||r.n.toLowerCase().includes(sopSearch.toLowerCase()))
+              const searchedR=safeArr(RECIPE_DB.recipes[sopCat]).filter(r=>!sopSearch||r.n.toLowerCase().includes(sopSearch.toLowerCase()));
+              const noStepsCount=searchedR.filter(r=>stepsOf(r)===0).length;
+              const allR=searchedR.filter(r=>!sopNoStepsOnly||stepsOf(r)===0)
                 .sort((a,b)=>
                   sopCatSort==="most"  ? stepsOf(b)-stepsOf(a) || (a.n||"").localeCompare(b.n||"") :
                   sopCatSort==="least" ? stepsOf(a)-stepsOf(b) || (a.n||"").localeCompare(b.n||"") :
@@ -4670,7 +4673,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               // re-renders and only the map's own key controls reconciliation.
               function RecipeCard({recipe,ri,isBg}){
                 const ys=yieldStatus(recipe);
+                const steps=safeArr(recipe.steps).length;
                 const pills=[];
+                if(steps===0) pills.push({tone:"warn",icon:"⚠",text:"no steps"});
                 if(ys){
                   if(!ys.hasOverall) pills.push({tone:"warn",icon:"⚠",text:"no yield"});
                   else if(ys.secMissing>0) pills.push({tone:"warnSoft",icon:"⚠",text:ys.secTotal===1?"section yield missing":`${ys.secMissing} of ${ys.secTotal} sections missing yield`});
@@ -4682,7 +4687,6 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 // row, and it needs no image asset per dish to exist.
                 const mono=(label||"?").trim().charAt(0).toUpperCase();
                 const tint=isBg?K.warnBg:SOP_TINTS[ri%SOP_TINTS.length];
-                const steps=safeArr(recipe.steps).length;
                 // Keyed by id (falling back to name only if one is somehow
                 // missing), not the list index — two recipes can share a name,
                 // and an index-based key reassigns a row's "..." menu/open
@@ -4831,7 +4835,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     open), so the slot never holds both. */}
                 {hdrSlot&&createPortal((
                   <button className="kh-btn kh-rip" onPointerDown={ripple}
-                    onClick={()=>{setSopCat(null);setSopSearch("");setSopBulkMode(false);setSopSelected(new Set());}}
+                    onClick={()=>{setSopCat(null);setSopSearch("");setSopNoStepsOnly(false);setSopBulkMode(false);setSopSelected(new Set());}}
                     style={{display:"inline-flex",alignItems:"center",gap:9,padding:"11px 18px",borderRadius:K.rPill,
                       background:"#FFFFFF",border:`1px solid ${K.hdrChipLine}`,boxShadow:K.shadowCard,
                       color:K.hdrMetaStrong,fontSize:14,fontWeight:600,cursor:"pointer",fontFamily:K.fontBody,whiteSpace:"nowrap"}}>
@@ -4880,6 +4884,23 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         fontSize:14,color:K.text,background:"#FFFFFF",boxSizing:"border-box",
                         boxShadow:K.shadowCard,fontFamily:K.fontBody,outline:"none"}}/>
                   </div>
+                  {/* Quick filter for recipes with no cooking procedure (SOP)
+                      documented at all — the thing this tab exists to catch.
+                      Hidden once there's nothing left to find, unless it's the
+                      very thing keeping the list down to zero. */}
+                  {(noStepsCount>0||sopNoStepsOnly)&&(
+                    <button className="kh-btn kh-rip" onPointerDown={ripple}
+                      onClick={()=>setSopNoStepsOnly(p=>!p)}
+                      title={T2("Show only recipes with no SOP steps")}
+                      style={{display:"inline-flex",alignItems:"center",gap:7,padding:"12px 16px",borderRadius:K.rPill,
+                        background:sopNoStepsOnly?K.warn:K.warnBg,border:`1px solid ${K.warnBorder}`,boxShadow:K.shadowCard,
+                        color:sopNoStepsOnly?"#FFFFFF":K.warn,fontSize:13.5,fontWeight:600,cursor:"pointer",
+                        fontFamily:K.fontBody,whiteSpace:"nowrap"}}>
+                      <Icon name="alert" size={15} strokeWidth={2.1}/>{T2("No SOP / steps")}
+                      <span style={{fontSize:11.5,fontWeight:700,padding:"1px 7px",borderRadius:999,
+                        background:sopNoStepsOnly?"rgba(255,255,255,.3)":"#FFFFFF",color:sopNoStepsOnly?"#FFFFFF":K.warn}}>{noStepsCount}</span>
+                    </button>
+                  )}
                   <div style={{marginLeft:"auto",display:"flex",gap:10,flexShrink:0}}>
                     {sortMenu()}
                     {canEditSops&&(
@@ -4912,9 +4933,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   <div className="kh-cardart-sm" style={{padding:"38px 18px",textAlign:"center",backgroundColor:K.cardWarm,
                     border:`1px solid ${K.cardWarmLine}`,borderRadius:18,boxShadow:K.shadowCard}}>
                     <div style={{color:K.textFaint,display:"flex",justifyContent:"center",marginBottom:10}}><Icon name="book" size={26} strokeWidth={1.6}/></div>
-                    <div style={{fontSize:15,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle}}>{sopSearch?T2("No matches"):T2("No recipes yet")}</div>
+                    <div style={{fontSize:15,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle}}>{(sopSearch||sopNoStepsOnly)?T2("No matches"):T2("No recipes yet")}</div>
                     <div style={{fontSize:13,color:K.hdrMeta,marginTop:4}}>
-                      {sopSearch?T2("Nothing in this category matches your search"):T2("Add the first recipe to this category")}
+                      {sopNoStepsOnly?T2("Every recipe here has SOP steps"):sopSearch?T2("Nothing in this category matches your search"):T2("Add the first recipe to this category")}
                     </div>
                   </div>
                 )}
