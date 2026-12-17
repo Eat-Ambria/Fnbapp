@@ -76,7 +76,25 @@ export async function dbLoad(table, fallback = []) {
       // catch-up (see MEMORY.md §3.3d) — one copy of this window, not two.
       data = await fetchAllRows(kitchenTrackingWindowQuery);
     } else {
-      data = await fetchAllRows(() => supabase.from(table).select('*'));
+      // An explicit .order() is required here, not optional: fetchAllRows
+      // pages with .range(), and Postgres gives NO ordering guarantee across
+      // two separate requests to an unordered query -- especially on a table
+      // with concurrent writes (events, kept current by lms-sync every few
+      // minutes). Once a table crosses one page (1000 rows), that lets the
+      // page-2 boundary silently drop or duplicate rows on a totally ordinary
+      // boot load, no error, exactly the fetchAllRows-without-order hazard
+      // already known for event_item_placements (see fetchEventMenuRows).
+      // events (910 non-deleted rows and growing) hasn't crossed that line
+      // yet, so this is pre-emptive hardening, not a fix for an observed
+      // drop -- but it's the exact same single-page-today, multi-page-
+      // tomorrow table shape that already bit kitchen_tracking once (see the
+      // comment above this function). Every table this generic branch is
+      // called for (staff/events/transport_queue/vehicles/
+      // transport_dispatch_assignments) has a stable, unique, NOT NULL
+      // primary key column -- `id` for all but staff, which is keyed by
+      // `staff_id` instead.
+      const orderCol = table === 'staff' ? 'staff_id' : 'id';
+      data = await fetchAllRows(() => supabase.from(table).select('*').order(orderCol, { ascending: true }));
     }
     try { localStorage.setItem(key, JSON.stringify(data)); } catch(e) {}
     return data;
