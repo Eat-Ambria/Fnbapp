@@ -21,7 +21,7 @@ import { K } from '../utils/theme.js';
 import { Icon, KPanel, KStat, KPill, KButton } from './KitchenUI.jsx';
 import { safeArr, localDateStr } from '../utils/helpers.js';
 import { resolvePkgName } from '../lib/eventItems.js';
-import { fetchCatalogueSections, fetchEventMenuRows, computeEventReport, quickClassifyEvent, salesPersonBucket, fyBoundsForOffset } from '../lib/menuReportData.js';
+import { fetchCatalogueSections, fetchEventMenuRows, computeEventReport, quickClassifyEvent, salesPersonBucket, fyBoundsForOffset, dedupeLmsEvents } from '../lib/menuReportData.js';
 import { ReportDateRangeCalendar } from './ReportDateRangeCalendar.jsx';
 
 var PAGE_SIZE = 50;
@@ -129,8 +129,13 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return function () { alive = false; };
   }, [sectionsRetryKey]);
 
+  // Defensive fallback for a confirmed, ongoing lms-sync defect that
+  // occasionally double-inserts a function instead of updating it in place
+  // (see dedupeLmsEvents) — keeps every KPI/table/FY panel below closer to
+  // correct even while that pipeline keeps producing duplicates. Does not
+  // touch the underlying `events` table.
   var allEvents = useMemo(function () {
-    return safeArr(events).filter(function (e) { return e && e.id && e.date; });
+    return dedupeLmsEvents(safeArr(events).filter(function (e) { return e && e.id && e.date; }));
   }, [events]);
 
   var venues = useMemo(function () {

@@ -199,3 +199,43 @@ export function salesPersonBucket(ev) {
   if (ev.lms_entered_by_id) return { key: 'unresolved:' + ev.lms_entered_by_id, label: 'LMS user #' + ev.lms_entered_by_id + ' (unresolved)' };
   return { key: 'unknown', label: 'Unknown' };
 }
+
+// Defensive report-level fallback for a confirmed, ongoing lms-sync defect:
+// the sync job occasionally inserts a brand-new row for a function it has
+// already synced, instead of updating the existing one in place, leaving 2+
+// active (lms_missing_since still null on both) rows for the one real
+// booking — confirmed via a direct DB cross-check against a sibling venue-
+// ops app's own report, which hits the exact same pipeline. This is NOT the
+// venue's own legitimate "two sibling functions under one contract+date"
+// pattern (e.g. a separate Lunch and Dinner function for the same wedding) —
+// that pair differs by `session`, which this function's own group key
+// already includes, so it's correctly kept as two separate rows. A genuine
+// duplicate pair shares session, pax and (near-)identical time, differing
+// only by row id / lms_synced_at.
+//
+// Only events with an `lms_contract` are grouped — a manually-created event
+// has no contract and no sync-duplication risk, and would be unsafe to
+// group on a blank/null key. Within a group, the row with the latest
+// lms_synced_at wins; ties (or an unparsable timestamp) keep whichever row
+// was first encountered, for a fully deterministic result.
+//
+// This only changes what the Reports tab computes/displays — it does not
+// touch the underlying `events` table, and does not fix lms-sync itself.
+export function dedupeLmsEvents(events) {
+  var list = events || [];
+  var passthrough = [];
+  var order = [];
+  var groups = {};
+  list.forEach(function (e) {
+    var contract = e && e.lms_contract;
+    if (!contract) { passthrough.push(e); return; }
+    var lmsRaw = e.lms_raw || {};
+    var session = (lmsRaw && (lmsRaw.fiscd_session || lmsRaw.chcd_session)) || '';
+    var key = contract + '|' + (e.date || '') + '|' + (e.guest || '') + '|' + session;
+    var t = Date.parse(e.lms_synced_at) || 0;
+    var g = groups[key];
+    if (!g) { groups[key] = { best: e, bestTime: t }; order.push(key); return; }
+    if (t > g.bestTime) { g.best = e; g.bestTime = t; }
+  });
+  return passthrough.concat(order.map(function (k) { return groups[k].best; }));
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { salesPersonBucket, computeEventReport, quickClassifyEvent, fyBoundsForOffset } from './menuReportData.js';
+import { salesPersonBucket, computeEventReport, quickClassifyEvent, fyBoundsForOffset, dedupeLmsEvents } from './menuReportData.js';
 import { hydrateMenuPackages, hydrateMenuPackageSections } from '../data/menuPackages.js';
 import { setDishMaster } from '../data/recipeData.js';
 
@@ -181,5 +181,33 @@ describe('salesPersonBucket', function () {
   });
   it('handles a null event', function () {
     expect(salesPersonBucket(null)).toEqual({ key: 'unknown', label: 'Unknown' });
+  });
+});
+
+describe('dedupeLmsEvents', function () {
+  it('collapses two rows sharing contract/date/guest/session down to the one with the later lms_synced_at', function () {
+    var older = { id: 'LMS-V-00433-2026-06-29', lms_contract: '00433', date: '2026-06-29', guest: 'Mr X', lms_synced_at: '2026-01-01T00:00:00Z', lms_raw: { fiscd_session: 'Dinner' }, pax: 200 };
+    var newer = { id: 'LMS-V-00433-2026-06-29-456', lms_contract: '00433', date: '2026-06-29', guest: 'Mr X', lms_synced_at: '2026-06-01T00:00:00Z', lms_raw: { fiscd_session: 'Dinner' }, pax: 200 };
+    var result = dedupeLmsEvents([older, newer]);
+    expect(result).toEqual([newer]);
+  });
+
+  it('keeps two sibling functions under the same contract+date+guest as separate rows when their session differs', function () {
+    var lunch = { id: 'E-L', lms_contract: '00312', date: '2026-07-01', guest: 'Mrs Y', lms_synced_at: '2026-01-01T00:00:00Z', lms_raw: { chcd_session: 'Lunch' } };
+    var dinner = { id: 'E-D', lms_contract: '00312', date: '2026-07-01', guest: 'Mrs Y', lms_synced_at: '2026-01-01T00:00:00Z', lms_raw: { chcd_session: 'Dinner' } };
+    var result = dedupeLmsEvents([lunch, dinner]);
+    expect(result).toEqual([lunch, dinner]);
+  });
+
+  it('leaves manually-created events (no lms_contract) completely untouched, even sharing date/guest', function () {
+    var a = { id: 'manual-1', date: '2026-07-01', guest: 'Mrs Y' };
+    var b = { id: 'manual-2', date: '2026-07-01', guest: 'Mrs Y' };
+    expect(dedupeLmsEvents([a, b])).toEqual([a, b]);
+  });
+
+  it('keeps the first-seen row deterministically when lms_synced_at ties or is missing', function () {
+    var first = { id: 'E-1', lms_contract: '00900', date: '2026-08-01', guest: 'Mr Z', lms_raw: {} };
+    var second = { id: 'E-2', lms_contract: '00900', date: '2026-08-01', guest: 'Mr Z', lms_raw: {} };
+    expect(dedupeLmsEvents([first, second])).toEqual([first]);
   });
 });
