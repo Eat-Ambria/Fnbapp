@@ -396,20 +396,21 @@ function KToast({ open, toneName = "ok", icon, title, body, onClose, duration })
   return createPortal(
     <div className="kh-toast-wrap" role="status" aria-live="polite">
       <div className="kh-toast" style={{
+        "--toast-fg": t.fg,
         display: "flex", alignItems: "center", gap: 13,
         background: K.cardWarm, border: `1px solid ${K.cardWarmLine}`, borderTop: `3px solid ${t.fg}`,
         borderRadius: 16, boxShadow: K.shadowLift, padding: "14px 14px 14px 16px",
         maxWidth: 440, minWidth: 300, pointerEvents: "auto",
       }}>
-        <span style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: t.bg, color: t.fg,
+        <span className="kh-toast-ico" style={{ width: 34, height: 34, borderRadius: 11, flexShrink: 0, background: t.bg, color: t.fg,
           border: `1px solid ${t.border}`, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Icon name={icon || (toneName === "danger" ? "alert" : toneName === "warn" ? "alert" : "check")} size={18} strokeWidth={2.2} />
         </span>
         <div style={{ minWidth: 0, flex: 1 }}>
-          {title && <div style={{ fontSize: 14.5, fontWeight: 700, letterSpacing: "-0.15px", color: K.hdrTitle, lineHeight: 1.35 }}>{title}</div>}
-          {body && <div style={{ fontSize: 13, color: K.hdrMeta, marginTop: 3, lineHeight: 1.5, whiteSpace: "pre-line" }}>{body}</div>}
+          {title && <div className="kh-toast-title" style={{ fontSize: 14.5, fontWeight: 700, letterSpacing: "-0.15px", color: K.hdrTitle, lineHeight: 1.35 }}>{title}</div>}
+          {body && <div className="kh-toast-body" style={{ fontSize: 13, color: K.hdrMeta, marginTop: 3, lineHeight: 1.5, whiteSpace: "pre-line" }}>{body}</div>}
         </div>
-        <button type="button" onClick={onClose} aria-label="Dismiss" className="kh-modal-x"
+        <button type="button" onClick={onClose} aria-label="Dismiss" className="kh-modal-x kh-toast-x"
           style={{ width: 30, height: 30, borderRadius: K.rPill, flexShrink: 0, background: "#FFFFFF",
             border: `1px solid ${K.cardWarmLine}`, color: K.textMuted, display: "flex", alignItems: "center",
             justifyContent: "center", cursor: "pointer", padding: 0 }}>

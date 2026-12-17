@@ -37,12 +37,14 @@ const NO_EVS = [];
 // is a brand-new component type on every render, so React unmounts and remounts
 // the input inside it each time — which drops focus after a single keystroke
 // and makes the form impossible to type into.
-function FieldCard({icon,label,required,full,children}) {
+function FieldCard({icon,label,required,full,wide,children}) {
+  // kh-fieldcard / -ico / kh-fc-wide: phone layout in theme.js (no panel, no
+  // icon, two-up grid; "wide" fields keep a full row there).
   return (
-    <div style={{gridColumn:full?"1/-1":undefined,display:"flex",alignItems:"flex-start",gap:13,
+    <div className={"kh-fieldcard"+(wide?" kh-fc-wide":"")} style={{gridColumn:full?"1/-1":undefined,display:"flex",alignItems:"flex-start",gap:13,
       padding:"11px 13px",borderRadius:14,backgroundColor:"#FFFDF8",
       border:`1px solid ${K.cardWarmLine}`}}>
-      <span style={{width:34,height:34,borderRadius:11,flexShrink:0,background:"#F6F0E3",
+      <span className="kh-fieldcard-ico" style={{width:34,height:34,borderRadius:11,flexShrink:0,background:"#F6F0E3",
         border:`1px solid ${K.goldSoft}`,color:K.gold,
         display:"flex",alignItems:"center",justifyContent:"center"}}>
         <Icon name={icon} size={16} strokeWidth={1.8}/>
@@ -115,6 +117,21 @@ function Pager({page,pages,onPage,from,shown,total,T2}) {
     </div>
   );
 }
+
+// Display only: LMS names arrive as "JAYA MALHOTRA" or "vivek singh"; every
+// list on this screen shows them in Title Case (same rule as Upcoming Events).
+// Mixed-case names are left exactly as typed. Never written back.
+const niceName = g => { g=String(g||""); return (g===g.toUpperCase()||g===g.toLowerCase())
+  ? g.toLowerCase().replace(/(^|[\s/(.-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()) : g; };
+
+// Display only: "19:00" reads as "7:00 PM"; anything else is shown as typed.
+const niceTime = t => { const s=String(t||"").trim(); const m=/^(\d{1,2}):(\d{2})$/.exec(s);
+  return m ? `${(+m[1])%12||12}:${m[2]} ${+m[1]>=12?"PM":"AM"}` : s; };
+// Minutes since midnight for ordering a day's functions ("19:00" and
+// "7:30 PM" both occur, so text order is wrong). Unknown times sort last.
+const timeMins = t => { const m=String(t||"").trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?/);
+  if(!m) return 9999; let h=+m[1]%24; const ap=(m[3]||"").toUpperCase();
+  if(ap==="PM"&&h<12) h+=12; if(ap==="AM"&&h===12) h=0; return h*60+(+m[2]); };
 
 function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en",currentUser=null,empDb=[]}) {
   const T2 = s => T(s, lang);
@@ -191,6 +208,171 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
     );
   };
 
+  // Phone: the two alert cards sit side by side as compact tiles while both
+  // are closed - icon, the count, Review, then a short label and one line.
+  // Opening either one (same header, same toggle) shows it full width.
+  const alertTile = (n,label,sub) => (
+    /* Reads like the totals strip above it: the number first and large, the
+       alert mark tucked in the corner, then what it counts, then when and
+       Review on one line. */
+    <div style={{flex:1,minWidth:0}}>
+      <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8}}>
+        <span style={{fontFamily:K.fontBody,fontSize:22,fontWeight:700,color:K.hdrTitle,lineHeight:1,
+          letterSpacing:"-0.6px",fontVariantNumeric:"tabular-nums",marginTop:2}}>{n}</span>
+        <span style={{width:26,height:26,borderRadius:8,flexShrink:0,background:K.dangerBg,
+          border:`1px solid ${K.dangerBorder}`,color:K.danger,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <Icon name="alert" size={13} strokeWidth={2.1}/>
+        </span>
+      </div>
+      <div style={{fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,color:K.hdrTitle,marginTop:6,lineHeight:1.25,
+        whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{label}</div>
+      <div style={{display:"flex",alignItems:"center",gap:6,marginTop:3}}>
+        <span style={{flex:1,minWidth:0,fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,
+          whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sub}</span>
+        <span style={{display:"inline-flex",alignItems:"center",gap:1,flexShrink:0,
+          fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,color:K.danger}}>
+          {T2("Review")}<Icon name="chevronR" size={12} strokeWidth={2.4}/>
+        </span>
+      </div>
+    </div>
+  );
+  // Phone: tapping a tile opens its list in a bottom sheet over the page
+  // (the same sheet as a calendar day) instead of unfolding it in place and
+  // pushing the calendar a screen down. Rendered in place at z 990, under
+  // this screen's own Edit / Map-dish dialogs (z 1000), so Confirm or Map
+  // dish opens on top of the sheet and closing it lands back on the list.
+  // Faint brand art for the phone's bottom sheets (calendar day, alert
+  // lists): the leaves and toque glyphs of KitchenUI's ModalWatermark, sized
+  // for a tall sheet. Goes on a sheet's NON-scrolling outer panel so it stays
+  // put while the list scrolls over it.
+  // Leaf blades top-right, behind the title and close button. The alert
+  // sheets draw these inside their sticky header instead (sheetLeaves), since
+  // that header's own background would otherwise cover them.
+  const sheetLeaves = (
+    <span aria-hidden="true" style={{position:"absolute",inset:0,overflow:"hidden",pointerEvents:"none",zIndex:-1}}>
+      <svg viewBox="0 0 120 120" width="170" height="170" fill={K.brand}
+        style={{position:"absolute",right:-30,top:-38,opacity:.07}}>
+        <path d="M118 4C78 8 48 30 38 60c-5 14-2 27 7 33 12 8 30 1 42-16C99 60 110 34 118 4z"/>
+        <path d="M62 74c-27 2-47 17-54 37-3 9 0 17 6 20 9 4 21-2 29-15 8-12 15-26 19-42z"/>
+      </svg>
+    </span>
+  );
+  const sheetArt = (leaves=true) => (
+    <div aria-hidden="true" style={{position:"absolute",inset:0,overflow:"hidden",pointerEvents:"none",zIndex:0}}>
+      {leaves&&sheetLeaves}
+      {/* Toque low on the left, kept above a sheet's sticky foot button. */}
+      <span style={{position:"absolute",left:-16,bottom:"calc(70px + env(safe-area-inset-bottom, 0px))",color:K.sbGold,opacity:.09}}>
+        <Icon name="chefHat" size={130} strokeWidth={0.9}/>
+      </span>
+    </div>
+  );
+  const alertSheet = (label,onClose,content) => (
+    <div className="dash-daysheet dash-asheet" onClick={onClose}
+      style={{position:"fixed",inset:0,zIndex:990,background:K.modalScrim,
+        display:"flex",flexDirection:"column",justifyContent:"flex-end"}}>
+      <div role="dialog" aria-modal="true" aria-label={label} onClick={e=>e.stopPropagation()}
+        tabIndex={-1} ref={el=>{ if(el&&!el.contains(document.activeElement)) el.focus({preventScroll:true}); }}
+        className="dash-daysheet-panel"
+        style={{position:"relative",width:"100%",boxSizing:"border-box",maxHeight:"88vh",overflow:"hidden",
+          display:"flex",flexDirection:"column",
+          background:K.cardWarm,borderRadius:"22px 22px 0 0",boxShadow:"0 -10px 30px rgba(10,16,12,.18)"}}>
+        {sheetArt(false)}
+        <div style={{position:"relative",zIndex:1,flex:"1 1 auto",minHeight:0,overflowY:"auto",overscrollBehavior:"contain",
+          paddingBottom:"calc(14px + env(safe-area-inset-bottom, 0px))"}}>
+          {content}
+        </div>
+      </div>
+    </div>
+  );
+  // Desktop: the same alert lists open in a centred dialog instead of a
+  // bottom sheet - same content, same z 990 (under Edit / Map dish at 1000).
+  const alertModal = (label,onClose,content,width=1180) => (
+    <div onClick={onClose}
+      style={{position:"fixed",inset:0,zIndex:990,background:K.modalScrim,
+        display:"flex",alignItems:"center",justifyContent:"center",padding:32}}>
+      <div role="dialog" aria-modal="true" aria-label={label} onClick={e=>e.stopPropagation()}
+        tabIndex={-1} ref={el=>{ if(el&&!el.contains(document.activeElement)) el.focus({preventScroll:true}); }}
+        className="dash-amodal"
+        style={{position:"relative",width:`min(${width}px, 100%)`,maxHeight:"86vh",overflow:"hidden",
+          display:"flex",flexDirection:"column",background:K.cardWarm,borderRadius:22,
+          border:`1px solid ${K.cardWarmLine}`,boxShadow:"0 24px 60px rgba(10,16,12,.22)"}}>
+        {sheetArt(false)}
+        <div style={{position:"relative",zIndex:1,flex:"1 1 auto",minHeight:0,overflowY:"auto",
+          overscrollBehavior:"contain",paddingBottom:18}}>
+          {content}
+        </div>
+      </div>
+    </div>
+  );
+  // Desktop alert card while closed: icon, what it counts over one line of
+  // context, Review at the right. Two of these share one row.
+  const deskTile = (title,sub) => (<>
+    <span style={{width:38,height:38,borderRadius:12,flexShrink:0,background:K.dangerBg,
+      border:`1px solid ${K.dangerBorder}`,color:K.danger,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <Icon name="alert" size={18} strokeWidth={2}/>
+    </span>
+    <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:3}}>
+      <span style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:600,color:K.hdrTitle,lineHeight:1.25,
+        whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</span>
+      <span style={{fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta,lineHeight:1.3,
+        whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sub}</span>
+    </span>
+    <span style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
+      fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.danger}}>
+      {T2("Review")}<Icon name="chevronR" size={14} strokeWidth={2.4}/>
+    </span>
+  </>);
+  // An alert with nothing in it: a calm "all clear" card in the same slot,
+  // so the row keeps its two cards instead of one card jumping to full width
+  // whenever the other count reaches 0 (confirmed / mapped / LMS sync).
+  // Not clickable - there is no list behind it. theme.js hides the whole
+  // row when both cards are clear.
+  // Phone: the same anatomy as alertTile (count, label, one line) so the two
+  // tiles read as a pair - a 0 in the count's place, a green tick where the
+  // red mark sits, and "All clear" where Review would be. Desktop: tick box,
+  // title over one line of context.
+  const clearTile = (title,sub,label) => (
+    <div className="dash-atile is-clear" style={{marginBottom:0,minWidth:0,display:"flex",alignItems:"center",gap:isMobile?10:14,
+      padding:isMobile?"10px 12px":"15px 18px",borderRadius:isMobile?14:16,backgroundColor:K.cardWarm,
+      border:`1px solid ${K.cardWarmLine}`,borderLeft:isMobile?`1px solid ${K.cardWarmLine}`:`3px solid ${K.ok}`,boxShadow:K.shadowCard}}>
+      {isMobile ? (
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8}}>
+            <span style={{fontFamily:K.fontBody,fontSize:22,fontWeight:700,color:K.hdrMeta,lineHeight:1,
+              letterSpacing:"-0.6px",fontVariantNumeric:"tabular-nums",marginTop:2}}>0</span>
+            <span style={{width:26,height:26,borderRadius:8,flexShrink:0,background:K.okBg,
+              border:`1px solid ${K.okBorder}`,color:K.ok,display:"flex",alignItems:"center",justifyContent:"center"}}>
+              <Icon name="tick" size={13} strokeWidth={2.4}/>
+            </span>
+          </div>
+          <div style={{fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,color:K.hdrTitle,marginTop:6,lineHeight:1.25,
+            whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{label}</div>
+          <div style={{fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,color:K.ok,marginTop:3,lineHeight:1.3}}>{T2("All clear")}</div>
+        </div>
+      ) : (<>
+        <span style={{width:38,height:38,borderRadius:12,flexShrink:0,background:K.okBg,
+          border:`1px solid ${K.okBorder}`,color:K.ok,display:"flex",alignItems:"center",justifyContent:"center"}}>
+          <Icon name="tick" size={18} strokeWidth={2.4}/>
+        </span>
+        <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:3}}>
+          <span style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:600,color:K.hdrTitle,lineHeight:1.25,
+            whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</span>
+          <span style={{fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta,lineHeight:1.3,
+            whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{sub}</span>
+        </span>
+      </>)}
+    </div>
+  );
+  const sheetClose = (onClose) => (
+    <button onClick={e=>{e.stopPropagation();onClose();}} aria-label={T2("Close")} className="kh-calnav"
+      style={{flexShrink:0,marginLeft:"auto",width:38,height:38,borderRadius:999,background:"#FFFFFF",
+        border:`1px solid ${K.cardWarmLine}`,color:K.textMuted,cursor:"pointer",padding:0,
+        display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <Icon name="close" size={15} strokeWidth={2.3}/>
+    </button>
+  );
+  const sheetHandle = <div aria-hidden="true" style={{width:38,height:4,borderRadius:999,background:K.cardWarmLine,margin:"8px auto 2px"}}/>;
+
   // The real current month. The stats strip's "This month" reads these, so they
   // stay constants — the calendar below has its OWN month, and paging it to
   // December must not leave a figure labelled "This month" counting December.
@@ -249,6 +431,17 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   // buckets: they hid most of the list behind two closed headers.
   const [mcSort, setMcSort] = useState({k:"date", dir:1});
   const [mcFrame, setMcFrame] = useState("all");   // all | week | month | later
+  // Phone: the date-range picker is a small menu of the same four options
+  // (the native <select> popup looked like a desktop list). Closes on any tap
+  // outside it, and whenever the sheet it lives in closes.
+  const [mcFrameMenu, setMcFrameMenu] = useState(false);
+  const mcFrameRef = React.useRef(null);
+  React.useEffect(()=>{
+    if(!mcFrameMenu) return;
+    const off=e=>{ if(mcFrameRef.current&&!mcFrameRef.current.contains(e.target)) setMcFrameMenu(false); };
+    document.addEventListener("pointerdown",off);
+    return ()=>document.removeEventListener("pointerdown",off);
+  },[mcFrameMenu]);
   const [mcVenue, setMcVenue] = useState("All");
   const [mcQuery, setMcQuery] = useState("");
   const [mcPage, setMcPage] = useState(1);
@@ -257,6 +450,15 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   // filters plus pager pushed today's events and the upcoming list below the
   // fold before either had been looked at.
   const [mcOpen, setMcOpen] = useState(false);
+  // Escape closes an open alert list (dialog on desktop, sheet on a phone) -
+  // but not while the Edit / Map dish / Delete dialog stacked on it is open.
+  React.useEffect(()=>{
+    if(!(mcOpen||noSopOpen)) return;
+    const onKey=e=>{ if(e.key!=="Escape"||showForm||mapDishName||deleteId) return;
+      setMcOpen(false); setMcFrameMenu(false); setNoSopOpen(false); };
+    document.addEventListener("keydown",onKey);
+    return ()=>document.removeEventListener("keydown",onKey);
+  },[mcOpen,noSopOpen,showForm,mapDishName,deleteId]);
   const MC_PER_PAGE = 7;
   // Clicking the column you are already sorting by flips the direction;
   // clicking a different one starts that column ascending.
@@ -659,31 +861,36 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
       })()}
 
       {/* ── Add/Edit modal ── */}
+      {/* kh-fm-*: on a phone (theme.js) this dialog becomes a bottom sheet -
+          sticky header and Save bar, label-over-input fields two-up. */}
       {showForm&&(
-        <div style={{position:"fixed",inset:0,background:K.modalScrim,zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div style={{position:"relative",background:K.modalBg,borderRadius:K.modalRadius,border:`1px solid ${K.modalLine}`,
+        <div className="kh-fm-scrim" style={{position:"fixed",inset:0,background:K.modalScrim,zIndex:1000,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+          <div className="kh-fm" style={{position:"relative",background:K.modalBg,borderRadius:K.modalRadius,border:`1px solid ${K.modalLine}`,
             width:"100%",maxWidth:showMenuEditor?980:880,maxHeight:"94vh",overflow:"auto",
             boxShadow:K.shadowLift,transition:"max-width .2s"}}>
             <ModalWatermark/>
             {/* The header sticks while the form scrolls, so it has to be opaque
                 — the modal's own face is a gradient, and a transparent bar let
                 the fields slide up underneath the title. */}
-            <div style={{position:"relative",zIndex:1,padding:"18px 22px 14px",display:"flex",
+            <div className="kh-fm-head" style={{position:"relative",zIndex:1,padding:"18px 22px 14px",display:"flex",
               justifyContent:"space-between",alignItems:"flex-start",gap:12}}>
+              {/* Phone: the dialog's corner art (its watermark is hidden
+                  there) moves into the sticky header, like the other sheets. */}
+              {isMobile&&sheetLeaves}
               <div style={{display:"flex",alignItems:"flex-start",gap:15,minWidth:0}}>
-                <span style={{width:52,height:52,borderRadius:16,flexShrink:0,background:K.sageBg,
+                <span className="kh-fm-ico" style={{width:52,height:52,borderRadius:16,flexShrink:0,background:K.sageBg,
                   border:`1px solid ${K.sageBorder}`,color:K.brand,
                   display:"flex",alignItems:"center",justifyContent:"center"}}>
                   <Icon name="utensils" size={24} strokeWidth={1.8}/>
                 </span>
                 <div style={{minWidth:0}}>
                   <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-                    <span style={{...type.sectionHead,fontSize:27,fontWeight:700,color:K.hdrTitle}}>
+                    <span className="kh-fm-title" style={{...type.sectionHead,fontSize:27,fontWeight:700,color:K.hdrTitle}}>
                       {editId?T2("Edit Function"):T2("New Function")}
                     </span>
                     {isODC&&<span style={badgeStyle(K.brandText,K.brandBg,K.brandBorder)}>ODC</span>}
                   </div>
-                  <div style={{...type.body,fontSize:13,color:K.hdrMeta,marginTop:3}}>
+                  <div className="kh-fm-sub" style={{...type.body,fontSize:13,color:K.hdrMeta,marginTop:3}}>
                     {T2("Update the event details and preferences.")}
                   </div>
                 </div>
@@ -696,10 +903,10 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 <Icon name="close" size={16} strokeWidth={2.2}/>
               </button>
             </div>
-            <div style={{position:"relative",zIndex:1,padding:"0 22px 18px"}}>
+            <div className="kh-fm-body" style={{position:"relative",zIndex:1,padding:"0 22px 18px"}}>
               <div className="kh-formgrid" style={{marginBottom:10}}>
                 <FieldCard icon="contact" label={T2("Guest name")} required full>
-                  <input value={form.guest} onChange={e=>setForm(p=>({...p,guest:e.target.value}))} placeholder="e.g. Sharma Wedding" style={fld} className="kh-planinput" autoFocus/>
+                  <input value={form.guest} onChange={e=>setForm(p=>({...p,guest:e.target.value}))} placeholder="e.g. Sharma Wedding" style={fld} className="kh-planinput" autoFocus={!isMobile}/>
                 </FieldCard>
                 {[{l:"Venue",k:"venue",t:"sel",o:VENUES,ic:"building"},
                   {l:"Type",k:"type",t:"sel",o:["Wedding","Reception","Corporate","Birthday","Other"],ic:"tag"},
@@ -709,7 +916,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                   {l:"Veg",k:"veg",t:"number",ph:"0",ic:"apple"},
                   {l:"Non-veg",k:"nonveg",t:"number",ph:"0",ic:"flame"},
                   {l:"Menu package",k:"menuPackage",t:"sel",o:["(Custom)",...Object.keys(MENU_PACKAGES)],ic:"plate"}].map(f=>(
-                  <FieldCard key={f.k} icon={f.ic} label={T2(f.l)} required={f.req}>
+                  <FieldCard key={f.k} icon={f.ic} label={T2(f.l)} required={f.req} wide={f.k==="venue"||f.k==="menuPackage"}>
                     {f.t==="sel"?<select value={form[f.k]} onChange={e=>setForm(p=>({...p,[f.k]:e.target.value}))} style={fld} className="kh-planinput">{f.o.map(o=><option key={o}>{o}</option>)}</select>
                     :<input type={f.t||"text"} value={form[f.k]||""} onChange={e=>setForm(p=>({...p,[f.k]:e.target.value}))} placeholder={f.ph} style={fld} className="kh-planinput"/>}
                   </FieldCard>
@@ -755,8 +962,19 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
               {/* ── ODC Menu Editor toggle ── */}
               {isODC&&(
                 <div style={{marginBottom:12}}>
-                  <button onClick={()=>{if(menuEditorBusy)return;if(!showMenuEditor){openMenuEditor();}else{setShowMenuEditor(false);}}} disabled={menuEditorBusy} style={{padding:"8px 16px",borderRadius:8,background:showMenuEditor?C.surface:C.purple,color:showMenuEditor?C.purple:"#fff",border:`1px solid ${showMenuEditor?C.purpleBorder:"transparent"}`,fontSize:12,fontWeight:600,cursor:menuEditorBusy?"not-allowed":"pointer",opacity:menuEditorBusy?0.6:1}}>
-                    {menuEditorBusy?"…":showMenuEditor?"▲ Close menu editor":"🍽 Open menu editor — confirm dishes for ODC"}
+                  {/* Brand green + a drawn icon (was a one-off purple with emoji);
+                      full width on a phone. Same toggle, same labels. */}
+                  <button onClick={()=>{if(menuEditorBusy)return;if(!showMenuEditor){openMenuEditor();}else{setShowMenuEditor(false);}}} disabled={menuEditorBusy}
+                    className={menuEditorBusy?undefined:(showMenuEditor?"kh-calnav":"kh-rip")} onPointerDown={showMenuEditor?undefined:ripple}
+                    style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 18px",minHeight:42,
+                      width:isMobile?"100%":undefined,boxSizing:"border-box",borderRadius:999,
+                      background:showMenuEditor?"#FFFFFF":K.brand,color:showMenuEditor?K.brand:"#FFFFFF",
+                      border:`1px solid ${showMenuEditor?K.brandBorder:K.brand}`,fontFamily:K.fontBody,fontSize:13,fontWeight:600,
+                      cursor:menuEditorBusy?"not-allowed":"pointer",opacity:menuEditorBusy?0.6:1}}>
+                    {menuEditorBusy?"…":<>
+                      <Icon name={showMenuEditor?"close":"utensils"} size={15} strokeWidth={2}/>
+                      {showMenuEditor?"Close menu editor":"Open menu editor — confirm dishes for ODC"}
+                    </>}
                   </button>
                   {showMenuEditor&&<div style={{marginTop:2,fontSize:11,color:menuEditorDishes.length>0?C.green:C.red,fontWeight:600}}>{menuEditorDishes.length>0?`✓ ${menuEditorDishes.length} dishes selected`:"⚠ No dishes — menu must be confirmed before kitchen can prep"}</div>}
                 </div>
@@ -775,10 +993,10 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 const missing=[!form.guest&&T2("guest name"),!form.date&&T2("date"),!form.pax&&T2("total pax")].filter(Boolean);
                 const blocked=missing.length>0;
                 return(
-                <div style={{display:"flex",gap:12,justifyContent:"flex-end",alignItems:"center",
+                <div className="kh-fm-foot" style={{display:"flex",gap:12,justifyContent:"flex-end",alignItems:"center",
                   flexWrap:"wrap",paddingTop:16,borderTop:`1px solid ${K.modalLine}`}}>
                   {blocked&&(
-                    <span style={{marginRight:"auto",display:"inline-flex",alignItems:"center",gap:7,
+                    <span className="kh-fm-need" style={{marginRight:"auto",display:"inline-flex",alignItems:"center",gap:7,
                       fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta}}>
                       <Icon name="alert" size={14} strokeWidth={1.9}/>
                       {T2("Still needed")}: {missing.join(", ")}
@@ -786,12 +1004,12 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                   )}
                   <button onClick={()=>{if(savingEvent)return;setShowForm(false);setShowMenuEditor(false);setEditId(null);}}
                     disabled={savingEvent}
-                    className="kh-calnav"
+                    className="kh-calnav kh-fm-cancel"
                     style={{padding:"11px 22px",borderRadius:999,background:"#FFFFFF",
                       border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,
                       fontSize:13,fontWeight:600,cursor:savingEvent?"not-allowed":"pointer",opacity:savingEvent?0.5:1}}>{T2("Cancel")}</button>
                   <button onClick={saveForm} disabled={blocked||savingEvent}
-                    className={(blocked||savingEvent)?undefined:"kh-rip"} onPointerDown={ripple}
+                    className={"kh-fm-save"+((blocked||savingEvent)?"":" kh-rip")} onPointerDown={ripple}
                     style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 24px",borderRadius:999,
                       background:(blocked||savingEvent)?"#F0EEE7":K.brand,color:(blocked||savingEvent)?K.textFaint:"#FFFFFF",
                       border:`1px solid ${(blocked||savingEvent)?K.cardWarmLine:K.brand}`,
@@ -812,58 +1030,74 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           Title and date on the left, the two running totals, then the two
           actions — one row, no plate behind it. */}
       {(()=>{ const topBar=isMobile?(
-      /* Mobile: a real 2-column grid, not a wrapped flex row. Flex items
-         refuse to shrink below their own text's width unless told to, so
-         "406 · FY total · 26–27" alone was wide enough that two never fit on
-         one line — every pill fell onto its own full-width row ("long
-         buttons"). minmax(0,1fr) columns force an even 50/50 split and the
-         text truncates inside it instead. */
-      <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:8,marginBottom:topSlot?0:18}}>
+      /* Phone/tablet: a slim app bar only - the totals strip renders in the
+         page below (it scrolls; this header row does not).
+         The slot sits beside the shell's Expand (sidebar) button in
+         App.jsx's .ash-hdrrow. On a phone that slot is display:contents
+         (theme.js, .ash-hdrrow-dash), so this bar lines up with the Expand
+         button on one 40px line. It used to be a 2x2 grid of four pills,
+         with the Expand button floating beside it and centred against two
+         rows. Same Sync LMS and Add Event buttons and handlers. */
+      <>
         <style>{`@keyframes lms-spin{to{transform:rotate(360deg)}}`}</style>
-        {[{label:T2("Events this month"),icon:"calendar",n:monthEvs.length},
-          {label:`${T2("FY total")} · ${String(fyStartYr).slice(2)}–${String(fyStartYr+1).slice(2)}`,icon:"chart",n:fyEvs.length}
-         ].map(s=>(
-          <div key={s.label} style={{display:"flex",alignItems:"center",gap:7,minWidth:0,
-            padding:"6px 10px 6px 6px",borderRadius:13,
-            backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
-            <span style={{width:26,height:26,borderRadius:9,flexShrink:0,background:K.sageBg,
-              border:`1px solid ${K.sageBorder}`,color:K.brand,
-              display:"flex",alignItems:"center",justifyContent:"center"}}>
-              <Icon name={s.icon} size={13} strokeWidth={1.8}/>
-            </span>
-            <div style={{minWidth:0}}>
-              <div style={{fontFamily:K.fontBody,fontSize:15,fontWeight:700,color:K.hdrTitle,lineHeight:1,
-                letterSpacing:"-0.5px",fontVariantNumeric:"tabular-nums"}}>{s.n.toLocaleString()}</div>
-              <div style={{fontFamily:K.fontBody,fontSize:10,color:K.hdrMeta,marginTop:2,lineHeight:1.25,
-                overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.label}</div>
+        <div className="dash-mbar" style={{flex:"1 1 0",minWidth:0,display:"flex",alignItems:"center",gap:8,minHeight:40,marginBottom:topSlot?0:10}}>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{...type.pageTitle,fontSize:21,lineHeight:1.1,color:K.hdrTitle,
+              whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{T2("Dashboard")}</div>
+            <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:2,
+              whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+              {new Date(todayStr+"T00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}
+              {/* Last LMS sync: the line already says the date, so a sync from
+                  today shows its time alone, after a small sync mark - the full
+                  "Synced 17 Dec, 10:43 am" did not fit beside the title. */}
+              {currentUser?.role==='admin'&&lmsLastSync&&<span title={`${T2("Synced")} ${lmsLastSync}`}> · <Icon name="refresh" size={10} strokeWidth={2.2} style={{display:"inline-block",verticalAlign:"-1px",marginRight:3}}/>{(()=>{
+                const dm=new Date().toLocaleString('en-IN',{day:'numeric',month:'short',timeZone:'Asia/Kolkata'});
+                return lmsLastSync.startsWith(dm+", ")?lmsLastSync.slice(dm.length+2):lmsLastSync;
+              })()}</span>}
             </div>
           </div>
-        ))}
-        {currentUser?.role==='admin'&&(
-          <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?undefined:"kh-calnav"}
-            style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,padding:"0 10px",minHeight:40,minWidth:0,boxSizing:"border-box",borderRadius:13,
-              backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
-              color:lmsSyncing?K.textFaint:K.textBody,fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,
-              cursor:lmsSyncing?"wait":"pointer",overflow:"hidden"}}>
-            {lmsSyncing
-              ? <span style={{display:"inline-block",width:14,height:14,flexShrink:0,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
-              : <Icon name="refresh" size={15} strokeWidth={1.9} style={{flexShrink:0}}/>}
-            <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{lmsSyncing?T2("Syncing…"):T2("Sync LMS")}</span>
+          {currentUser?.role==='admin'&&(
+            <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?"kh-tapmin":"kh-calnav kh-tapmin"}
+              title={lmsSyncing?T2("Syncing…"):T2("Sync LMS")} aria-label={lmsSyncing?T2("Syncing…"):T2("Sync LMS")}
+              style={{width:40,height:40,flexShrink:0,display:"inline-flex",alignItems:"center",justifyContent:"center",
+                padding:0,boxSizing:"border-box",borderRadius:12,
+                backgroundColor:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
+                color:lmsSyncing?K.textFaint:K.hdrTitle,cursor:lmsSyncing?"wait":"pointer"}}>
+              {lmsSyncing
+                ? <span style={{display:"inline-block",width:15,height:15,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
+                : <Icon name="refresh" size={17} strokeWidth={1.9}/>}
+            </button>
+          )}
+          <button onClick={()=>openAdd(todayStr)} className="kh-rip" onPointerDown={ripple}
+            style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,padding:"0 14px",height:40,flexShrink:0,
+              boxSizing:"border-box",borderRadius:12,background:K.brand,color:"#FFFFFF",border:"none",
+              fontFamily:K.fontBody,boxShadow:K.shadowCard,fontSize:13,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>
+            <Icon name="plus" size={15} strokeWidth={2.3}/>{T2("Add Event")}
           </button>
-        )}
-        <button onClick={()=>openAdd(todayStr)} className="kh-rip" onPointerDown={ripple}
-          style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,padding:"0 10px",minHeight:40,minWidth:0,boxSizing:"border-box",borderRadius:13,
-            background:K.brand,color:"#FFFFFF",border:"none",fontFamily:K.fontBody,boxShadow:K.shadowCard,
-            fontSize:12.5,fontWeight:600,cursor:"pointer",overflow:"hidden",
-            gridColumn:currentUser?.role==='admin'?undefined:"1 / -1"}}>
-          <Icon name="plus" size={14} strokeWidth={2.2} style={{flexShrink:0}}/>
-          <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2("Add Event")}</span>
-        </button>
-      </div>
+        </div>
+      </>
       ):(
       <div style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:topSlot?0:18}}>
-        {/* Spacer: pushes the totals and actions to the right. */}
-        <div style={{marginRight:"auto"}}/>
+        {/* Title and today's date on the left, on the same small frosted
+            card as the totals beside it - the page photo shows through here
+            and made bare text (even with a glow) hard to read. Its auto
+            margin still pushes the totals and actions to the right. */}
+        <div style={{marginRight:"auto",minWidth:0,display:"flex",alignItems:"center",gap:11,
+          padding:"6px 18px 6px 7px",borderRadius:13,
+          backgroundColor:"rgba(251,250,245,.82)",backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",
+          border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
+          <span style={{width:32,height:32,borderRadius:10,flexShrink:0,background:K.sageBg,
+            border:`1px solid ${K.sageBorder}`,color:K.brand,
+            display:"flex",alignItems:"center",justifyContent:"center"}}>
+            <Icon name="home" size={15} strokeWidth={1.8}/>
+          </span>
+          <div style={{minWidth:0}}>
+            <div style={{...type.pageTitle,fontSize:21,lineHeight:1,color:K.hdrTitle,letterSpacing:"-0.2px",whiteSpace:"nowrap"}}>{T2("Dashboard")}</div>
+            <div style={{fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,marginTop:3,whiteSpace:"nowrap"}}>
+              {new Date(todayStr+"T00:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}
+            </div>
+          </div>
+        </div>
         {[{id:"month",label:T2("Events this month"),icon:"calendar",n:monthEvs.length},
           {id:"fy",label:`${T2("FY total")} · ${String(fyStartYr).slice(2)}–${String(fyStartYr+1).slice(2)}`,icon:"chart",n:fyEvs.length}
          ].map(s=>(
@@ -925,7 +1159,43 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         </button>
       </div>
       ); return topSlot?createPortal(topBar,topSlot):topBar; })()}
+      {/* Phone totals: one card, two halves, so they read as a pair of numbers
+          rather than two more buttons. Rendered here in the page, NOT in the
+          portalled top bar: the shell's header row does not scroll, so up
+          there they stayed pinned over the calendar. Only the slim app bar
+          (menu, title, Sync, Add Event) stays put. */}
+      {isMobile&&(
+        <div className="dash-mstats" style={{flex:"1 1 100%",display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",
+          backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:14,boxShadow:K.shadowCard,
+          marginBottom:10,overflow:"hidden"}}>
+          {[{label:T2("Events this month"),icon:"calendar",n:monthEvs.length},
+            {label:`${T2("FY total")} · ${String(fyStartYr).slice(2)}–${String(fyStartYr+1).slice(2)}`,icon:"chart",n:fyEvs.length}
+           ].map((s,i)=>(
+            <div key={s.label} style={{display:"flex",alignItems:"center",gap:10,minWidth:0,padding:"10px 12px",
+              borderLeft:i?`1px solid ${K.cardWarmLine}`:"none"}}>
+              <span style={{width:30,height:30,borderRadius:9,flexShrink:0,background:K.sageBg,
+                border:`1px solid ${K.sageBorder}`,color:K.brand,
+                display:"flex",alignItems:"center",justifyContent:"center"}}>
+                <Icon name={s.icon} size={14} strokeWidth={1.8}/>
+              </span>
+              <div style={{minWidth:0}}>
+                <div style={{fontFamily:K.fontBody,fontSize:18,fontWeight:700,color:K.hdrTitle,lineHeight:1,
+                  letterSpacing:"-0.5px",fontVariantNumeric:"tabular-nums"}}>{s.n.toLocaleString()}</div>
+                <div style={{fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,marginTop:3,lineHeight:1.2,
+                  overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{s.label}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
+      {/* Phone: both alerts as one 2-column row of tiles; tapping one opens
+          its list in a bottom sheet (theme.js .dash-alerts: a lone tile spans
+          both columns, none hides the row).
+          Desktop: display:contents, so nothing changes there. */}
+      <div className="dash-alerts" style={isMobile
+        ? {display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,marginBottom:12}
+        : {display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:18,marginBottom:18}}>
       {/* ══ UNCONFIRMED MENU ALERTS (grouped by timeframe) ══ */}
       {(()=>{
         const isCustom=ev=>!ev.custom_menu_confirmed&&(!ev.menuPackage||ev.menuPackage==="(Custom)"||ev.menuPackage==="Custom");
@@ -947,7 +1217,11 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           seen.add(k);
           return true;
         }).sort((a,b)=>a.date.localeCompare(b.date));
-        if(unconfirmed.length===0) return null;
+        // Last one confirmed while the list was open: drop the open flag too,
+        // or the dialog / sheet would pop up by itself the next time a menu
+        // needs confirming. (A guarded same-component update during render.)
+        if(unconfirmed.length===0){ if(mcOpen) setMcOpen(false);
+          return clearTile(T2("All menus confirmed"),T2("Nothing waiting for confirmation"),T2("Menus to confirm")); }
 
         // ── filter → sort → page ──────────────────────────────────────────
         // The three collapsible urgency buckets are gone. Two of them were
@@ -992,47 +1266,117 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           </button>
         );
         const FRAMES=[{k:"all",l:T2("All dates")},{k:"week",l:T2("This week")},{k:"month",l:T2("Next 2 weeks")},{k:"later",l:T2("Later")}];
-        return(
-          <div style={{marginBottom:18,backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
-            borderRadius:16,boxShadow:K.shadowCard,overflow:"hidden",borderLeft:`3px solid ${K.danger}`}}>
+        // asTile: the phone's closed tile. sheet: the same card inside the
+        // phone's bottom sheet - its header sticks while the rows scroll, and
+        // it closes with the X rather than by tapping the header.
+        // asTile: the closed card (phone: count tile, desktop: deskTile).
+        // !asTile: the open list - phone bottom sheet / desktop dialog.
+        const mcCard=(asTile)=>{ const sheet=!asTile; return(
+          <div className={asTile?"dash-atile":undefined} style={{marginBottom:0,backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
+            borderRadius:isMobile?14:16,boxShadow:K.shadowCard,overflow:"hidden",borderLeft:isMobile?`1px solid ${K.cardWarmLine}`:`3px solid ${K.danger}`,
+            ...(sheet?{border:"none",borderLeft:"none",borderRadius:0,boxShadow:"none",overflow:"visible",background:"transparent"}:null)}}>
             {/* ── Section header: what it is, and the controls over it ──
                 The whole bar toggles. role/tabIndex/onKeyDown rather than a
                 <button>, because when this is open it contains the filter
                 buttons and a button cannot be nested inside a button. */}
-            <div onClick={()=>setMcOpen(v=>!v)}
-              role="button" tabIndex={0} aria-expanded={mcOpen}
-              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setMcOpen(v=>!v);}}}
-              className="kh-secrow"
-              style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",padding:"13px 18px",
-                cursor:"pointer",userSelect:"none"}}>
+            {sheet&&isMobile&&sheetHandle}
+            <div {...(sheet?{}:{onClick:()=>setMcOpen(v=>!v),role:"button",tabIndex:0,"aria-expanded":mcOpen,
+                onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setMcOpen(v=>!v);}},className:"kh-secrow"})}
+              style={{display:"flex",alignItems:"center",gap:isMobile?12:14,flexWrap:"wrap",padding:isMobile?(asTile?"10px 12px":"12px 14px"):(asTile?"15px 18px":"16px 22px"),
+                cursor:sheet?"default":"pointer",userSelect:"none",
+                ...(sheet?{position:"sticky",top:0,zIndex:3,background:"rgba(251,250,245,.9)",
+                  backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",borderBottom:`1px solid ${K.cardWarmLine}`}:null)}}>
+              {sheet&&sheetLeaves}
+              {asTile ? (isMobile ? alertTile(unconfirmed.length,
+                unconfirmed.length===1?T2("Menu to confirm"):T2("Menus to confirm"),
+                `${T2("earliest")} ${new Date(unconfirmed[0].date+"T00:00").toLocaleString("en",{day:"numeric",month:"short"})}`)
+                : deskTile(`${unconfirmed.length} ${unconfirmed.length===1?T2("menu needs confirmation"):T2("menus need confirmation")}`,
+                  `${T2("Earliest")} ${new Date(unconfirmed[0].date+"T00:00").toLocaleString("en",{day:"numeric",month:"short"})} · ${T2("open to confirm each menu")}`)) : (<>
               <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.dangerBg,
                 border:`1px solid ${K.dangerBorder}`,color:K.danger,
                 display:"flex",alignItems:"center",justifyContent:"center"}}>
                 <Icon name="alert" size={17} strokeWidth={2}/>
               </span>
+              {isMobile?(
+                /* Phone: title over date in one column beside the icon, so
+                   the date doesn't wrap onto Review's line on its own. */
+                <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:2}}>
+                  <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:600,color:K.hdrTitle,lineHeight:1.25}}>
+                    {unconfirmed.length} {unconfirmed.length===1?T2("menu needs confirmation"):T2("menus need confirmation")}
+                  </span>
+                  <span style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
+                    {T2("earliest")} {new Date(unconfirmed[0].date+"T00:00").toLocaleString("en",{day:"numeric",month:"short"})}
+                  </span>
+                </span>
+              ):(<>
               <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:600,color:K.hdrTitle,whiteSpace:"nowrap"}}>
                 {unconfirmed.length} {unconfirmed.length===1?T2("menu needs confirmation"):T2("menus need confirmation")}
               </span>
               <span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta,whiteSpace:"nowrap"}}>
                 — {T2("earliest")} {new Date(unconfirmed[0].date+"T00:00").toLocaleString("en",{day:"numeric",month:"short"})}
               </span>
-              <span style={{marginLeft:mcOpen?0:"auto",display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
+              </>)}
+              {sheet?sheetClose(()=>{setMcOpen(false);setMcFrameMenu(false);}):(
+              <span style={{marginLeft:mcOpen&&!isMobile?0:"auto",display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
                 fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.danger}}>
                 {mcOpen?T2("Hide"):T2("Review")}
                 <Icon name={mcOpen?"chevronD":"chevronR"} size={14} strokeWidth={2.4}/>
-              </span>
+              </span>)}
               {/* The filters sit inside the toggle, so they have to swallow
                   their own clicks — otherwise picking a venue would fold the
                   table it was filtering. */}
-              {mcOpen&&<div onClick={e=>e.stopPropagation()}
-                style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:9,flexWrap:"wrap",cursor:"default"}}>
+              {/* kh-mc*: on a phone (theme.js) search + date range share one
+                  row and the venue chips become one sideways-scrolling row,
+                  instead of three wrapped lines. */}
+              {mcOpen&&<div onClick={e=>e.stopPropagation()} className="kh-mcfilters"
+                style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:9,flexWrap:"wrap",cursor:"default",
+                  ...(isMobile||sheet?{flex:"1 1 100%",marginLeft:0}:null)}}>
+                {isMobile?(
+                  <div ref={mcFrameRef} className="kh-mcsel" style={{position:"relative"}}>
+                    <button type="button" onClick={()=>setMcFrameMenu(o=>!o)} aria-haspopup="listbox" aria-expanded={mcFrameMenu}
+                      style={{display:"inline-flex",alignItems:"center",justifyContent:"space-between",gap:8,height:40,width:"100%",
+                        padding:"0 12px 0 14px",boxSizing:"border-box",borderRadius:999,cursor:"pointer",whiteSpace:"nowrap",
+                        border:`1px solid ${mcFrameMenu||mcFrame!=="all"?K.brand:K.cardWarmLine}`,
+                        background:mcFrame!=="all"?K.sageSel:"#FFFFFF",color:K.hdrTitle,
+                        fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,WebkitTapHighlightColor:"transparent"}}>
+                      <span style={{display:"inline-flex",alignItems:"center",gap:6}}>
+                        <Icon name="calendar" size={13} strokeWidth={2}/>{(FRAMES.find(f=>f.k===mcFrame)||FRAMES[0]).l}
+                      </span>
+                      <span style={{display:"flex",color:K.hdrMeta,transform:mcFrameMenu?"rotate(180deg)":"none",transition:"transform .15s ease"}}>
+                        <Icon name="chevronD" size={14} strokeWidth={2.3}/>
+                      </span>
+                    </button>
+                    {mcFrameMenu&&(
+                      <div role="listbox" aria-label={T2("Dates")} className="dash-menu-pop"
+                        style={{position:"absolute",top:"calc(100% + 6px)",right:0,zIndex:20,width:168,padding:4,
+                          background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,borderRadius:12,
+                          boxShadow:"0 12px 28px rgba(20,28,22,.14), 0 2px 6px rgba(20,28,22,.06)"}}>
+                        <div style={{...type.label,fontSize:9.5,color:K.textFaint,padding:"6px 10px 4px"}}>{T2("Show")}</div>
+                        {FRAMES.map(f=>{const on=mcFrame===f.k; return(
+                          <button key={f.k} type="button" role="option" aria-selected={on}
+                            onClick={()=>{setMcFrame(f.k);setMcPage(1);setMcFrameMenu(false);}}
+                            className={"dash-menu-opt"+(on?" is-on":"")}
+                            style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,width:"100%",
+                              minHeight:34,padding:"0 10px",borderRadius:8,border:"none",cursor:"pointer",textAlign:"left",
+                              background:on?K.sageSel:"transparent",color:on?K.brand:K.textBody,
+                              fontFamily:K.fontBody,fontSize:13,fontWeight:on?600:500,WebkitTapHighlightColor:"transparent"}}>
+                            {f.l}
+                            {on&&<Icon name="tick" size={14} strokeWidth={2.4}/>}
+                          </button>
+                        );})}
+                      </div>
+                    )}
+                  </div>
+                ):(
                 <select value={mcFrame} onChange={e=>{setMcFrame(e.target.value);setMcPage(1);}}
-                  className="kh-planinput"
+                  className="kh-planinput kh-mcsel"
                   style={{padding:"8px 12px",borderRadius:999,border:`1px solid ${K.cardWarmLine}`,
                     background:"#FFFFFF",fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,
                     color:K.textBody,cursor:"pointer"}}>
                   {FRAMES.map(f=><option key={f.k} value={f.k}>{f.l}</option>)}
                 </select>
+                )}
+                <div className="kh-mcchips" style={{display:"contents"}}>
                 {["All",...VENUES].map(v=>{
                   const on=mcVenue===v, c=v==="All"?null:gp(v).c;
                   return(
@@ -1046,7 +1390,8 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                     </button>
                   );
                 })}
-                <span style={{position:"relative",display:"inline-flex",alignItems:"center"}}>
+                </div>
+                <span className="kh-mcsearch" style={{position:"relative",display:"inline-flex",alignItems:"center"}}>
                   <span style={{position:"absolute",left:13,display:"flex",color:K.textFaint,pointerEvents:"none"}}>
                     <Icon name="search" size={14} strokeWidth={1.9}/>
                   </span>
@@ -1057,9 +1402,12 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                       fontFamily:K.fontBody,fontSize:12.5,color:K.hdrTitle}}/>
                 </span>
               </div>}
+              </>)}
             </div>
 
-            {mcOpen&&(<>
+            {mcOpen&&!asTile&&(<div className={sheet&&isMobile?"kh-mcrows":undefined}
+              style={sheet?{margin:isMobile?"12px 12px 0":"16px 22px 0",borderRadius:16,overflow:"hidden",border:`1px solid ${K.cardWarmLine}`,
+                background:"rgba(255,255,255,.78)",boxShadow:K.shadowCard}:{display:"contents"}}>
             {/* ── Column heads ── */}
             <div className="kh-mchead" style={{background:"#F4F2EC",
               borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`,
@@ -1097,7 +1445,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                   {evDateTile(ev.date,p)}
                   <div style={{minWidth:0}}>
                     <div style={{fontFamily:K.fontBody,fontSize:13.5,fontWeight:700,color:K.hdrTitle,
-                      overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</div>
+                      overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{niceName(ev.guest)}</div>
                     <div style={{display:"inline-flex",alignItems:"center",gap:5,marginTop:3,
                       fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta}}>
                       <Icon name="clock" size={12} strokeWidth={1.9}/>{(VP[ev.venue]||{}).code||"EV"} · {ev.time}
@@ -1150,9 +1498,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                   from={from} shown={MC_PER_PAGE} total={sorted.length} T2={T2}/>
               </div>
             )}
-            </>)}
+            </div>)}
           </div>
-        );
+        );};
+        const closeMc=()=>{setMcOpen(false);setMcFrameMenu(false);};
+        return(<>{mcCard(true)}{mcOpen&&(isMobile
+          ? alertSheet(T2("Menus to confirm"),closeMc,mcCard(false))
+          : alertModal(T2("Menus to confirm"),closeMc,mcCard(false)))}</>);
       })()}
 
       {/* ══ NO-SOP DISH ALERTS ══ A dish added to an upcoming function's menu
@@ -1190,63 +1542,167 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         const entries = [...byDish.entries()]
           .filter(([dish])=>!findRecipeForDish(dish) && !resolveDishStore(dish) && !isDishNoSopMarked(dish))
           .sort((a,b)=>a[0].localeCompare(b[0]));
-        if(entries.length===0) return null;
-        return (
-          <div style={{marginBottom:18,borderRadius:16,backgroundColor:K.dangerBg,
-            border:`1px solid ${K.dangerBorder}`,boxShadow:K.shadowCard,overflow:"hidden"}}>
-            <div onClick={()=>setNoSopOpen(o=>!o)} role="button" tabIndex={0} aria-expanded={noSopOpen}
-              onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setNoSopOpen(o=>!o);}}}
-              style={{padding:"14px 18px",display:"flex",alignItems:"center",gap:13,cursor:"pointer"}}>
-              <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:"#FFFFFF",
+        // As above: the last dish mapped while the list was open closes it.
+        if(entries.length===0){ if(noSopOpen) setNoSopOpen(false);
+          return clearTile(T2("Every dish has an SOP"),T2("On menus in the next 7 days"),T2("Dishes without SOP")); }
+        // asTile / sheet: as for the menus card above.
+        // Who needs the dish: EVERY function, full name and its date, soonest
+        // first, wrapping onto as many lines as it takes (was the first 3
+        // names, cut off with an ellipsis, then "+6 more"). Display only.
+        const sopWho=(evs)=>{
+          const list=[...evs].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+          return(<>
+            <div style={{fontWeight:600,color:K.danger,fontVariantNumeric:"tabular-nums"}}>
+              {evs.length} {evs.length===1?T2("function"):T2("functions")}
+            </div>
+            {/* One chip per function - its date, then the full name - so
+                a long list scans instead of reading as a paragraph. */}
+            <div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:6}}>
+              {list.map((e,i)=>(
+                <span key={e.id||i} style={{display:"inline-flex",alignItems:"baseline",gap:6,maxWidth:"100%",boxSizing:"border-box",
+                  padding:"3px 9px",borderRadius:8,background:"#F6F4EE",border:`1px solid ${K.cardWarmLine}`,lineHeight:1.35}}>
+                  {e.date&&<span style={{color:K.textFaint,fontSize:11,fontWeight:600,whiteSpace:"nowrap",fontVariantNumeric:"tabular-nums"}}>
+                    {new Date(e.date+"T00:00").toLocaleString("en",{day:"numeric",month:"short"})}
+                  </span>}
+                  <span style={{color:K.textBody,minWidth:0}}>{e.guest?niceName(e.guest):e.venue}</span>
+                </span>
+              ))}
+            </div>
+          </>);
+        };
+        const sopCard=(asTile)=>{ const sheet=!asTile; return (
+          /* Phone: the same card and row as "menus need confirmation" above -
+             warm card, red icon tile, "N things" title over one short line,
+             Review/Hide at the right - so the two alerts read as a pair
+             instead of a striped card on top of a pink one. */
+          <div className={asTile?"dash-atile":undefined} style={{marginBottom:0,borderRadius:isMobile?14:16,backgroundColor:K.cardWarm,
+            border:`1px solid ${K.cardWarmLine}`,borderLeft:isMobile?`1px solid ${K.cardWarmLine}`:`3px solid ${K.danger}`,boxShadow:K.shadowCard,overflow:"hidden",
+            ...(sheet?{border:"none",borderLeft:"none",borderRadius:0,boxShadow:"none",overflow:"visible",background:"transparent"}:null)}}>
+            {sheet&&isMobile&&sheetHandle}
+            <div {...(sheet?{}:{onClick:()=>setNoSopOpen(o=>!o),role:"button",tabIndex:0,"aria-expanded":noSopOpen,
+                onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setNoSopOpen(o=>!o);}},
+                className:"kh-secrow"})}
+              style={{padding:isMobile?(asTile?"10px 12px":"12px 14px"):(asTile?"15px 18px":"16px 22px"),display:"flex",alignItems:"center",gap:isMobile?12:14,
+                cursor:sheet?"default":"pointer",userSelect:isMobile?"none":undefined,
+                ...(sheet?{position:"sticky",top:0,zIndex:3,background:"rgba(251,250,245,.9)",
+                  backdropFilter:"blur(10px)",WebkitBackdropFilter:"blur(10px)",marginBottom:4}:null)}}>
+              {sheet&&sheetLeaves}
+              {asTile ? (isMobile ? alertTile(entries.length,
+                entries.length===1?T2("Dish without SOP"):T2("Dishes without SOP"), T2("Add before D-1"))
+                : deskTile(`${entries.length} ${entries.length===1?T2("dish with no SOP"):T2("dishes with no SOP")}`,
+                  T2("On menus in the next 7 days · add the SOP before D-1"))) : (<>
+              <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.dangerBg,
                 border:`1px solid ${K.dangerBorder}`,color:K.danger,
                 display:"flex",alignItems:"center",justifyContent:"center"}}>
-                <Icon name="alert" size={18} strokeWidth={2}/>
+                <Icon name="alert" size={isMobile?17:18} strokeWidth={2}/>
               </span>
-              <div style={{flex:1,minWidth:0}}>
-                <div style={{display:"flex",alignItems:"center",gap:9,flexWrap:"wrap"}}>
-                  <span style={{...type.sectionHead,fontSize:16,fontWeight:700,color:K.hdrTitle}}>
-                    {T2("Dishes with no SOP recipe")}
+              {isMobile?(
+                <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",gap:2}}>
+                  <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:600,color:K.hdrTitle,lineHeight:1.25}}>
+                    {entries.length} {entries.length===1?T2("dish with no SOP"):T2("dishes with no SOP")}
                   </span>
-                  <span style={{padding:"2px 10px",borderRadius:999,fontFamily:K.fontBody,fontSize:11.5,fontWeight:700,
-                    background:K.danger,color:"#FFFFFF",fontVariantNumeric:"tabular-nums"}}>{entries.length}</span>
-                </div>
-                <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta,marginTop:2}}>
-                  {T2("On an upcoming function's menu with no SOP written yet — write these before that function's D-1.")}
-                </div>
+                  <span style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>{T2("Add the SOP before D-1")}</span>
+                </span>
+              ):(
+              <div style={{flex:1,minWidth:0,display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap",rowGap:2}}>
+                {/* Desktop: one line, the same shape as "12 menus need
+                    confirmation — earliest Dec 19" above it (was a serif
+                    title, a red count pill and a second line on a pink card). */}
+                <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:600,color:K.hdrTitle,whiteSpace:"nowrap"}}>
+                  {entries.length} {entries.length===1?T2("dish with no SOP"):T2("dishes with no SOP")}
+                </span>
+                <span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta}}>
+                  — {T2("on menus in the next 7 days · add the SOP before D-1")}
+                </span>
               </div>
-              <span style={{color:K.hdrMeta,display:"flex",transform:noSopOpen?"rotate(180deg)":"none",transition:"transform .15s ease"}}>
-                <Icon name="chevronD" size={17} strokeWidth={2.1}/>
+              )}
+              {sheet?sheetClose(()=>setNoSopOpen(false)):isMobile?(
+                <span style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
+                  fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.danger}}>
+                  {noSopOpen?T2("Hide"):T2("Review")}
+                  <Icon name={noSopOpen?"chevronD":"chevronR"} size={14} strokeWidth={2.4}/>
+                </span>
+              ):(
+              <span style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,
+                fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:K.danger}}>
+                {noSopOpen?T2("Hide"):T2("Review")}
+                <Icon name={noSopOpen?"chevronD":"chevronR"} size={14} strokeWidth={2.4}/>
               </span>
+              )}
+              </>)}
             </div>
-            {noSopOpen && (
-              <div style={{padding:"0 18px 16px",display:"flex",flexDirection:"column",gap:8}}>
-                {entries.map(([dish,evs])=>(
-                  <div key={dish} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,
-                    padding:"10px 14px",borderRadius:12,background:"#FFFFFF",border:`1px solid ${K.dangerBorder}`,flexWrap:"wrap"}}>
-                    <span style={{fontFamily:K.fontBody,fontSize:13.5,fontWeight:700,color:K.hdrTitle}}>{dish}</span>
-                    <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
-                      <span style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,textAlign:"right"}}>
-                        {evs.slice(0,3).map(e=>e.guest||e.venue).filter(Boolean).join(", ")}{evs.length>3?` +${evs.length-3} ${T2("more")}`:""}
-                        {" · "}{evs.length} {evs.length===1?T2("function"):T2("functions")}
-                      </span>
-                      {/* Opens the shared Dish Mapping modal right here — link it to an
-                          existing SOP, link it to a store item instead, or mark it as
-                          deliberately needing no SOP — so this banner is where the gap
-                          actually gets closed, not just where it gets noticed. */}
-                      <button onClick={()=>setMapDishName(dish)} className="kh-calnav"
-                        style={{display:"inline-flex",alignItems:"center",gap:6,padding:"6px 13px",borderRadius:999,
-                          background:"#FFFFFF",border:`1px solid ${K.dangerBorder}`,color:K.danger,
-                          fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
-                        <Icon name="link" size={13} strokeWidth={2.1}/>{T2("Map dish")}
-                      </button>
+            {noSopOpen && !asTile && (
+              <div style={isMobile?{padding:"0 12px 12px",display:"flex",flexDirection:"column",gap:8}:{padding:"6px 22px 4px"}}>
+                {/* Desktop: every dish in one white panel split by hairlines,
+                    two columns on a wide screen, capped at ~6 rows and
+                    scrolling inside (16 full-width pink cards pushed the
+                    calendar a whole screen down). The grid sits 1px wider and
+                    taller than its clip so the outer edge lines are hidden. */}
+                {!isMobile&&(
+                <div style={{background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,borderRadius:14,overflow:"hidden"}}>
+                {/* No overflow of its own: overflow-x:hidden here made the
+                    browser turn overflow-y to auto, and the grid's 1px offset
+                    gave it a second, inner scroller inside the dialog's. The
+                    panel above (overflow:hidden) clips that offset already. */}
+                <div className="dash-soplist">
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(440px,100%),1fr))",margin:"0 -1px -1px 0"}}>
+                {entries.map(([dish,evs])=>{
+                  return(
+                  <div key={dish} style={{display:"flex",alignItems:"flex-start",gap:14,minWidth:0,padding:"12px 16px",
+                    borderRight:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontFamily:K.fontBody,fontSize:13.5,fontWeight:600,color:K.hdrTitle,lineHeight:1.3,overflowWrap:"anywhere"}}>{dish}</div>
+                      <div style={{marginTop:4,fontFamily:K.fontBody,fontSize:12,lineHeight:1.55,color:K.hdrMeta,overflowWrap:"anywhere"}}>
+                        {sopWho(evs)}
+                      </div>
                     </div>
+                    {/* Opens the shared Dish Mapping modal right here — link it to an
+                        existing SOP, link it to a store item instead, or mark it as
+                        deliberately needing no SOP — so this banner is where the gap
+                        actually gets closed, not just where it gets noticed. */}
+                    <button onClick={()=>setMapDishName(dish)} className="kh-calnav"
+                      style={{display:"inline-flex",alignItems:"center",gap:6,padding:"0 12px",minHeight:32,borderRadius:999,flexShrink:0,
+                        background:"#FFFFFF",border:`1px solid ${K.dangerBorder}`,color:K.danger,
+                        fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
+                      <Icon name="link" size={13} strokeWidth={2.1}/>{T2("Map dish")}
+                    </button>
+                  </div>
+                  );
+                })}
+                </div>
+                </div>
+                </div>
+                )}
+                {isMobile&&entries.map(([dish,evs])=>(
+                  /* Phone: dish name, then one left-aligned line of "N functions
+                     · who it's for" under it (wraps in full, never cut), with
+                     Map dish beside them instead of on a line of its own.
+                     Same text, same button. */
+                  <div key={dish} style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",alignItems:"center",columnGap:12,
+                    padding:"12px 12px 12px 14px",borderRadius:12,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`}}>
+                    {/* Dish name with Map dish beside it; the function chips
+                        get the full width of the card underneath. */}
+                    <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,lineHeight:1.3,overflowWrap:"anywhere",minWidth:0}}>{dish}</div>
+                    <div style={{gridColumn:"1 / -1",gridRow:2,marginTop:6,fontFamily:K.fontBody,fontSize:12,lineHeight:1.5,color:K.hdrMeta,overflowWrap:"anywhere"}}>
+                      {sopWho(evs)}
+                    </div>
+                    <button onClick={()=>setMapDishName(dish)} className="kh-calnav"
+                      style={{display:"inline-flex",alignItems:"center",gap:6,padding:"0 12px",minHeight:36,borderRadius:999,
+                        background:"#FFFFFF",border:`1px solid ${K.dangerBorder}`,color:K.danger,
+                        fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>
+                      <Icon name="link" size={13} strokeWidth={2.1}/>{T2("Map dish")}
+                    </button>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        );
+        );};
+        return(<>{sopCard(true)}{noSopOpen&&(isMobile
+          ? alertSheet(T2("Dishes without SOP"),()=>setNoSopOpen(false),sopCard(false))
+          : alertModal(T2("Dishes without SOP"),()=>setNoSopOpen(false),sopCard(false)))}</>);
       })()}
+      </div>
 
       <div style={{display:"flex",gap:18,alignItems:"stretch",flexWrap:"wrap",marginBottom:24}}>
       {/* ── Left: calendar, the picked day, today's events ── */}
@@ -1260,11 +1716,24 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           const wkPrev = ()=>{const d=new Date(wkStart);d.setDate(d.getDate()-7);setWeekAnchor(dStr(d));};
           const wkNext = ()=>{const d=new Date(wkStart);d.setDate(d.getDate()+7);setWeekAnchor(dStr(d));};
           const wkTitle = `${wkDays[0].getDate()} ${T2(MO_FULL[wkDays[0].getMonth()]).slice(0,3)} – ${wkDays[6].getDate()} ${T2(MO_FULL[wkDays[6].getMonth()]).slice(0,3)} ${wkDays[6].getFullYear()}`;
+          // Phone: the full "13 Dec – 19 Dec 2026" did not fit beside ‹ Today ›
+          // and cut to "13 Dec – 19 Dec …"; there it reads "13–19 Dec" (or
+          // "29 Dec – 4 Jan" across a month end), full range kept as a tooltip.
+          const wkM0=T2(MO_FULL[wkDays[0].getMonth()]).slice(0,3), wkM6=T2(MO_FULL[wkDays[6].getMonth()]).slice(0,3);
+          const wkTitleShort = wkDays[0].getMonth()===wkDays[6].getMonth()
+            ? `${wkDays[0].getDate()}–${wkDays[6].getDate()} ${wkM6}`
+            : `${wkDays[0].getDate()} ${wkM0} – ${wkDays[6].getDate()} ${wkM6}`;
           const monthPrefix = `${calYr}-${pad(calMo+1)}`;
           const monthList = filtered.filter(e=>e.date.startsWith(monthPrefix)).sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||"").localeCompare(String(b.time||"")));
           const navBtn = {width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
             cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"};
           const goToday = ()=>{setCalYr(today.getFullYear());setCalMo(today.getMonth());setWeekAnchor(todayStr);setSel(null);};
+          // Month grid: rows actually needed (5 or 6) - a trailing row that
+          // is all next-month days carries no events and was dead space.
+          const calRows = Math.ceil((calFirst+calDim)/7);
+          // Desktop cells stretch to the side column's height, so they show
+          // up to 3 functions (2 in a 6-row month) before "+N more".
+          const chipMax = isMobile ? 1 : (calRows<=5 ? 3 : 2);
           const evChip = (ev,full) => {
             const vc=gp(ev.venue);
             return(
@@ -1272,32 +1741,39 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 title={`${ev.guest||""} · ${ev.time||""}`}
                 style={{display:"flex",alignItems:"center",gap:6,width:"100%",padding:full?"7px 9px":"3px 7px",borderRadius:7,
                   border:"none",background:vc.bg,cursor:"pointer",textAlign:"left",minWidth:0,
-                  fontFamily:K.fontBody,fontSize:11.5,fontWeight:600,color:K.hdrTitle}}>
+                  fontFamily:K.fontBody,fontSize:11.5,fontWeight:500,color:K.hdrTitle}}>
                 <span style={{width:6,height:6,borderRadius:"50%",background:vc.c,flexShrink:0}}/>
-                <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</span>
+                <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest?niceName(ev.guest):T2("Function")}</span>
               </button>
             );
           };
           return(
         <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
-          overflow:"hidden",boxShadow:K.shadowCard}}>
-          <div style={{display:"flex",alignItems:"center",gap:10,padding:"18px 22px 16px",flexWrap:"wrap"}}>
-            <div style={{...type.sectionHead,fontSize:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:8}}>
-              {calView==="week" ? wkTitle : `${T2(MO_FULL[calMo])} ${calYr}`}
+          overflow:"hidden",boxShadow:K.shadowCard,
+          ...(isMobile?null:{flex:"1 0 auto",display:"flex",flexDirection:"column"})}}>
+          {/* Phone: month + "‹ Today ›" on one line, the view switch full
+              width under it (flex order only — same buttons, same handlers). */}
+          <div style={{display:"flex",alignItems:"center",gap:isMobile?8:10,padding:isMobile?"14px 14px 12px":"18px 22px 16px",flexWrap:"wrap",rowGap:isMobile?12:10}}>
+            <div style={{...type.sectionHead,fontSize:isMobile?22:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:isMobile?0:8,
+              ...(isMobile?{flex:"1 1 0",minWidth:118,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",order:0,
+                fontVariantNumeric:"lining-nums"}:null)}} title={calView==="week"?wkTitle:undefined}>
+              {calView==="week" ? (isMobile?wkTitleShort:wkTitle) : `${T2(MO_FULL[calMo])} ${calYr}`}
             </div>
-            <button onClick={calView==="week"?wkPrev:calPrev} className="kh-calnav kh-tapmin" aria-label={T2("Previous")} style={navBtn}>
+            <button onClick={calView==="week"?wkPrev:calPrev} className="kh-calnav kh-tapmin" aria-label={T2("Previous")} style={isMobile?{...navBtn,order:1}:navBtn}>
               <Icon name="chevronL" size={15} strokeWidth={2.1}/>
             </button>
-            <button onClick={calView==="week"?wkNext:calNext} className="kh-calnav kh-tapmin" aria-label={T2("Next")} style={navBtn}>
+            <button onClick={calView==="week"?wkNext:calNext} className="kh-calnav kh-tapmin" aria-label={T2("Next")} style={isMobile?{...navBtn,order:3}:navBtn}>
               <Icon name="chevronR" size={15} strokeWidth={2.1}/>
             </button>
             <button onClick={goToday} className="kh-calnav"
-              style={{marginLeft:4,padding:"8px 20px",borderRadius:999,background:"#FFFFFF",
+              style={{marginLeft:isMobile?0:4,padding:isMobile?"0 14px":"8px 20px",borderRadius:999,background:"#FFFFFF",
+                ...(isMobile?{order:2,height:40,flexShrink:0}:null),
                 border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,
                 fontSize:13,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
             {venFil!=="All"&&(
               <button onClick={()=>setVenFil("All")} className="kh-calnav"
-                style={{display:"inline-flex",alignItems:"center",gap:7,padding:"8px 14px",
+                style={{display:"inline-flex",alignItems:"center",gap:7,padding:isMobile?"0 12px 0 14px":"8px 14px",order:isMobile?4:undefined,
+                  ...(isMobile?{height:40,boxSizing:"border-box",flexShrink:0}:null),
                   borderRadius:999,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.textBody,
                   fontFamily:K.fontBody,fontSize:12.5,fontWeight:600,cursor:"pointer"}}>
                 <span style={{width:8,height:8,borderRadius:"50%",background:gp(venFil).c}}/>
@@ -1305,14 +1781,16 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 <Icon name="close" size={12} strokeWidth={2.4}/>
               </button>
             )}
-            {/* Month / Week / List */}
-            <div style={{marginLeft:"auto",display:"inline-flex",padding:3,borderRadius:12,background:"#F0EEE7",
-              border:`1px solid ${K.cardWarmLine}`}}>
+            {/* Month / Week / List. Phone: 40px tall like the buttons above
+                it and the venue chip beside it; theme.js .dash-seg drops the
+                focus ring a tap left stuck on a segment (keyboard keeps one). */}
+            <div className="dash-seg" style={{marginLeft:"auto",display:"inline-flex",padding:3,borderRadius:12,background:"#F0EEE7",
+              border:`1px solid ${K.cardWarmLine}`,...(isMobile?{order:5,flex:"1 1 180px",marginLeft:0}:null)}}>
               {[{k:"month",l:T2("Month")},{k:"week",l:T2("Week")},{k:"list",l:T2("List")}].map(o=>{
                 const on=calView===o.k;
                 return(
                   <button key={o.k} onClick={()=>{setCalView(o.k);if(o.k==="week")setWeekAnchor(sel||(calYr===today.getFullYear()&&calMo===today.getMonth()?todayStr:`${calYr}-${pad(calMo+1)}-01`));}}
-                    style={{padding:"7px 16px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:K.fontBody,
+                    style={{padding:"7px 16px",borderRadius:9,border:"none",cursor:"pointer",fontFamily:K.fontBody,flex:isMobile?1:undefined,minHeight:isMobile?32:undefined,
                       fontSize:13,fontWeight:on?700:500,background:on?"#FFFFFF":"transparent",
                       color:on?K.hdrTitle:K.hdrMeta,boxShadow:on?"0 1px 3px rgba(0,0,0,.08)":"none"}}>{o.l}</button>
                 );
@@ -1326,12 +1804,13 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
             {DY.map(d=><div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:11,letterSpacing:.8,
               textTransform:"uppercase",fontWeight:600,color:K.hdrMeta,padding:"10px 0"}}>{T2(d)}</div>)}
           </div>
-          <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))"}}>
-            {calCells.map((cell,i)=>{
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",
+            ...(isMobile?null:{flex:"1 1 auto",gridAutoRows:"1fr"})}}>
+            {calCells.slice(0,calRows*7).map((cell,i)=>{
               const dt=calDate(cell);
               const evs2=dt?evsOn(dt):[];
               const isT=dt===todayStr, isS=dt===sel;
-              const shownEvs=evs2.slice(0,1);
+              const shownEvs=evs2.slice(0,chipMax);
               // Phone width: a text chip (venue dot + guest name) has no
               // room to breathe in a ~50px cell — the actual source of a
               // janky mobile calendar, not the grid itself. Below it becomes
@@ -1384,7 +1863,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
 
           {calView==="week"&&(
           <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",
-            borderTop:`1px solid ${K.cardWarmLine}`}}>
+            borderTop:`1px solid ${K.cardWarmLine}`,...(isMobile?null:{flex:"1 1 auto"})}}>
             {wkDays.map((d,i)=>{
               const ds=dStr(d), evs2=evsOn(ds), isT=ds===todayStr;
               return(
@@ -1413,7 +1892,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                           textAlign:"left",minWidth:0,fontFamily:K.fontBody}}>
                           <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0,fontSize:12,fontWeight:700,color:K.hdrTitle}}>
                             <span style={{width:6,height:6,borderRadius:"50%",background:vc.c,flexShrink:0}}/>
-                            <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</span>
+                            <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest?niceName(ev.guest):T2("Function")}</span>
                           </span>
                           <span style={{fontSize:11,color:K.hdrMeta}}>{ev.time||"—"} · {ev.pax} {T2("pax")}</span>
                         </button>
@@ -1433,49 +1912,149 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           </div>
           )}
 
-          {calView==="list"&&(
+          {/* List: the month's functions grouped under one header per day
+              (date, Today/Tomorrow, how many and total pax), each row time |
+              name over venue + menu | pax. Was one full-width row per
+              function with the same date tile repeated for every function
+              that day. Same rows, same tap to edit. */}
+          {calView==="list"&&(()=>{
+            const groups=[];
+            monthList.forEach(ev=>{ const g=groups[groups.length-1];
+              if(g&&g.date===ev.date) g.evs.push(ev); else groups.push({date:ev.date,evs:[ev]}); });
+            const padX=isMobile?14:22;
+            return(
           <div style={{borderTop:`1px solid ${K.cardWarmLine}`}}>
             {monthList.length===0&&(
               <div style={{padding:"28px 22px",textAlign:"center",fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta}}>{T2("Nothing booked this month.")}</div>
             )}
-            {monthList.map((ev,i)=>{
-              const vc=gp(ev.venue);
+            {groups.map((g,gi)=>{
+              const dd=daysDiff(g.date), past=dd<0;
+              const evs=[...g.evs].sort((a,b)=>timeMins(a.time)-timeMins(b.time));
+              const pax=evs.reduce((n,e)=>n+(+e.pax||0),0);
               return(
-                <button key={ev.id} onClick={()=>openEdit(ev)} className="kh-calnav"
-                  style={{display:"flex",alignItems:"center",gap:14,width:"100%",padding:"11px 22px",background:"transparent",
-                    border:"none",borderTop:i>0?`1px solid ${K.lineSoft}`:"none",cursor:"pointer",textAlign:"left",minWidth:0}}>
-                  {evDateTile(ev.date,vc)}
-                  <div style={{minWidth:0,flex:1}}>
-                    <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</div>
-                    <div style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
-                      {ev.venue} · {ev.time} · {describeEventMenu(ev)}
-                    </div>
+                <div key={g.date}>
+                  <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",rowGap:2,
+                    padding:`9px ${padX}px`,background:dd===0?"#F8F0DC":"#F4F2EC",
+                    borderTop:gi>0?`1px solid ${K.cardWarmLine}`:"none",borderBottom:`1px solid ${K.cardWarmLine}`}}>
+                    <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:700,color:past?K.hdrMeta:K.hdrTitle,
+                      fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>
+                      {new Date(g.date+"T00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}
+                    </span>
+                    {(dd===0||dd===1)&&<span style={dd===0
+                      ? badgeStyle(K.brand,K.sageBg,K.sageBorder)
+                      : badgeStyle(K.warn,K.warnBg,K.warnBorder)}>{daysLabel(dd)}</span>}
+                    <span style={{fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap"}}>
+                      {evs.length} {evs.length===1?T2("function"):T2("functions")} · {pax.toLocaleString()} {T2("pax")}
+                    </span>
                   </div>
-                  <div style={{textAlign:"right",flexShrink:0,fontFamily:K.fontBody}}>
-                    <div style={{fontSize:16,fontWeight:700,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{ev.pax}</div>
-                    <div style={{fontSize:11,color:K.hdrMeta}}>{T2("pax")}</div>
-                  </div>
-                </button>
+                  {evs.map((ev,i)=>{
+                    const vc=gp(ev.venue);
+                    const isODC=ev.venue==="Outdoor Catering (ODC)";
+                    return(
+                      <button key={ev.id} onClick={()=>openEdit(ev)} className="kh-calnav"
+                        style={{display:"grid",gridTemplateColumns:isMobile?"62px minmax(0,1fr) auto":"92px minmax(0,1fr) auto",
+                          alignItems:"center",columnGap:isMobile?10:16,width:"100%",padding:`10px ${padX}px`,
+                          background:"transparent",border:"none",borderTop:i>0?`1px solid ${K.lineSoft}`:"none",
+                          cursor:"pointer",textAlign:"left",minWidth:0,opacity:past?.62:1}}>
+                        <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:600,color:K.hdrTitle,
+                          fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                          {niceTime(ev.time)||"—"}
+                        </span>
+                        <span style={{minWidth:0}}>
+                          <span style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                            <span style={{width:8,height:8,borderRadius:"50%",background:vc.c,flexShrink:0}}/>
+                            <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:600,color:K.hdrTitle,
+                              overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{niceName(ev.guest)}</span>
+                          </span>
+                          <span style={{display:"block",marginTop:2,paddingLeft:16,fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,
+                            overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                            {(VP[ev.venue]||{}).code||"EV"} · {isODC?(ev.odc_location||ev.venue):ev.venue} · {describeEventMenu(ev)}
+                          </span>
+                        </span>
+                        <span style={{fontFamily:K.fontBody,textAlign:"right",whiteSpace:"nowrap"}}>
+                          <span style={{fontSize:15,fontWeight:700,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{ev.pax}</span>
+                          <span style={{fontSize:11.5,color:K.hdrMeta,marginLeft:4}}>{T2("pax")}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               );
             })}
           </div>
+            );
+          })()}
+          {/* Phone: the Event Types key lives here, under the grid whose dots
+              it explains - same counts (the month on show), same tap-to-filter.
+              Label on its own line, then one equal-width tile per venue (count
+              over dot + code) so all five sit on one row instead of wrapping
+              chips. The separate Event Types card in the side column is
+              skipped on a phone; it was a whole tall card, below Today's
+              events, far from the calendar. */}
+          {isMobile&&(
+            <div style={{padding:"10px 12px 12px",borderTop:`1px solid ${K.cardWarmLine}`}}>
+              <div style={{...type.label,fontSize:10,color:K.hdrMeta,marginBottom:8}}>{T2("Event Types")}</div>
+              <div style={{display:"grid",gridTemplateColumns:`repeat(${VENUES.length},minmax(0,1fr))`,gap:6}}>
+              {VENUES.map(v=>{
+                const on=venFil===v;
+                const n=safeEvs.filter(e=>e.venue===v&&e.date.startsWith(`${calYr}-${pad(calMo+1)}`)).length;
+                return(
+                  <button key={v} onClick={()=>setVenFil(on?"All":v)} title={v} aria-pressed={on}
+                    className={on?undefined:"kh-calnav"}
+                    style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,
+                      minWidth:0,minHeight:52,padding:"7px 4px",borderRadius:12,cursor:"pointer",fontFamily:K.fontBody,
+                      background:on?K.sageSel:"#FFFFFF",border:`1px solid ${on?K.brand:K.cardWarmLine}`,color:K.textBody}}>
+                    <span style={{fontSize:17,lineHeight:1,fontWeight:700,color:n>0?K.hdrTitle:K.textFaint,
+                      fontVariantNumeric:"tabular-nums lining-nums"}}>{n}</span>
+                    <span style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,lineHeight:1.1,
+                      fontWeight:on?700:600,color:on?K.hdrTitle:K.hdrMeta,maxWidth:"100%"}}>
+                      <span style={{width:7,height:7,borderRadius:"50%",background:gp(v).c,flexShrink:0}}/>
+                      <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{(VP[v]||{}).code||v.slice(0,3)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+              </div>
+            </div>
           )}
         </div>
           );
         })()}
 
         {/* The picked day. Not shown for today while "Today's events" below
-            lists the same functions. */}
-        {sel&&!(sel===todayStr&&todayEvs.length>0)&&(()=>{
+            lists the same functions - on a desktop. On a phone it opens as a
+            bottom sheet over the page instead of a block under the calendar
+            (that block pushed everything below it down a whole screen), so
+            there it opens for today too. Same rows, same Edit/Delete. */}
+        {sel&&(isMobile||!(sel===todayStr&&todayEvs.length>0))&&(()=>{
           const dp=String(sel).split("-");
           const dObj=new Date(+dp[0],(+dp[1])-1,+dp[2]);
           const WD=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
-          return(
-          <div style={{padding:"16px 20px",borderRadius:20,backgroundColor:K.cardWarm,
-            border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
+          const dayTitle=`${T2(WD[dObj.getDay()])}, ${dObj.getDate()} ${T2(MO_FULL[dObj.getMonth()])} ${dObj.getFullYear()}`;
+          const dayInner=(<>
+            {isMobile?(
+              /* Phone sheet: date over its count, close on the right - the
+                 three used to wrap and leave the close button on a line of
+                 its own under a long date. */
+              <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:12}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{...type.sectionHead,fontSize:21,lineHeight:1.15,color:K.hdrTitle}}>{dayTitle}</div>
+                  <div style={{fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta,marginTop:3,fontVariantNumeric:"tabular-nums"}}>
+                    {selEvs.length} {selEvs.length===1?T2("function"):T2("functions")}
+                    {selEvs.length>0&&<> · {selEvs.reduce((t,e)=>t+(+e.pax||0),0).toLocaleString()} {T2("pax")}</>}
+                  </div>
+                </div>
+                <button onClick={()=>setSel(null)} aria-label={T2("Close")} className="kh-calnav"
+                  style={{flexShrink:0,width:38,height:38,borderRadius:999,background:"#FFFFFF",
+                    border:`1px solid ${K.cardWarmLine}`,color:K.textMuted,cursor:"pointer",padding:0,
+                    display:"flex",alignItems:"center",justifyContent:"center"}}>
+                  <Icon name="close" size={15} strokeWidth={2.3}/>
+                </button>
+              </div>
+            ):(
             <div style={{display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap",marginBottom:12}}>
               <span style={{...type.sectionHead,fontSize:22,color:K.hdrTitle}}>
-                {T2(WD[dObj.getDay()])}, {dObj.getDate()} {T2(MO_FULL[dObj.getMonth()])} {dObj.getFullYear()}
+                {dayTitle}
               </span>
               <span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta}}>
                 {selEvs.length} {selEvs.length===1?T2("function"):T2("functions")}
@@ -1487,12 +2066,69 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 <Icon name="close" size={13} strokeWidth={2.4}/>
               </button>
             </div>
+            )}
             {selEvs.length===0
               ? <div style={{padding:"14px 16px",borderRadius:14,border:`1px dashed ${K.cardWarmLine}`,
                   background:"rgba(251,250,245,.72)",textAlign:"center",
                   fontFamily:K.fontBody,fontSize:12.5,color:K.hdrMeta}}>
                   {T2("Nothing booked on this day.")}
                 </div>
+              : isMobile ? (
+                /* Phone: one list in one white card, rows split by hairlines,
+                   ordered by time (display only). Time leads each row with the
+                   venue code under it, so the day reads top-down like a
+                   schedule; the name wraps in full; venue + pax under it; a
+                   quiet delete at the end. Tap the row to edit - same
+                   openEdit/setDeleteId as the desktop rows. */
+                <div style={{background:"rgba(255,255,255,.74)",border:`1px solid ${K.cardWarmLine}`,borderRadius:16,overflow:"hidden"}}>
+                  {(()=>{
+                    // "19:00" and "7:30 PM" both occur, so order by minutes, not text.
+                    const mins=t=>{const m=String(t||"").trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?/);
+                      if(!m) return 9999; let h=+m[1]%24; const ap=(m[3]||"").toUpperCase();
+                      if(ap==="PM"&&h<12) h+=12; if(ap==="AM"&&h===12) h=0; return h*60+(+m[2]);};
+                    return [...selEvs].sort((a,b)=>mins(a.time)-mins(b.time));
+                  })().map((ev,i)=>{
+                    const vc=gp(ev.venue);
+                    return(
+                      <div key={ev.id} style={{display:"flex",alignItems:"center",gap:4,
+                        borderTop:i?`1px solid ${K.lineSoft}`:"none"}}>
+                        <button onClick={()=>openEdit(ev)} className="kh-fncard kh-rip" onPointerDown={ripple}
+                          style={{flex:1,minWidth:0,display:"flex",alignItems:"center",gap:12,padding:"13px 4px 13px 14px",
+                            background:"transparent",border:"none",cursor:"pointer",textAlign:"left",color:K.textBody}}>
+                          <div style={{width:58,flexShrink:0,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:5}}>
+                            <span style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:700,color:K.hdrTitle,lineHeight:1,whiteSpace:"nowrap",
+                              fontVariantNumeric:"tabular-nums"}}>{ev.time||"—"}</span>
+                            <span style={{padding:"2px 7px",borderRadius:6,fontFamily:K.fontBody,fontSize:10,fontWeight:700,
+                              letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{(VP[ev.venue]||{}).code||"EV"}</span>
+                          </div>
+                          <div style={{flex:1,minWidth:0}}>
+                            <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,lineHeight:1.3,
+                              overflowWrap:"anywhere"}}>{ev.guest?niceName(ev.guest):T2("Function")}</div>
+                            <div style={{display:"flex",alignItems:"center",gap:6,marginTop:4,minWidth:0,
+                              fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
+                              {/* ODC shares one generic venue value; its site is odc_location. */}
+                              <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",minWidth:0}}>
+                                {ev.venue==="Outdoor Catering (ODC)"?(ev.odc_location||T2("Location TBD")):(ev.venue||"—")}
+                              </span>
+                              <span style={{flexShrink:0}}>·</span>
+                              <span style={{flexShrink:0,display:"inline-flex",alignItems:"center",gap:4,fontVariantNumeric:"tabular-nums"}}>
+                                <Icon name="users" size={12} strokeWidth={1.9}/>{ev.pax} {T2("pax")}
+                              </span>
+                            </div>
+                          </div>
+                          <span style={{flexShrink:0,color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={15} strokeWidth={2.1}/></span>
+                        </button>
+                        <button onClick={()=>setDeleteId(ev.id)} aria-label={T2("Delete")} className="kh-calnav"
+                          style={{flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",width:40,height:40,
+                            marginRight:6,borderRadius:12,background:"transparent",border:"none",
+                            color:K.textFaint,cursor:"pointer"}}>
+                          <Icon name="trash" size={16} strokeWidth={1.9}/>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
               : <div style={{display:"flex",flexDirection:"column",gap:10}}>
                   {selEvs.map(ev=>{
                     const vc=gp(ev.venue);
@@ -1508,7 +2144,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                           <span style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
                           <div style={{minWidth:0,flex:1,paddingLeft:4}}>
                             <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
-                              overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</div>
+                              overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest?niceName(ev.guest):T2("Function")}</div>
                             <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
                               fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="clock" size={13} strokeWidth={1.9}/>{ev.time||"—"}</span>
@@ -1530,6 +2166,51 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                     );
                   })}
                 </div>}
+          </>);
+          if(!isMobile) return(
+          <div style={{padding:"16px 20px",borderRadius:20,backgroundColor:K.cardWarm,
+            border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
+            {dayInner}
+          </div>
+          );
+          // Phone: bottom sheet. Rendered in place, not portalled, at z 990 -
+          // under this screen's own Edit/Delete dialogs (z 1000, also in
+          // place), so Edit opens on top of the sheet and closing it lands
+          // back on the same day. Tap the scrim or the close button to shut.
+          return(
+          <div className="dash-daysheet" onClick={()=>setSel(null)}
+            style={{position:"fixed",inset:0,zIndex:990,background:K.modalScrim,
+              display:"flex",flexDirection:"column",justifyContent:"flex-end"}}>
+            {/* Faint brand art, the same leaves and toque glyphs as the app's
+                other dialogs (KitchenUI ModalWatermark), sized for a tall
+                sheet. It sits on the non-scrolling outer panel so it stays put
+                while the list scrolls; the rows card is translucent so the art
+                shows faintly behind the rows. */}
+            <div role="dialog" aria-modal="true" aria-label={dayTitle} onClick={e=>e.stopPropagation()}
+              className="dash-daysheet-panel"
+              style={{position:"relative",width:"100%",boxSizing:"border-box",maxHeight:"80vh",overflow:"hidden",
+                display:"flex",flexDirection:"column",
+                background:K.cardWarm,borderRadius:"22px 22px 0 0",boxShadow:"0 -10px 30px rgba(10,16,12,.18)"}}>
+              {sheetArt()}
+              <div style={{position:"relative",zIndex:1,flex:"1 1 auto",minHeight:0,overflowY:"auto",overscrollBehavior:"contain",
+                padding:"8px 14px calc(16px + env(safe-area-inset-bottom, 0px))"}}>
+              <div aria-hidden="true" style={{width:38,height:4,borderRadius:999,background:K.cardWarmLine,margin:"2px auto 12px"}}/>
+              {dayInner}
+              {/* Touch has no double-click, which is how a desktop adds a
+                  function on a date - so the sheet offers the same action. */}
+              {/* Sticks to the sheet's foot while a long day scrolls under it. */}
+              <div style={{position:"sticky",bottom:"calc(-16px - env(safe-area-inset-bottom, 0px))",margin:"0 -14px",
+                padding:"12px 14px calc(16px + env(safe-area-inset-bottom, 0px))",marginBottom:"calc(-16px - env(safe-area-inset-bottom, 0px))",
+                background:`linear-gradient(to bottom, rgba(251,250,245,0), ${K.cardWarm} 14px)`}}>
+                <button onClick={()=>openAdd(sel)} className="kh-rip" onPointerDown={ripple}
+                  style={{width:"100%",minHeight:46,display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+                    borderRadius:14,background:K.brand,color:"#FFFFFF",border:"none",cursor:"pointer",
+                    fontFamily:K.fontBody,fontSize:13.5,fontWeight:600,boxShadow:K.shadowCard}}>
+                  <Icon name="plus" size={15} strokeWidth={2.3}/>{T2("Add function on this day")}
+                </button>
+              </div>
+              </div>
+            </div>
           </div>
           );
         })()}
@@ -1537,9 +2218,9 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
       {/* ══ TODAY'S EVENTS ══ */}
       {todayEvs.length>0&&(
         <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
-          boxShadow:K.shadowCard,padding:"18px 20px"}}>
-          <div style={{display:"flex",alignItems:"baseline",gap:12,flexWrap:"wrap",marginBottom:14}}>
-            <span style={{...type.sectionHead,fontSize:22,fontWeight:700,color:K.hdrTitle}}>{T2("Today's events")}</span>
+          boxShadow:K.shadowCard,padding:isMobile?"14px 14px":"18px 20px"}}>
+          <div style={{display:"flex",alignItems:"baseline",gap:isMobile?"2px 10px":12,flexWrap:"wrap",marginBottom:isMobile?12:14}}>
+            <span style={{...type.sectionHead,fontSize:isMobile?20:22,fontWeight:700,color:K.hdrTitle}}>{T2("Today's events")}</span>
             <span style={{fontFamily:K.fontBody,fontSize:13,fontWeight:600,color:K.hdrMetaStrong||K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>
               {todayEvs.length} {todayEvs.length===1?T2("function"):T2("functions")} · {todayEvs.reduce((s,e)=>s+(+e.pax||0),0).toLocaleString()} {T2("pax")}
             </span>
@@ -1554,13 +2235,15 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                 // Not a click target itself — Edit and Delete sit on the card.
                 <div key={ev.id}
                   style={{position:"relative",backgroundColor:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,
-                    borderRadius:16,overflow:"hidden",padding:"14px 20px",
-                    display:"flex",alignItems:"center",gap:20,flexWrap:"wrap"}}>
+                    borderRadius:16,overflow:"hidden",padding:isMobile?"12px 14px":"14px 20px",
+                    display:"flex",alignItems:"center",gap:isMobile?12:20,flexWrap:"wrap"}}>
+                  {/* Phone: date tile and name share the first line, the
+                      readiness bar takes its own, then pax + Edit/Delete. */}
                   {evDateTile(ev.date,p)}
-                  <div style={{minWidth:0,flex:"1 1 220px"}}>
+                  <div style={{minWidth:0,flex:isMobile?"1 1 calc(100% - 90px)":"1 1 220px"}}>
                     <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                       <span style={{fontFamily:K.fontBody,fontSize:16,fontWeight:700,color:K.hdrTitle,
-                        overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</span>
+                        overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{niceName(ev.guest)}</span>
                       <span style={badgeStyle(K.danger,K.dangerBg,K.dangerBorder)}>{T2("Today")}</span>
                     </div>
                     <div style={{display:"flex",alignItems:"center",gap:7,marginTop:4,
@@ -1590,7 +2273,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                       want to read across the room, and a proportion is a
                       length before it is a pair of numbers. */}
                   {evMenu.length>0&&(
-                    <div style={{flex:"0 1 200px",minWidth:150}}>
+                    <div style={isMobile?{flex:"1 1 100%",minWidth:0}:{flex:"0 1 200px",minWidth:150}}>
                       <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",
                         marginBottom:6,fontFamily:K.fontBody,fontSize:12}}>
                         <span style={{color:K.hdrMeta}}>{T2("Dishes ready")}</span>
@@ -1604,10 +2287,10 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                       </div>
                     </div>
                   )}
-                  <div style={{textAlign:"right",flexShrink:0}}>
-                    <div style={{fontFamily:K.fontBody,fontSize:24,fontWeight:700,color:K.hdrTitle,
+                  <div style={isMobile?{display:"flex",alignItems:"baseline",gap:5,marginRight:"auto",flexShrink:0}:{textAlign:"right",flexShrink:0}}>
+                    <div style={{fontFamily:K.fontBody,fontSize:isMobile?21:24,fontWeight:700,color:K.hdrTitle,
                       lineHeight:1.1,letterSpacing:"-0.6px",fontVariantNumeric:"tabular-nums"}}>{ev.pax}</div>
-                    <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:1}}>{T2("pax")}</div>
+                    <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:isMobile?0:1}}>{T2("pax")}</div>
                   </div>
                   {/* Inline, not behind a click. There are only ever a handful
                       of these and they are the ones being cooked, so hiding
@@ -1641,6 +2324,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         {/* Event types — the venue key and the venue filter in one. Counts are
             for the month the calendar is showing; clicking a row filters the
             calendar and the upcoming list to that venue. */}
+        {!isMobile&&(
         <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
           boxShadow:K.shadowCard,padding:"20px 22px"}}>
           <div style={{...type.sectionHead,fontSize:22,fontWeight:700,color:K.hdrTitle,marginBottom:8}}>{T2("Event Types")}</div>
@@ -1662,6 +2346,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
             })}
           </div>
         </div>
+        )}
 
         {/* Upcoming — fills the rest of the column, pager pinned to the foot. */}
         <div style={{flex:1,display:"flex",flexDirection:"column",backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
@@ -1678,29 +2363,48 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           {upcomingShown.map((ev,i)=>{
             const p=gp(ev.venue);const dd=daysDiff(ev.date);
             const d=new Date(ev.date+"T00:00");
+            // Display only - the stored values are untouched. LMS names arrive
+            // as "SUSHIL KUMAR JI" or "mr. kirit singh"; a name that is all one
+            // case is shown in Title Case (a mixed-case name is left as typed).
+            // "19:00" reads as "7:00 PM", and "83d" as "in 83 days".
+            const g=String(ev.guest||"");
+            const guestShown=(g===g.toUpperCase()||g===g.toLowerCase())
+              ? g.toLowerCase().replace(/(^|[\s/(.-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()) : g;
+            const tm=/^(\d{1,2}):(\d{2})$/.exec(String(ev.time||"").trim());
+            const timeShown=tm?`${(+tm[1])%12||12}:${tm[2]} ${+tm[1]>=12?"PM":"AM"}`:ev.time;
+            const daysShown=dd<=1?daysLabel(dd):`in ${dd} days`;
+            const vCode=(VP[ev.venue]||{}).code;
             return(
               <div key={ev.id} style={{display:"flex",alignItems:"center",gap:2,width:"100%",
                 borderTop:i>0?`1px solid ${K.lineSoft}`:"none"}}>
                 <button onClick={()=>openEdit(ev)} title={T2("Edit function")} className="kh-calnav"
-                  style={{display:"flex",alignItems:"center",gap:14,flex:1,minWidth:0,padding:"12px 2px",background:"transparent",
+                  style={{display:"flex",alignItems:"center",gap:12,flex:1,minWidth:0,padding:"12px 2px",background:"transparent",
                     border:"none",cursor:"pointer",textAlign:"left"}}>
                   <div style={{width:46,height:50,borderRadius:12,background:"#F6EFDD",flexShrink:0,display:"flex",
                     flexDirection:"column",alignItems:"center",justifyContent:"center"}}>
-                    <span style={{fontFamily:K.fontBody,fontSize:9,fontWeight:700,color:K.hdrMeta,textTransform:"uppercase",letterSpacing:.6}}>{d.toLocaleString("en",{month:"short"})}</span>
-                    <span style={{...type.sectionHead,fontSize:21,fontWeight:700,color:K.hdrTitle,lineHeight:1.1,fontVariantNumeric:"tabular-nums"}}>{d.getDate()}</span>
+                    <span style={{fontFamily:K.fontBody,fontSize:10,fontWeight:700,color:K.hdrMeta,textTransform:"uppercase",letterSpacing:.6}}>{d.toLocaleString("en",{month:"short"})}</span>
+                    {/* Body font, lining figures: the display serif's old-style
+                        numerals dropped a "9" below the "18" beside it. */}
+                    <span style={{fontFamily:K.fontBody,fontSize:19,fontWeight:700,color:K.hdrTitle,lineHeight:1.1,marginTop:1,fontVariantNumeric:"lining-nums tabular-nums"}}>{d.getDate()}</span>
                   </div>
-                  <div style={{minWidth:0,flex:1}}>
-                    <div style={{display:"flex",alignItems:"center",gap:7,minWidth:0}}>
+                  {/* The full name always shows (it wraps, never cuts off), and the
+                      venue dot sits on the menu line so both lines start at the
+                      same edge. Time and days-away right-aligned beside them. */}
+                  <div style={{minWidth:0,flex:1}} title={ev.guest}>
+                    <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:500,color:K.hdrTitle,lineHeight:1.35,
+                      overflowWrap:"anywhere"}}>{guestShown}</div>
+                    <div style={{display:"flex",alignItems:"center",gap:6,marginTop:4,minWidth:0,
+                      fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                       <span style={{width:7,height:7,borderRadius:"50%",background:p.c,flexShrink:0}}/>
-                      <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
-                        overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest}</span>
+                      {vCode&&<span style={{fontWeight:500,color:K.textBody,flexShrink:0}}>{vCode}</span>}
+                      {vCode&&<span aria-hidden="true" style={{flexShrink:0}}>·</span>}
+                      <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{describeEventMenu(ev)}</span>
                     </div>
-                    <div style={{marginTop:3,fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta,
-                      overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{describeEventMenu(ev)}</div>
                   </div>
-                  <div style={{textAlign:"right",flexShrink:0,fontFamily:K.fontBody}}>
-                    <div style={{fontSize:13,fontWeight:600,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{ev.time}</div>
-                    <div style={{fontSize:12,marginTop:2,fontWeight:dd<=1?700:500,color:dd<=1?K.warn:K.hdrMeta}}>{daysLabel(dd)}</div>
+                  <div style={{textAlign:"right",flexShrink:0,fontFamily:K.fontBody,alignSelf:"stretch",
+                    display:"flex",flexDirection:"column",justifyContent:"center"}}>
+                    <div style={{fontSize:13,fontWeight:500,color:K.hdrTitle,lineHeight:1.3,whiteSpace:"nowrap",fontVariantNumeric:"tabular-nums"}}>{timeShown}</div>
+                    <div style={{fontSize:11.5,marginTop:3,whiteSpace:"nowrap",fontWeight:dd<=1?600:400,color:dd<=1?K.warn:K.hdrMeta}}>{daysShown}</div>
                   </div>
                 </button>
                 <button onClick={()=>setDeleteId(ev.id)} aria-label={T2("Delete")} className="kh-calnav"

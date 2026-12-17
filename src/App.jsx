@@ -1941,7 +1941,8 @@ export default function App() {
                   style={{width:42,height:42,borderRadius:13,border:`1px solid ${K.line}`,background:K.surface,
                     boxShadow:K.shadowCard,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",
                     color:K.textMuted,flexShrink:0,padding:0}}>
-                  <Icon name="panelLeft" size={18} strokeWidth={2}/>
+                  <span className="ash-ico-wide"><Icon name="panelLeft" size={18} strokeWidth={2}/></span>
+                  <span className="ash-ico-narrow"><Icon name="menu" size={20} strokeWidth={2.1}/></span>
                 </button>
               )}
               <div className="ash-plate" style={{flex:1,minWidth:0,position:"relative",overflow:"hidden",background:K.hdrBg,border:`1px solid ${K.hdrLine}`,borderRadius:22,boxShadow:K.shadowCard,
@@ -2380,14 +2381,17 @@ export default function App() {
         {/* Expand sits beside the plate, not on a strip of its own above it —
             a whole row of the screen for one button, and only while the
             sidebar was shut. Same as the tablet shell. */}
-        <div className="ash-hdrrow" style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
+        <div className={"ash-hdrrow"+(screen==="dashboard"?" ash-hdrrow-dash":"")} style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
           {!sideOpen&&(
             <button className="ash-iconbtn kh-rip" onPointerDown={ripple} onClick={()=>setSideOpen(true)}
               title={T2("Expand")} aria-label={T2("Expand")}
               style={{width:42,height:42,borderRadius:13,background:K.surface,border:`1px solid ${K.line}`,
                 boxShadow:K.shadowCard,color:K.textMuted,display:"flex",alignItems:"center",justifyContent:"center",
                 cursor:"pointer",padding:0,flexShrink:0}}>
-              <Icon name="panelLeft" size={18} strokeWidth={2}/>
+              {/* Panel icon while the sidebar docks beside the page; a plain
+                  menu icon once it becomes a slide-in drawer (theme.js). */}
+              <span className="ash-ico-wide"><Icon name="panelLeft" size={18} strokeWidth={2}/></span>
+              <span className="ash-ico-narrow"><Icon name="menu" size={20} strokeWidth={2.1}/></span>
             </button>
           )}
           {/* No plate on the Dashboard — its content already says what and when. */}
@@ -2395,7 +2399,7 @@ export default function App() {
               "All Categories" into #kh-hdr-slot, so the bare slot stays. */}
           {/* The Dashboard portals its title/totals/actions in here, so with the sidebar
               shut they sit on the Expand button's row instead of under it. */}
-          {screen==="dashboard"&&<div id="dash-top-slot" style={{flex:1,minWidth:0}}/>}
+          {screen==="dashboard"&&<div id="dash-top-slot" className="ash-dashslot" style={{flex:1,minWidth:0}}/>}
           {screen==="kitchen"&&<div id="kh-hdr-slot" style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}/>}
           {/* Menu Packages has no plate either — its own "Menu" heading + tab
               strip sits right below and already names the screen, so the

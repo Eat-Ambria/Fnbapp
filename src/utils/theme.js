@@ -626,15 +626,212 @@ const KITCHEN_CSS = `
 }
 @media (max-width: 900px) {
   .kh-mchead { display: none; }
+  /* Two lines per function beside the date tile: name (with venue code and
+     time under it) and Confirm on the first; venue, pax and days-away on the
+     second. Child 1 of every row is its absolutely-placed urgency spine, so
+     the cells are 2 date, 3 name, 4 venue, 7 pax, 8 days, 9 actions. (These
+     were once counted from the date, which pushed Confirm half off-card.) */
   .kh-mcrow {
-    grid-template-columns: 54px minmax(0, 1fr) auto;
-    row-gap: 8px;
+    grid-template-columns: 54px minmax(0, 1fr) auto auto;
+    row-gap: 6px; column-gap: 12px;
   }
-  /* Venue, pax and days wrap under the name rather than each taking a column
-     of their own; Actions keeps the right edge of the first row. */
-  .kh-mcrow > :nth-child(3) { grid-column: 2 / -1; }
-  .kh-mcrow > :nth-child(7) { grid-column: 2; text-align: left !important; }
-  .kh-mcrow > :nth-child(8) { grid-column: 3; }
+  .kh-mcrow > :nth-child(1) { width: 3px !important; }
+  .kh-mcrow > :nth-child(2) { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+  .kh-mcrow > :nth-child(3) { grid-column: 2 / 4; grid-row: 1; }
+  .kh-mcrow > :nth-child(9) { grid-column: 4; grid-row: 1; }
+  .kh-mcrow > :nth-child(4) { grid-column: 2; grid-row: 2; }
+  .kh-mcrow > :nth-child(7) { grid-column: 3; grid-row: 2; text-align: right !important; white-space: nowrap; }
+  .kh-mcrow > :nth-child(7) > div { display: inline; font-size: 12.5px !important; letter-spacing: 0 !important; }
+  .kh-mcrow > :nth-child(7) > div:first-child { font-weight: 700; }
+  .kh-mcrow > :nth-child(7) > div + div { margin-left: 3px; }
+  .kh-mcrow > :nth-child(8) { grid-column: 4; grid-row: 2; text-align: right !important; white-space: nowrap; }
+}
+/* Dashboard calendar's Month / Week / List switch: no ring left on a segment
+   after a tap; keyboard focus still gets a clear one. */
+.dash-seg > button, .kh-mcchips > button { outline: none; -webkit-tap-highlight-color: transparent; }
+.dash-seg > button:focus-visible { outline: 2px solid ${K.brand}; outline-offset: -2px; }
+.kh-mcchips > button:focus-visible { outline: 2px solid ${K.brand}; outline-offset: 2px; }
+@media (hover: none) { .dash-seg > button:focus-visible, .kh-mcchips > button:focus-visible { outline: none; } }
+/* Menus-to-confirm list inside the phone's bottom sheet: the rows sit in one
+   inset rounded card (.kh-mcrows) instead of running edge to edge, a touch
+   translucent so the sheet's faint brand art shows behind them. */
+.kh-mcrows > .kh-mcrow { background: rgba(255,255,255,.72) !important; }
+.kh-mcrows > .kh-mchead + .kh-mcrow { border-top: none !important; }
+/* ...and sized for the sheet: two lines per function instead of four. Line 1
+   is the name (venue code + time under it) with Confirm; line 2 is the venue,
+   then pax and days-away at the right. Smaller date tile, lighter name,
+   smaller Confirm. Out-specifies the 900/640px .kh-mcrow layouts above.
+   Only at <=900px, where .kh-mchead (the sortable column heads) is hidden:
+   between 901 and 1024px the sheet still opens, and there it keeps the plain
+   table so the heads line up with their columns. */
+@media (max-width: 900px) {
+.kh-mcrows > .kh-mcrow {
+  grid-template-columns: 46px minmax(0, 1fr) auto auto !important;
+  column-gap: 10px !important; row-gap: 7px !important;
+  padding: 12px 14px 12px 16px !important; align-items: center;
+}
+.kh-mcrows > .kh-mcrow > :nth-child(2) { grid-column: 1; grid-row: 1 / span 2; width: 46px !important; height: 50px !important; border-radius: 12px !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(2) > div:first-child { font-size: 17px !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(3) { grid-column: 2 / 4; grid-row: 1; }
+.kh-mcrows > .kh-mcrow > :nth-child(3) > div:first-child { font-size: 14px !important; font-weight: 600 !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(9) { grid-column: 4; grid-row: 1; align-self: start; justify-self: end; }
+.kh-mcrows > .kh-mcrow > :nth-child(9) button { padding: 0 11px 0 13px !important; height: 32px; font-size: 12.5px !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(4) { grid-column: 2; grid-row: 2; font-size: 12.5px !important; color: ${K.hdrMeta} !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(7) { grid-column: 3; grid-row: 2; text-align: right !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(7) > div:first-child { font-weight: 600 !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(8) { grid-column: 4; grid-row: 2; min-width: 30px; }
+.kh-mcrows > .kh-mcrow > :nth-child(8) { text-align: right !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(8) > span { font-size: 12px !important; }
+.kh-mcrows > .kh-mcrow > :nth-child(8) > span[style*="border"] { font-size: 11px !important; padding: 2px 8px !important; }
+/* The date tile already carries the venue colour; the building glyph only
+   took width from the venue name. */
+.kh-mcrows > .kh-mcrow > :nth-child(4) > span:first-child { display: none !important; }
+}
+.dash-menu-pop { animation: dash-pop-in .14s ease-out both; transform-origin: top right; }
+/* Its options: a soft tint on hover (mouse only - a tap would leave it stuck)
+   and a press tint on touch; the chosen one keeps its sage fill. */
+.dash-menu-opt { transition: background .12s ease, color .12s ease; }
+@media (hover: hover) { .dash-menu-opt:not(.is-on):hover { background: #F2F0E8 !important; color: ${K.hdrTitle} !important; } }
+.dash-menu-opt:not(.is-on):active { background: #ECE9DF !important; }
+.dash-menu-opt:focus-visible { outline: 2px solid ${K.brand}; outline-offset: -2px; }
+/* MenuEditor (Dashboard ODC form, Menu Packages) on a phone: package chips as
+   two sideways-scrolling rows with a fade at the right edge saying there is
+   more; the Available / Selected columns stacked instead of squeezed. */
+@media (max-width: 640px) {
+  .me-pkgbox { padding: 10px 0 10px 14px !important; }
+  .me-pkgs {
+    display: grid !important; grid-auto-flow: column; grid-template-rows: repeat(2, auto);
+    justify-content: start; gap: 6px !important; overflow-x: auto; overscroll-behavior-x: contain;
+    padding: 0 28px 2px 0; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .me-pkgs::-webkit-scrollbar { display: none; }
+  .me-pkgs > button { padding: 5px 11px !important; font-size: clamp(11.5px, 3.1vw, 12.5px) !important; background: #FFFFFF !important; }
+  .me-cols { flex-direction: column; min-height: 0 !important; }
+  .me-cols > div { flex: none !important; width: 100%; }
+  /* The two lists themselves, in the app's own look rather than the old blue
+     admin palette: warm card, plain-case section rows with a count pill,
+     48px dish rows (name over Hindi) and a round + to add. */
+  .me-col { border-radius: 16px !important; border-color: ${K.cardWarmLine} !important; background: #FFFFFF !important; }
+  .me-col-sel { border-color: ${K.sageBorder} !important; }
+  .me-colhead { padding: 12px 14px !important; background: ${K.cardWarm} !important; border-bottom-color: ${K.cardWarmLine} !important; }
+  .me-col-sel .me-colhead { background: #F1F6EE !important; border-bottom-color: ${K.sageBorder} !important; }
+  .me-coltitle { font-size: clamp(14px, 3.8vw, 15px); font-weight: 700; color: ${K.hdrTitle}; }
+  .me-col-sel .me-coltitle { color: ${K.brand}; }
+  .me-hint { font-size: 11px !important; color: ${K.hdrMeta} !important; }
+  .me-note { font-size: clamp(11px, 2.95vw, 11.5px) !important; font-weight: 400 !important; line-height: 1.45; color: ${K.hdrMeta} !important; margin-top: 6px !important; }
+  .me-search { height: 40px; padding: 0 14px !important; border-radius: 999px !important; font-size: clamp(13.5px, 3.7vw, 14.5px) !important; border-color: ${K.cardWarmLine} !important; margin-top: 10px !important; }
+  .me-col-sel .me-search { border-color: ${K.sageBorder} !important; }
+  .me-filters { gap: 6px !important; margin-top: 10px !important; }
+  .me-filters > button { padding: 4px 11px !important; font-size: clamp(11px, 3vw, 12px) !important; border-radius: 999px !important; }
+  .me-sec {
+    min-height: 44px; box-sizing: border-box; padding: 10px 14px !important;
+    text-transform: none !important; letter-spacing: 0 !important;
+    font-size: clamp(13px, 3.6vw, 14px) !important; font-weight: 600 !important; color: ${K.hdrTitle} !important;
+    border-bottom-color: #F1EFE8 !important; -webkit-tap-highlight-color: transparent;
+  }
+  .me-col-sel .me-sec { color: ${K.brand} !important; background: #FAFCF8; }
+  .me-sec:active { background: #F6F4EE; }
+  .me-sectag { font-size: 11px !important; font-weight: 500 !important; }
+  .me-chev { font-size: 9px !important; color: ${K.textFaint} !important; }
+  .me-row { min-height: 46px; box-sizing: border-box; padding: 7px 14px !important; font-size: clamp(13px, 3.6vw, 14px) !important; border-bottom-color: #F4F2EC !important; -webkit-tap-highlight-color: transparent; }
+  .me-row:active { background: #F7F9F5; }
+  .me-row .me-hindi { font-size: clamp(11px, 3vw, 12px) !important; margin-top: 1px; }
+  .me-add {
+    width: 30px; height: 30px; border-radius: 50%; margin-left: 10px !important;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: ${K.sageBg}; color: ${K.brand} !important; font-size: 18px !important; line-height: 1;
+  }
+  .me-add-ext { background: #F4F2EC; color: ${K.textFaint} !important; font-size: 14px !important; }
+  .me-row-sel > span:first-child { font-size: clamp(13px, 3.6vw, 14px); color: ${K.hdrTitle}; }
+  /* Selected dish row: the name gets the full width on its own line, the
+     category / outsourced / section controls sit under it as small chips,
+     and the remove x becomes a real 36px round target on the right. */
+  .me-row-sel {
+    position: relative; flex-wrap: wrap; column-gap: 6px; row-gap: 6px;
+    padding: 9px 54px 9px 14px !important; align-items: center; justify-content: flex-start !important;
+  }
+  .me-row-sel .me-selname { flex: 1 0 100% !important; font-weight: 500; line-height: 1.3; }
+  .me-row-sel .me-chip {
+    margin-right: 0 !important; height: 24px; box-sizing: border-box;
+    padding: 0 10px !important; border-radius: 999px !important;
+    font-size: clamp(10.5px, 2.9vw, 11.5px) !important; line-height: 22px; max-width: 100%;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .me-row-sel .me-cattag { background: #F4F7F1 !important; border-color: ${K.sageBorder} !important; color: ${K.hdrMeta} !important; }
+  .me-row-sel .me-outbtn:not(.is-on) { background: #FFFFFF !important; border-color: ${K.cardWarmLine} !important; color: ${K.hdrMeta} !important; }
+  .me-row-sel .me-secsel { max-width: 150px !important; padding: 0 8px !important; }
+  .me-row-sel .me-rm {
+    position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+    width: 34px; height: 34px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #FBEFEE; font-size: 18px !important; font-weight: 500 !important; line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .me-row-sel .me-rm:active { background: #F6DEDB; }
+  .me-clear {
+    height: 28px; padding: 0 12px !important; border-radius: 999px !important;
+    font-size: clamp(11px, 3vw, 12px) !important; -webkit-tap-highlight-color: transparent;
+  }
+  .me-selsum {
+    flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none;
+    padding: 10px 14px !important; gap: 6px !important; background: #F1F6EE !important; border-top-color: ${K.sageBorder} !important;
+  }
+  .me-selsum::-webkit-scrollbar { display: none; }
+  .me-selsum > span {
+    flex: none; padding: 3px 10px; border-radius: 999px; background: #FFFFFF;
+    border: 1px solid ${K.sageBorder}; font-size: clamp(10.5px, 2.9vw, 11.5px) !important; color: ${K.brand} !important; white-space: nowrap;
+  }
+  .me-custom { padding: 14px !important; background: ${K.cardWarm}; }
+  .me-custom input { height: 40px; font-size: clamp(13.5px, 3.7vw, 14.5px) !important; border-radius: 12px !important; }
+  .me-custom button { min-width: 44px !important; border-radius: 12px !important; font-size: 18px !important; }
+}
+/* Count pill: phones only (desktop keeps the "(12)" after the name). */
+.me-cnt-pill { display: none; }
+@media (max-width: 640px) {
+  .me-cnt-paren { display: none; }
+  .me-cnt-pill {
+    display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 8px; border-radius: 999px;
+    background: #F1EFE8; color: ${K.hdrMeta}; font-size: clamp(10.5px, 2.9vw, 11.5px); font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .me-col-sel .me-cnt-pill { background: ${K.sageBg}; color: ${K.brand}; }
+}
+@keyframes dash-pop-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+/* Desktop alert dialog (menus to confirm / dishes with no SOP): a short
+   fade-and-settle in, from the centre. */
+.dash-amodal { animation: dash-pop-in .18s ease-out both; transform-origin: center; }
+/* Focus is moved onto the dialog / sheet panel when it opens (so Enter on the
+   card behind does not close it again); the panel itself needs no ring. */
+.dash-amodal:focus, .dash-daysheet-panel:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) { .dash-menu-pop, .dash-amodal { animation: none !important; } }
+/* Its filter bar on a phone: search and the date range on one row, venue
+   chips as one sideways-scrolling row (they wrapped onto two lines). Search
+   at 16px so iOS does not zoom the page when it is focused. */
+@media (max-width: 640px) {
+  .kh-mcfilters { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; gap: 8px !important; }
+  .kh-mcsearch { grid-column: 1; grid-row: 1; }
+  .kh-mcsearch input { width: 100% !important; min-height: 40px; font-size: clamp(13.5px, 3.7vw, 14.5px) !important; box-sizing: border-box; }
+  .kh-mcsel { grid-column: 2; grid-row: 1; min-height: 40px; }
+  .kh-mcchips {
+    display: flex !important; grid-column: 1 / -1; gap: 6px; overflow-x: auto;
+    margin: 0 -14px; padding: 0 14px 2px; scrollbar-width: none;
+  }
+  .kh-mcchips::-webkit-scrollbar { display: none; }
+  /* Rows: the full guest name wraps instead of cutting off, and the venue
+     gets its own full-width line (beside pax and a Confirm column it was ~80px
+     wide and cut to "Ambria E…"); pax and days-away share the line below. */
+  .kh-mcrow { row-gap: 5px; }
+  .kh-mcrow > :nth-child(2) { grid-row: 1 / span 3; }
+  .kh-mcrow > :nth-child(4) { grid-column: 2 / -1; grid-row: 2; }
+  .kh-mcrow > :nth-child(7) { grid-column: 2; grid-row: 3; text-align: left !important; }
+  .kh-mcrow > :nth-child(8) { grid-column: 3 / -1; grid-row: 3; }
+  .kh-mcrow > :nth-child(3) > div:first-child { white-space: normal !important; overflow-wrap: anywhere; line-height: 1.3; }
+  .kh-mcrow > :nth-child(4) { align-items: flex-start !important; line-height: 1.35; }
+  .kh-mcrow > :nth-child(4) > span:first-child { margin-top: 2px; }
+  .kh-mcrow > :nth-child(4) > span:last-child { white-space: normal !important; overflow-wrap: anywhere; }
+  .kh-mcchips > button { flex-shrink: 0; }
 }
 
 /* The day's totals in the shell header.
@@ -679,6 +876,47 @@ const KITCHEN_CSS = `
 }
 @media (max-width: 780px) { .kh-formgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 540px) { .kh-formgrid { grid-template-columns: 1fr; } }
+/* Dashboard's Add/Edit function dialog on a phone: a bottom sheet. No panel
+   and icon per field (eleven panels made a short form four screens long) -
+   label over input, two-up, Venue / Menu package / free-text rows full
+   width. Header and Save bar stick while the fields scroll. Type is fluid
+   (clamp on vw) so a 360px phone gets slightly smaller text than a 430px one.
+   Inputs no longer need 16px: index.html's viewport sets maximum-scale=1,
+   which stops iOS Safari zooming into a focused field. Inline styles
+   throughout, hence !important. */
+@media (max-width: 640px) {
+  .kh-fm-scrim { padding: 0 !important; align-items: flex-end !important; }
+  .kh-fm {
+    max-width: none !important; max-height: 94vh !important; max-height: 94dvh !important;
+    border-radius: 22px 22px 0 0 !important; border-bottom: none !important;
+    background: #FBFCFA !important; animation: dash-sheet-up .28s cubic-bezier(.22,1,.36,1) both;
+  }
+  .kh-fm > div[aria-hidden="true"]:first-child { display: none !important; }
+  .kh-fm-head {
+    position: sticky !important; top: 0; z-index: 3 !important;
+    background: linear-gradient(180deg, #F3F7F0 0%, rgba(251,252,250,.94) 100%) !important;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 14px 16px 12px !important; align-items: center !important;
+    border-bottom: 1px solid ${K.modalLine};
+  }
+  .kh-fm-ico { display: none !important; }
+  .kh-fm-title { font-size: clamp(19px, 5.3vw, 22px) !important; line-height: 1.15; }
+  .kh-fm-sub { display: none !important; }
+  .kh-fm-body { padding: 14px 16px 0 !important; }
+  .kh-formgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 12px 10px !important; }
+  .kh-fc-wide { grid-column: 1 / -1; }
+  .kh-fieldcard { padding: 0 !important; border: none !important; background: transparent !important; gap: 0 !important; }
+  .kh-fieldcard-ico { display: none !important; }
+  .kh-fm input:not([type=checkbox]), .kh-fm select, .kh-fm textarea { font-size: clamp(14px, 3.85vw, 15px) !important; min-height: 42px; }
+  .kh-fm-foot {
+    position: sticky !important; bottom: 0; z-index: 3; background: #FBFCFA;
+    margin: 0 -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    flex-wrap: wrap !important; gap: 10px !important;
+  }
+  .kh-fm-need { flex: 1 1 100%; margin-right: 0 !important; font-size: 12px !important; }
+  .kh-fm-cancel { flex: 1 1 0; min-height: 46px; }
+  .kh-fm-save { flex: 2 1 0; justify-content: center; min-height: 46px; }
+}
 
 /* The summary strip at the foot of the dashboard: equal halves divided by a
    hairline, stacking rather than squeezing once there is no room for two. */
@@ -712,7 +950,9 @@ const KITCHEN_CSS = `
 
 /* An expandable section row. The whole row is the click target but nothing on
    it says so until the pointer is over it. */
-.kh-secrow:hover { background: ${K.sageBg}; }
+/* Hover-capable pointers only: on a phone a tap leaves :hover stuck on, so
+   the alert header stayed green after it was opened. */
+@media (hover: hover) { .kh-secrow:hover { background: ${K.sageBg}; } }
 
 /* Analytics layout. Three cells: the calendar (.kh-an-cal), the picked day's
    functions (.kh-an-rail) and everything else (.kh-an-below: summary cards,
@@ -930,11 +1170,55 @@ const KITCHEN_CSS = `
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   pointer-events: none;
 }
-@media (max-width: 640px) {
-  .kh-toast-wrap { left: 14px; right: 14px; top: 14px; transform: none; align-items: stretch; }
-}
 @keyframes kh-toast-in { from { opacity: 0; transform: translateY(-14px) scale(.98); } to { opacity: 1; transform: none; } }
+/* Dashboard alert pair (phones): a lone alert takes the whole row, and the
+   row disappears when there are none (its grid style is inline). */
+/* A lone tile spans the row. Counted by .dash-atile, because an open alert's
+   bottom sheet (position:fixed, so not a grid item) is also a child here. */
+.dash-alerts:not(:has(> .dash-atile ~ .dash-atile)) > .dash-atile { grid-column: 1 / -1; }
+.dash-alerts:empty { display: none !important; }
+/* Each alert keeps its slot (an "all clear" .is-clear card when its count is
+   0), so the row no longer flips between one and two cards. Nothing to act
+   on at all - both clear - and the whole row goes. */
+.dash-alerts:not(:has(> .dash-atile:not(.is-clear))) { display: none !important; }
+/* Dashboard's picked-day bottom sheet (phones). */
+@keyframes dash-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes dash-scrim-in { from { opacity: 0; } to { opacity: 1; } }
+.dash-daysheet { animation: dash-scrim-in .18s ease-out both; }
+.dash-daysheet-panel { animation: dash-sheet-up .28s cubic-bezier(.22,1,.36,1) both; }
+@media (prefers-reduced-motion: reduce) { .dash-daysheet, .dash-daysheet-panel { animation: none !important; } }
+@keyframes kh-toast-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 .kh-toast { animation: kh-toast-in .24s cubic-bezier(.22,1,.36,1) both; }
+/* Phone: a snackbar along the bottom, not a card across the top. At the top
+   it covered the app bar (menu, Sync, Add Event), and in the same warm card
+   colour as the page it read as one more card stacked on the others. Dark
+   ink here so it plainly floats above the page; the tone lives in the round
+   icon (green tick, red alert) instead of a 3px top stripe. Inline styles,
+   hence !important. Every KToast in the app gets this on a phone. */
+@media (max-width: 640px) {
+  .kh-toast-wrap {
+    left: 12px; right: 12px; top: auto; transform: none; align-items: stretch;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .kh-toast {
+    min-width: 0 !important; max-width: none !important;
+    gap: 12px !important; padding: 11px 10px 11px 12px !important;
+    background: #1B231F !important; border: none !important; border-radius: 14px !important;
+    box-shadow: 0 10px 28px rgba(10,16,12,.28), 0 2px 6px rgba(10,16,12,.18) !important;
+    animation-name: kh-toast-up;
+  }
+  .kh-toast-ico {
+    width: 30px !important; height: 30px !important; border-radius: 50% !important;
+    background: var(--toast-fg) !important; color: #FFFFFF !important; border: none !important;
+  }
+  .kh-toast-ico svg { width: 16px !important; height: 16px !important; }
+  .kh-toast-title { color: #FFFFFF !important; font-size: 14px !important; }
+  .kh-toast-body { color: rgba(255,255,255,.7) !important; font-size: 12.5px !important; margin-top: 1px !important; line-height: 1.4 !important; }
+  .kh-toast-x {
+    width: 32px !important; height: 32px !important; background: transparent !important;
+    border: none !important; color: rgba(255,255,255,.7) !important;
+  }
+}
 @media (prefers-reduced-motion: reduce) { .kh-toast { animation: none !important; } }
 
 /* Modal close button — same portal caveat as above, so it is unscoped too. */
@@ -1411,6 +1695,8 @@ const KITCHEN_CSS = `
    a new interaction to build. The backdrop only has to exist for this: it's
    display:none on desktop. */
 .ash-sidebar-backdrop { display: none; }
+.ash-ico-wide { display: flex; }
+.ash-ico-narrow { display: none; }
 @media (max-width: 1024px) {
   .ash-shell .ash-sidebar {
     position: fixed !important;
@@ -1446,6 +1732,23 @@ const KITCHEN_CSS = `
   .ash-plate-text > div:nth-child(2) { margin-top: 2px !important; font-size: 11.5px !important; gap: 4px 10px !important; }
   .ash-plate-text > div:nth-child(2) svg { width: 12px !important; height: 12px !important; }
   .ash-plate-leaf { display: none !important; }
+  /* Dashboard on a phone: the slot it portals its app bar into goes
+     display:contents, so the Expand button and the app bar share one line
+     (wrap stays as a guard for anything wider portalled in later). */
+  .ash-hdrrow-dash { flex-wrap: wrap !important; row-gap: 10px !important; }
+  /* The app bar stays put while the page scrolls under it; with no bottom
+     edge the scrolled calendar ran straight into the title line and read as
+     overlapping it. A little air and a hairline make it a defined bar. */
+  .ash-hdrrow-dash { padding-bottom: 10px !important; border-bottom: 1px solid ${K.cardWarmLine}; }
+  .ash-hdrrow-dash ~ .kh-shellscroll { padding-top: 12px !important; }
+  /* Menu and Sync are the same 40px white square with the same edge. */
+  .ash-hdrrow-dash > .ash-iconbtn { background: #FFFFFF !important; border-color: ${K.cardWarmLine} !important; }
+  /* The Expand button opens a slide-in drawer here, so it shows the
+     familiar menu icon, in the title colour rather than muted grey. */
+  .ash-hdrrow > .ash-iconbtn { color: ${K.hdrTitle} !important; }
+  .ash-ico-wide { display: none !important; }
+  .ash-ico-narrow { display: flex !important; }
+  .ash-hdrrow-dash > .ash-dashslot { display: contents !important; }
 }
 `;
 

@@ -14,6 +14,7 @@ const PATHS = {
   book:      <><path d="M4 4.5A2 2 0 0 1 6 2.5h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 19.5a2 2 0 0 1 2-2h13v4H6a2 2 0 0 1-2-2z"/></>,
   chart:     <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
   check:     <><circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/></>,
+  tick:      <path d="M5 12.5l4.3 4.3L19 7.2"/>,
   clock:     <><circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.2 1.9"/></>,
   flame:     <><path d="M12 2.5s5.5 4.4 5.5 9.4a5.5 5.5 0 0 1-11 0c0-2 1-3.6 1.9-4.7.3 1.3 1.1 2.1 2 2.1 1.3 0 1.9-1.3 1.6-3.1-.2-1.4 0-2.6 0-3.7z"/></>,
   utensils:  <><path d="M6 2.5v8a2.5 2.5 0 0 0 5 0v-8M8.5 10.5V21.5"/><path d="M17.5 2.5c-1.4 1-2.2 2.8-2.2 5 0 1.8.7 3 1.8 3.4V21.5"/></>,
@@ -35,6 +36,7 @@ const PATHS = {
   logout:    <><path d="M9.5 20.5h-4a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h4"/><path d="M16 16.5l4.5-4.5L16 7.5"/><path d="M20.5 12h-11"/></>,
   globe:     <><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></>,
   panelLeft: <><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></>,
+  menu:      <><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h10"/></>,
   note:      <><path d="M4 5.5a2 2 0 0 1 2-2h8.5L20 9v9.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M14 3.5V9h5.5"/><path d="M8 13.5h7M8 17h5"/></>,
   copy:      <><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4"/></>,
 

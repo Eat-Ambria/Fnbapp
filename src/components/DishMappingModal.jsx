@@ -50,6 +50,18 @@ function DishMappingModal(props) {
   var [hindiBuf, setHindiBuf]           = useState('');
   var [saving, setSaving]               = useState(''); // '' | 'hindi' | 'sop' | 'store' | 'deact' | 'cat'
   var [type, setType]                   = useState('sop'); // 'sop' | 'store'
+  // Phone (<=640px): shown as a bottom sheet with flat sections instead of a
+  // centred dialog of cards - layout only, same content and handlers.
+  var [isPhone, setIsPhone] = useState(function() {
+    return typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  });
+  useEffect(function() {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    var mq = window.matchMedia('(max-width: 640px)');
+    var on = function() { setIsPhone(mq.matches); };
+    if (mq.addEventListener) mq.addEventListener('change', on); else mq.addListener(on);
+    return function() { if (mq.removeEventListener) mq.removeEventListener('change', on); else mq.removeListener(on); };
+  }, []);
   var [sopSearch, setSopSearch]         = useState('');
   var [storeItems, setStoreItems]       = useState([]);
   var [storeItemsLoading, setStoreItemsLoading] = useState(false);
@@ -658,14 +670,16 @@ function DishMappingModal(props) {
   function card(icon, toneKey, title, subtitle, children) {
     var t = TONES[toneKey];
     return (
-      <div style={{ marginBottom: 18, padding: 20, borderRadius: K.rLg, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.06)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 13, marginBottom: 18 }}>
-          <span style={{ width: 40, height: 40, borderRadius: K.rMd, background: t.bg, color: t.fg, border: '1px solid ' + t.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Icon name={icon} size={19} strokeWidth={1.9} />
+      <div style={isPhone
+        ? { margin: '0 -16px', padding: '18px 16px 20px', borderTop: '1px solid ' + K.modalLine }
+        : { marginBottom: 18, padding: 22, borderRadius: K.rLg, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.06)' }}>
+        <div style={{ display: 'flex', alignItems: isPhone ? 'flex-start' : 'center', gap: isPhone ? 11 : 13, marginBottom: isPhone ? 16 : 20 }}>
+          <span style={{ width: isPhone ? 32 : 40, height: isPhone ? 32 : 40, borderRadius: isPhone ? 10 : K.rMd, background: t.bg, color: t.fg, border: '1px solid ' + t.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Icon name={icon} size={isPhone ? 16 : 19} strokeWidth={1.9} />
           </span>
           <div style={{ minWidth: 0 }}>
-            <div style={{ ...KT.cardTitle, fontSize: 16, color: K.text }}>{title}</div>
-            <div style={{ fontSize: 13, color: K.textMuted, marginTop: 2, lineHeight: 1.4 }}>{subtitle}</div>
+            <div style={{ ...KT.cardTitle, fontSize: isPhone ? 15.5 : 16.5, lineHeight: 1.25, color: K.text }}>{title}</div>
+            <div style={{ fontSize: isPhone ? 12.5 : 13, color: K.textMuted, marginTop: 3, lineHeight: 1.4 }}>{subtitle}</div>
           </div>
         </div>
         {children}
@@ -683,42 +697,49 @@ function DishMappingModal(props) {
     );
   }
   var segWrap = { display: 'flex', gap: 4, background: K.idleBg, borderRadius: K.rMd, padding: 4, width: 'fit-content', border: '1px solid ' + K.idleBorder, flexWrap: 'wrap' };
-  var segWrap3 = { ...segWrap, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', width: '100%', boxSizing: 'border-box' };
+  var segWrap3 = { ...segWrap, display: 'grid', gridTemplateColumns: isPhone ? '1fr' : 'repeat(3, 1fr)', width: '100%', boxSizing: 'border-box' };
   var hindiSame =(hindiBuf || '') === (DISH_HINDI_MAP[dishName] || '');
   var altSame = altGroupBuf.trim() === ((DISH_MASTER[dishName] && DISH_MASTER[dishName].alt_group) || '');
 
   return (
     <div onClick={safeClose}
-      style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1000, display: 'flex', alignItems: isPhone ? 'flex-end' : 'center', justifyContent: 'center', padding: isPhone ? 0 : 20 }}>
       <style>{
         '.dm-in:focus{outline:none;border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + '}' +
         '.dm-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
         '.dm-btn:hover:not(:disabled){filter:brightness(.92);transform:translateY(-1px);box-shadow:0 6px 16px rgba(17,28,51,.18)}' +
         '.dm-row{transition:background .12s ease}' +
         '.dm-row:hover{background:' + K.brandBg + ' !important}' +
-        '.dm-body{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}'
+        '.dm-body{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
+        '@keyframes dm-up{from{transform:translateY(28px);opacity:.5}to{transform:none;opacity:1}}' +
+        '@keyframes dm-pop{from{transform:scale(.97);opacity:0}to{transform:none;opacity:1}}' +
+        '.dm-panel{animation:dm-pop .18s ease-out both}' +
+        '.dm-panel.is-sheet{animation:dm-up .22s cubic-bezier(.2,.8,.2,1) both}' +
+        '@media (prefers-reduced-motion: reduce){.dm-panel,.dm-panel.is-sheet{animation:none}}'
       }</style>
-      <div onClick={function(e) { e.stopPropagation(); }}
-        style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, maxWidth: 980, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: K.shadowLift, fontFamily: K.fontBody }}>
+      <div onClick={function(e) { e.stopPropagation(); }} role="dialog" aria-modal="true" aria-label={dishName}
+        className={'dm-panel' + (isPhone ? ' is-sheet' : '')}
+        style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: isPhone ? '22px 22px 0 0' : K.modalRadius, maxWidth: 980, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: isPhone ? '0 -10px 30px rgba(10,16,12,.18)' : K.shadowLift, fontFamily: K.fontBody, ...(isPhone ? { borderBottom: 'none' } : null) }}>
+        {isPhone && <div aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 999, background: K.lineStrong, margin: '9px auto 0', flexShrink: 0 }} />}
 
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, padding: '26px 28px 18px', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, padding: isPhone ? '12px 16px 14px' : '26px 28px 18px', flexShrink: 0, ...(isPhone ? { borderBottom: '1px solid ' + K.modalLine, marginBottom: 14 } : null) }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text, wordBreak: 'break-word', fontVariantNumeric: 'lining-nums' }}>{dishName}</div>
-            <div style={{ marginTop: 8 }}>
-              <span style={{ display: 'inline-block', fontSize: 12.5, fontWeight: 600, padding: '4px 12px', borderRadius: K.rPill, background: detailPkgs.length > 0 ? K.brandBg : K.idleBg, color: detailPkgs.length > 0 ? K.brandText : K.textMuted, border: '1px solid ' + (detailPkgs.length > 0 ? K.brandBorder : K.idleBorder) }}>
+            <div style={{ ...KT.sectionHead, fontSize: isPhone ? 'clamp(20px, 5.6vw, 23px)' : 26, lineHeight: 1.2, color: K.text, wordBreak: 'break-word', fontVariantNumeric: 'lining-nums' }}>{dishName}</div>
+            <div style={{ marginTop: isPhone ? 7 : 8 }}>
+              <span style={{ display: 'inline-block', fontSize: isPhone ? 12 : 12.5, fontWeight: 600, padding: isPhone ? '3px 10px' : '4px 12px', borderRadius: K.rPill, background: detailPkgs.length > 0 ? K.brandBg : K.idleBg, color: detailPkgs.length > 0 ? K.brandText : K.textMuted, border: '1px solid ' + (detailPkgs.length > 0 ? K.brandBorder : K.idleBorder) }}>
                 {detailPkgs.length > 0 ? T2('Used in ') + detailPkgs.length + T2(' package(s)') : T2('Not used in any package')}
               </span>
             </div>
           </div>
           <button onClick={safeClose} className="dm-btn" aria-label={T2('Close')}
-            style={{ width: 36, height: 36, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0 }}>
+            style={{ width: isPhone ? 34 : 36, height: isPhone ? 34 : 36, borderRadius: '50%', background: K.surface, border: '1px solid ' + K.line, color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 0 }}>
             <Icon name="close" size={16} strokeWidth={2} />
           </button>
         </div>
 
         {/* Scrolling body */}
-        <div className="dm-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '4px 28px 8px' }}>
+        <div className="dm-body" style={{ overflowY: 'auto', overscrollBehavior: 'contain', flex: 1, minHeight: 0, padding: isPhone ? '0 16px 4px' : '4px 28px 8px' }}>
 
         {/* Hindi */}
         <div style={{ marginBottom: 18 }}>
@@ -731,7 +752,7 @@ function DishMappingModal(props) {
               <button onClick={function() { setHindiBuf(transliterateName(dishName)); }}
                 title={T2('Auto-transliterate (Sanscript ITRANS)')} className="dm-btn"
                 disabled={!!saving}
-                style={{ ...ghostBtn, padding: '10px 13px' }}><Icon name="globe" size={17} strokeWidth={1.9} /></button>
+                style={{ ...ghostBtn, padding: isPhone ? '10px 12px' : '10px 13px' }}><Icon name="globe" size={17} strokeWidth={1.9} /></button>
             )}
             {isAdmin && (
               <button onClick={saveHindi} disabled={!!saving || hindiSame} className="dm-btn"
@@ -1040,7 +1061,7 @@ function DishMappingModal(props) {
                     <div style={{ padding: '14px 12px', fontSize: 13, color: K.textMuted, textAlign: 'center' }}>{T2('No matching items.')}</div>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: K.textBody }}>{T2('Qty per cover')}:</span>
                   <input value={storeQtyBuf} onChange={function(e) { setStoreQtyBuf(e.target.value); }} className="dm-in"
                     type="number" step="0.1" min="0" disabled={!isAdmin}
@@ -1085,7 +1106,7 @@ function DishMappingModal(props) {
           onClose={function() { answerConfirm(false); }} />
       </div>
         {/* Footer actions — pinned so Retire / Done are always reachable */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '16px 28px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: isPhone ? '12px 16px calc(12px + env(safe-area-inset-bottom, 0px))' : '16px 28px 22px', borderTop: '1px solid ' + K.modalLine, background: K.modalBg, flexShrink: 0 }}>
           {isAdmin && allowDeactivate ? (
             <button onClick={handleDeactivate} disabled={!!saving} className="dm-btn"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 18px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.dangerBorder, color: K.danger, fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: saving === 'deact' ? 'wait' : 'pointer' }}>
@@ -1093,7 +1114,7 @@ function DishMappingModal(props) {
             </button>
           ) : <span />}
           <button onClick={safeClose} className="dm-btn"
-            style={saveBtn(false, false)}>
+            style={{ ...saveBtn(false, false), minWidth: isPhone ? 112 : 120 }}>
             {T2('Done')}
           </button>
         </div>

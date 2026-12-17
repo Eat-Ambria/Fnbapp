@@ -1351,3 +1351,230 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   FRESH non-fork agent instead, with explicit "do NOT run git add/commit/
   push" constraints - no further incidents. See this project's
   `feedback_fork_scope_creep_git_actions` note in Claude's own memory.
+
+## Dashboard phone/tablet header redesign (2026-12-17)
+
+- **Top bar** (`Dashboard.jsx`, `isMobile` branch of the portalled `topBar`):
+  was a 2x2 grid of pills with the shell's Expand button floating beside it,
+  centred against both rows. Now an app bar ("Dashboard" + short date + last
+  LMS sync, a 40px icon-only Sync LMS button, Add Event) and one two-half
+  totals card under it. Same handlers. Layout trick: `App.jsx` tags the
+  header row `ash-hdrrow-dash` and the slot `ash-dashslot`; at <=1024px
+  `theme.js` makes the slot `display:contents` and lets the row wrap, so the
+  Expand button and the app bar share a line and the totals take the full
+  width below. When `topSlot` is null (tablet shell has no slot) the fragment
+  just stacks inline.
+- **Expand icon**: <=1024px the sidebar is a slide-in drawer, so the button
+  shows a new `menu` icon (`Icons.jsx`) via `.ash-ico-wide`/`.ash-ico-narrow`
+  (CSS-only swap, both shells); desktop keeps `panelLeft`.
+- **Pre-existing bug fixed — `.kh-mcrow` <=900px**: the rules counted cells
+  from the date tile, but child 1 is the absolute urgency spine. So "venue"
+  (nth-child 3) was really the guest name stretched across the row, and the
+  Confirm button wrapped into the 54px date column, half off-card. Recounted:
+  2 date, 3 name, 4 venue, 7 pax, 8 days, 9 actions, with explicit grid-rows.
+- Also tidied for phones: alert headers (title over date), the no-SOP card,
+  the calendar header ("< Today >" beside the month, full-width view switch,
+  via flex `order`), and Today's events cards (date + name, then pax + Edit/Delete).
+- Follow-up same day: Upcoming Events rows show the full guest name (wraps,
+  no ellipsis), the venue dot moved onto the menu line so both text lines
+  start at one edge, and the date number uses the body font (the display
+  serif's old-style "9" sat lower than "18"). On a phone the Event Types card
+  is skipped (`!isMobile`) and the same counts + tap-to-filter render as a chip
+  line at the foot of the calendar card. The calendar title got `minWidth:140`
+  on phones so the "AE x" filter chip wraps to the view-switch line instead
+  of squeezing the month to "Decem...".
+- Follow-up: "Dishes with no SOP recipe" rows on a phone (`isMobile`
+  branch of `entries.map`) are a 2-column grid: dish name, then one
+  left-aligned line "N functions · guests +N more" (count in danger red,
+  wraps in full), Map dish beside them. Before, the guest text was
+  right-aligned and ragged and Map dish sat alone on its own line.
+  Desktop row unchanged.
+- Copy: the card's title is now "Dishes with no SOP" and its line "On upcoming
+  menus — add the SOP before D-1." (was a two-line sentence on a phone).
+- Polish pass on the phone top section: the two alerts now share one pattern
+  on a phone (warm card, red icon tile, "N things" title over one short line,
+  Review/Hide at the right). The 3px red left stripe and the SOP card's pink
+  fill stay desktop-only. The app-bar meta shows today's LMS sync as a small
+  sync mark + time only (full stamp in its title). `.kh-secrow:hover` is now
+  inside `@media (hover: hover)`, because on touch screens a tap left the
+  hover tint stuck on an opened alert header.
+- KToast on a phone (<=640px, theme.js) is now a bottom snackbar: dark ink
+  `#1B231F`, the tone shown as a solid round icon (`--toast-fg` CSS var set
+  inline from `tone(toneName).fg`), no 3px top stripe, slides up, sits above
+  `env(safe-area-inset-bottom)`. Before, it was a full-width warm card across
+  the top that covered the app bar and read as one more page card. Desktop
+  toast unchanged. Inner parts carry `kh-toast-ico/-title/-body/-x` classes
+  so the phone rules can override their inline styles. It briefly overlaps
+  bottom-fixed UI (offline badge, Menu Builder items pill, Access Manager bulk
+  bar) for its 4.5-7s lifetime, which is accepted snackbar behaviour.
+- The phone totals strip (`.dash-mstats`) moved OUT of the portalled top bar
+  into the page body (rendered right after the portal, `isMobile` only), so
+  it scrolls with the content. The shell's `.ash-hdrrow` sits outside
+  `.kh-shellscroll` and never scrolls, so anything portalled into
+  `#dash-top-slot` stays pinned. Only the slim app bar is portalled now.
+- Picked calendar day on a phone = bottom sheet (`.dash-daysheet`, z 990),
+  not a block under the calendar. Rendered IN PLACE, deliberately not
+  portalled: the screen's Edit/Delete/Add dialogs are fixed z 1000 inside the
+  shell's z-3 content stacking context, so a body-portalled sheet would paint
+  above them. In place, Edit opens over the sheet and closing it returns to
+  the same day. On a phone the sheet also opens for today (desktop still hides
+  the panel for today since "Today's events" lists them), and it has an
+  "Add function on this day" button calling the existing `openAdd(sel)` -
+  touch has no double-click, the desktop's way to add on a date. Scrim tap or
+  close button shuts it (`setSel(null)`).
+- Day sheet rows (phone): one white list card with hairline rows instead of
+  separate striped cards. Each row: time + venue code chip (left column,
+  58px), full-wrapping guest name, "venue · N pax" (ODC shows odc_location),
+  chevron, quiet trash. Sorted by minutes for display (handles both "19:00"
+  and "7:30 PM"). Header adds total pax. "Add function on this day" is a
+  sticky footer inside the sheet's scroll.
+- Alert pair on a phone: both alert IIFEs are wrapped in `.dash-alerts`
+  (grid, 2 columns while `!mcOpen && !noSopOpen`, else 1; `display:contents`
+  on desktop). While both are closed each header renders `alertTile(n,
+  label, sub)` (icon, count, Review, "Menus to confirm"/"Dishes without
+  SOP", one line) instead of its row; the header div and its toggle are
+  unchanged, so tapping a tile opens that alert full width in its row form.
+  `.dash-alerts > :only-child` spans both columns; `:empty` hides the row.
+- Sizing pass: alert tiles 26px icon / 18px count / 12.5px label / 11px
+  sub, 10px 12px padding, radius 14 (matches the totals strip) - 88px tall,
+  was ~100. Calendar title `minWidth` 140 -> 118 so "< Today >" fits beside
+  it on a 360px phone (the next arrow had wrapped to the view-switch line).
+- Alert tiles reworked to read like the totals strip: count first (22px), the
+  red alert mark in the top-right corner, label, then "sub ... Review >" on
+  one line. ~90px tall.
+- Add/Edit function dialog on a phone (<=640px, theme.js `.kh-fm-*`): a
+  bottom sheet, sticky header (title + ODC badge + close, icon and subtitle
+  hidden) and sticky Cancel/Save bar (Still-needed note above them). Fields
+  lose their per-field panel + icon (`.kh-fieldcard`, `-ico`) and go two-up;
+  `FieldCard wide` (Venue, Menu package) keeps a full row. Inputs are 16px
+  on phones: iOS Safari zooms into any focused input under 16px. Guest name
+  `autoFocus` is off when `isMobile` (the keyboard covered the form on open).
+  The ODC "Open menu editor" toggle is now brand green with a drawn icon
+  instead of the one-off purple with emoji (both breakpoints), same labels.
+
+
+### 2026-12-17 — Dashboard "menus need confirmation" list on phones
+- Filter bar (Dashboard.jsx classes kh-mcfilters / kh-mcsearch / kh-mcsel / kh-mcchips): at <=640px search + date range share one row, venue chips are one sideways-scrolling row. kh-mcchips wrapper is `display:contents` inline so desktop/tablet layout is untouched; the 640 rule flips it to flex. Search input forced to 16px (iOS focus zoom).
+- Rows (theme.js .kh-mcrow): <=900px = date tile | name+meta with Confirm on line 1; spine shrunk to 3px. <=640px adds: full guest name wraps (no ellipsis), venue on its own full-width line (it was ~80px wide beside pax + Confirm and cut to "Ambria E..."), pax left + days-away right on line 3.
+- Remember: child 1 of every .kh-mcrow is the absolute spine span, so cells are 2 date, 3 name, 4 venue, 5 type, 6 package, 7 pax, 8 days, 9 actions.
+- Calendar card's phone Event Types key (Dashboard.jsx, isMobile block after the grid): label on its own line, then one equal-width tile per venue (count over dot + code) in a `repeat(VENUES.length, 1fr)` grid, so all five stay on one row at 360px. Same counts (month on show) and same tap-to-filter / tap-again-to-clear as the old wrapping chips.
+- Upcoming Events rows (Dashboard.jsx, display only, stored values untouched): a guest name that is all one case ("SUSHIL KUMAR JI", "mr. kirit singh") shows in Title Case, mixed-case names as typed; "19:00" shows as "7:00 PM" (anything not HH:MM shown raw); "83d" shows as "in 83 days" (Today/Tomorrow kept); venue code added before the menu on line 2. Name weight is 500 - user found 700 too bold.
+- Phone app bar (theme.js, .ash-hdrrow-dash <=1024px): 10px bottom padding + cardWarmLine hairline so the page scrolling under the fixed bar no longer runs into the title; Menu (ash-iconbtn) and Sync are both white 40px squares with the cardWarmLine edge.
+- Dashboard calendar header on phones: Month/Week/List switch (.dash-seg) and the venue-filter chip are both 40px like the nav buttons; switch flex-basis 180px so it stays beside the chip at 360px. .dash-seg drops the focus outline a tap left stuck on a segment (focus-visible ring kept for keyboards on hover:hover devices). Week view title on a phone is the short "13-19 Dec" / "29 Dec - 4 Jan" (wkTitleShort) with the full range in title=; lining numerals so the serif "13" does not look spaced out. Desktop keeps wkTitle.
+- Calendar day sheet (phone): faint brand art behind it - leaf blades top-right and the chefHat toque low-left (same glyphs as KitchenUI ModalWatermark, larger, opacity .06/.09). The art sits on the NON-scrolling outer .dash-daysheet-panel (overflow hidden, flex column); scrolling moved to an inner div with the old padding, so the sticky "Add function on this day" strip's negative-bottom maths is unchanged. Rows card is rgba(255,255,255,.74) so the art shows through; the sticky strip stays opaque (translucent let the last row ghost under the button). Toque sits at bottom 70px so the button never covers it.
+- Dashboard alert tiles on phones open BOTTOM SHEETS, not inline. Each alert IIFE now builds its card via mcCard(asTile)/sopCard(asTile): on mobile the grid always shows the tile (class dash-atile) and, while mcOpen/noSopOpen, the same card with asTile=false inside alertSheet() (fixed, z 990, rendered in place - under the Edit/Map-dish dialogs at z 1000, so Confirm/Map dish open on top of it). In the sheet the header is sticky, is not a toggle (filters/search no longer risk folding it) and closes via an X (sheetClose); scrim tap also closes. Desktop still calls mcCard(false)/sopCard(false) and expands inline exactly as before. .dash-alerts lone-tile rule now counts .dash-atile (via :has) because the fixed sheet is also a child of the grid.
+- Alert bottom sheets got the brand art too: sheetArt(leaves) is now shared by the day sheet and alertSheet (art on the non-scrolling outer panel, inner div scrolls). The alert sheets' sticky headers are 90% opaque + blur, which hid the leaves, so they draw sheetLeaves INSIDE the sticky header (overflow hidden, svg zIndex -1 so it paints above the header bg but under its text). Menus sheet rows sit in one inset rounded card (.kh-mcrows wrapper; display:contents on desktop so the table is untouched), rows 72% white so the toque shows through. .kh-mcchips buttons drop the stuck tap focus ring (same pattern as .dash-seg).
+- Menus sheet rows are sized for the sheet via .kh-mcrows > .kh-mcrow rules in theme.js (out-specify the 900/640 .kh-mcrow layouts): 46px date tile, name spans cols 2-3 at weight 600, Confirm 32px in col 4, line 2 = venue (building glyph hidden - tile carries the colour) | pax | days, compact Tomorrow badge.
+- Menus sheet date-range picker on phones is a custom menu (mcFrameMenu state + mcFrameRef; pointerdown-outside closes; also closed when the sheet closes), same four FRAMES and the same setMcFrame + setMcPage(1). Desktop keeps the native <select>. Because that menu drops below the sticky header, the header can't be overflow:hidden any more - sheetLeaves now carries its own overflow-hidden wrapper.
+- Phone date-range menu made smaller (168px wide, 34px options, 13px text, 12px radius) with a tiny "Show" label, a plain `tick` icon (new in Icons.jsx) on the chosen option, and .dash-menu-opt hover (hover:hover only) / :active press tints in theme.js.
+- MenuEditor on phones (<=640px; used by the Dashboard ODC form and Menu Packages): "Quick start from package" chips (.me-pkgs) are two rows that scroll sideways (grid-auto-flow column) with a right-edge mask fade, instead of wrapping into a screen-tall block; the Available / Selected columns (.me-cols) stack. Classes added in MenuEditor.jsx, rules in theme.js. Desktop untouched.
+- MenuEditor phone restyle (<=640px, theme.js me-* rules; classes added in MenuEditor.jsx): warm column cards, colheads in cardWarm / sage, plain-case 48px section rows with a count pill (.me-cnt-pill shown + .me-cnt-paren "(12)" hidden on phones only - desktop keeps "(12)"), 50px dish rows with 12px Hindi, round sage + (.me-add), 16px pill searches (iOS zoom), roomier custom-dish row. Desktop look untouched.
+- Dashboard Add/Edit function sheet on phones: header now carries sheetLeaves (corner leaves) over a soft sage-to-ivory gradient with blur, matching the other sheets (the dialog's ModalWatermark stays hidden on phones).
+- MenuEditor has NO window.alert() left: the four notices (Beverage/Fruit dish -> Items tab, Function Plan locked, category save failed, custom dish mapping may not have saved) go through a `notice` state rendered as KitchenUI's KModal (portalled, OK only; Esc / X / scrim close). Same text, same early returns - only the presentation changed. The older in-place pendingDestructive confirm (package replace / clear all) is unchanged.
+
+### 2026-12-17 — MenuEditor (phone): category bottom sheet + Selected-menu rows
+- Phone (<=640, `isPhone` via matchMedia in MenuEditor.jsx): tapping an Available
+  category opens a bottom sheet (portal to body, z 9000 — under KModal's 10000 so
+  the Beverage/Fruit notice still shows on top) instead of expanding inline. Same
+  `.me-row` rows and `addDish`; Escape / X / "Done · N on the menu" close it.
+  With a search query the old inline expansion is kept. Desktop unchanged.
+- Selected-menu rows on phones: name on its own line, the outsourced / SOP-category
+  / section controls as chips (`.me-chip`) under it, the remove x as a 36px round
+  `.me-rm` (absolute, right). `.me-clear` and the `.me-selsum` strip restyled.
+  CSS-only on top of added classNames; no handler changed.
+- Note for support: removing dishes in Dashboard's Edit Function only edits local
+  state (menuEditorDishes) — nothing is written until "Save changes" (saveForm).
+  Cancel discards it. Tapping a selected dish NAME also removes it (old behaviour).
+
+### 2026-12-17 — Fluid type in the Edit Function sheet + MenuEditor (phones)
+- Fixed px sizes looked oversized on a 360px phone. The <=640 rules for
+  `.kh-fm-title`, `.kh-fm` inputs, `.me-coltitle/.me-sec/.me-row/.me-search/
+  .me-pkgs buttons/.me-chip/.me-cnt-pill/.me-custom input` and `.kh-mcsearch input`
+  now use clamp(min, Nvw, max): e.g. section/dish text 13px at 360 -> 14px at 430.
+  Row heights trimmed slightly (sec 44, row 46, + 30px, remove x 34px).
+- The old "inputs must be 16px or iOS zooms" rule is no longer needed:
+  index.html's viewport has maximum-scale=1, which stops iOS focus-zoom.
+
+### 2026-12-17 — Dashboard desktop polish
+- Top bar (desktop): "Dashboard" + long date on the left, replacing the empty
+  spacer (marginRight:auto kept, so totals/actions still sit right).
+- Calendar card is flex:1 0 auto in the left column, and the month grid
+  (gridAutoRows 1fr) / week grid stretch, so the calendar meets the bottom of
+  the Event Types + Upcoming column instead of leaving a blank band.
+- Month grid renders only calRows = ceil((calFirst+calDim)/7) rows - the old
+  always-42 cells drew a dead all-next-month row. calCells itself is unchanged.
+- Cells show up to chipMax events (phone 1, desktop 3, or 2 in a 6-row month)
+  before "+N more".
+- Module-level niceName(): ALL-CAPS / all-lowercase guest names shown in Title Case
+  in calendar chips, week/list views, day panel, Today's events, menus list.
+  Display only, never written back. Chip weight 600 -> 500.
+
+### 2026-12-17 — Dashboard desktop: "Dishes with no SOP" card redesign
+- Desktop card now matches the "menus need confirmation" banner: warm card, 3px
+  red left edge, red icon tile, one line "16 dishes with no SOP — on menus in the
+  next 7 days · add the SOP before D-1", Review/Hide on the right (same
+  noSopOpen toggle; header also gets kh-secrow hover). Was a pink card with a
+  serif title + count pill and a chevron.
+- Expanded: one white panel, grid repeat(auto-fill, minmax(440px,1fr)) of
+  hairline-split rows (name / "N functions · who" on one ellipsised line, full
+  list in the title tooltip, Map dish button), capped at maxHeight 372 with its
+  own scroll. Grid is offset 0 -1px -1px 0 inside the clip so outer lines hide.
+- Guest names in both phone and desktop rows go through niceName().
+- Desktop header title/date carry an ivory text-shadow: the page photo's dark
+  leaves sat behind the date and made it unreadable.
+- (same day, follow-up) No-SOP rows now show EVERY function, not "first 3 +N more":
+  sopWho(evs) renders "N functions" then one chip per function (date, full niceName),
+  soonest first, wrapping. Desktop cap raised to maxHeight 460; scroller has
+  overflowX hidden (the -1px grid offset was causing a 1px sideways scrollbar) and
+  columns are minmax(min(440px,100%),1fr). Phone row: Map dish beside the dish
+  name, chips full width under both.
+
+### 2026-12-17 — Dashboard desktop: alerts as 2 cards that open a dialog
+- .dash-alerts is now a 2-column grid on desktop too (was display:contents). Each
+  card renders asTile: phone keeps alertTile, desktop uses deskTile(title, sub)
+  (icon, title over one line, Review >). Same mcOpen / noSopOpen toggles.
+- mcCard/sopCard: `sheet = !asTile` (was isMobile && !asTile). The open list is
+  alertSheet on a phone and the new alertModal(label, onClose, content, 1180) on
+  desktop: fixed z 990 centred dialog (.dash-amodal pop-in), under Edit / Map dish
+  (z 1000). Desktop keeps its table layout: `.kh-mcrows` (global, phone-sheet row
+  grid) is applied only when isMobile. sheetHandle phone-only; sheetClose has
+  marginLeft:auto; the sheet container also resets borderLeft (else the card's
+  3px red edge showed inside the dialog). No-SOP list has no inner height cap now.
+- Escape closes an open alert list unless showForm / mapDishName / deleteId is set.
+- (follow-up) Double scroll in the no-SOP dialog: `.dash-soplist` had overflowX:hidden,
+  which makes the browser compute overflow-y:auto, and the grid's 1px negative
+  margin gave it a tiny inner scroller inside the dialog's own. Removed; the white
+  panel's overflow:hidden already clips the offset. TRAP: never set one overflow
+  axis to hidden expecting the other to stay visible.
+- (follow-up) Desktop "Dashboard" title + date: the ivory text-shadow halo looked
+  blurry over the page photo. Now a frosted card matching the totals tiles
+  (rgba(251,250,245,.82) + blur 10px, cardWarmLine border, 32px sage home-icon box,
+  Cormorant 21px title, 11px date). Phone app bar unchanged.
+
+### 2026-12-17 — Test pass fixes, calendar List view, alert slots, Map dish sheet
+- Calendar List view (desktop + phone): monthList grouped by date. Day header
+  (weekday/day/month, Today/Tomorrow badge, "N functions · X pax", today tinted
+  #F8F0DC), rows = grid 92px|1fr|auto (phone 62px): niceTime 12h, venue dot +
+  niceName guest over "CODE · venue/odc_location · menu", pax. Sorted by timeMins;
+  past days at .62 opacity; a row still calls openEdit(ev).
+- theme.js: the compact `.kh-mcrows > .kh-mcrow` phone row layout is scoped to
+  @media (max-width:900px). Dashboard isMobile is <=1024, so at 901-1024 the
+  sheet keeps the plain table and the sortable column heads line up.
+- mcOpen / noSopOpen are reset (guarded setState in render) when their count hits
+  0 - otherwise the dialog popped open by itself the next time the count rose.
+- alertSheet / alertModal panels take focus on open (tabIndex -1 + ref focus,
+  outline none in theme.js) so Esc/Tab start inside the dialog.
+- "Sometimes 1 card, sometimes 2": not a data bug - a card vanished whenever its
+  count was 0 (all confirmed / all mapped / after LMS sync) and the other jumped
+  to full width. Now each slot always renders; count 0 -> clearTile (phone: same
+  anatomy as alertTile with 0, green tick, "All clear"; desktop: tick box + title
+  + sub, 3px K.ok edge), not clickable. theme.js hides .dash-alerts only when
+  every tile is .is-clear (:has()).
+- DishMappingModal (shared by Dashboard, DishLibrary, MenuBuilder*, MenuPackages):
+  <=640px it is a bottom sheet (handle, top radius 22, header hairline, flat
+  sections with a hairline instead of nested cards, 3-way override toggle stacks,
+  footer padded for safe-area). Desktop: same dialog plus .dm-pop entry. Panel now
+  role="dialog" aria-label={dishName}. Layout only, every handler unchanged.
+- Playwright traps hit while testing: day cells are tall now, so clicking a cell's
+  centre lands on an event chip (opens Edit) - click at {position:{x:8,y:8}};
+  "Next" matched the SOP tile ("next 7 days") - use exact:true.

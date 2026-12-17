@@ -2,6 +2,9 @@
 // Available dishes left, selected menu right, grouped by SOP category
 // Place in: src/components/MenuEditor.jsx
 import React, { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
+import { K } from '../utils/theme.js';
+import { Icon } from './Icons.jsx';
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { RECIPE_DB, getCatIdForDish, getExplicitCatIdForDish, getAllDishes, resolveDishHindi, resolveDishStore, upsertDishCat, createCustomDishInLibrary } from '../data/recipeData.js';
@@ -10,6 +13,7 @@ import { resolveOverrideToCatalogueSectionId, packageCatalogueLinkFor, normalize
 import { supabase } from '../lib/supabase.js';
 import { getEventItemsByDept } from '../lib/eventItems.js';
 import { SectionPillPicker } from './SectionPillPicker.jsx';
+import { KModal } from './KitchenUI.jsx';
 
 // pkgName/sectionOverrides/onSectionOverridesChange are optional — when the
 // event this menu belongs to is tied to a package, "Selected menu" groups by
@@ -41,6 +45,28 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
   var [customDish, setCustomDish] = useState("");
   var [customSaving, setCustomSaving] = useState(false);
   var [openCats, setOpenCats] = useState({});
+  // Phone: tapping an Available section opens its dishes in a bottom sheet
+  // instead of unfolding them in place (a 50-dish section pushed the rest of
+  // the list - and the Selected menu - several screens down). Same rows, same
+  // addDish. While searching, sections still unfold in place so the matches
+  // show together. Width test matches theme.js's 640px phone rules.
+  var [isPhone, setIsPhone] = useState(function() {
+    return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+  });
+  useEffect(function() {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    var mq = window.matchMedia("(max-width: 640px)");
+    var on = function() { setIsPhone(mq.matches); };
+    if (mq.addEventListener) mq.addEventListener("change", on); else mq.addListener(on);
+    return function() { if (mq.removeEventListener) mq.removeEventListener("change", on); else mq.removeListener(on); };
+  }, []);
+  var [catSheet, setCatSheet] = useState(null); // catId open in the phone sheet | null
+  useEffect(function() {
+    if (!catSheet) return;
+    var onKey = function(e) { if (e.key === "Escape") setCatSheet(null); };
+    document.addEventListener("keydown", onKey);
+    return function() { document.removeEventListener("keydown", onKey); };
+  }, [catSheet]);
   var [openSelCats, setOpenSelCats] = useState({});
   // Force re-render when Packages tab refreshes MENU_PACKAGES (see menuPackages.js)
   var [pkgVer, setPkgVer] = useState(0);
@@ -282,7 +308,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
       upsertDishCat(recat.name, catId || null);
       setLibBump(function(n) { return n + 1; });
       setRecat(null);
-    } catch (e) { alert(T2('Failed to update category:') + ' ' + (e.message || e)); }
+    } catch (e) { showNotice({ tone: 'danger', icon: 'alert', title: T2('Category not saved'), body: T2('Failed to update category:') + ' ' + (e.message || e) }); }
     finally { setRecatSaving(false); }
   }
 
@@ -293,8 +319,13 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
   // the same event — see MenuPackagesView.jsx's commitMenu/applyMenuDelta).
   // Bulk actions (quick-start/clear, below) still pass no delta: those are
   // deliberately full replaces, already gated behind an explicit confirm.
+  // Notices used to be window.alert() - the browser's own grey box, outside
+  // the app's look (and on a phone, a system popup over the sheet). Same text,
+  // now in the app's KModal: one OK button, Esc / X / scrim close it.
+  var [notice, setNotice] = useState(null); // { tone, icon, title, body } | null
+  function showNotice(n) { setNotice(n); }
   function warnLocked() {
-    alert(T2("This event's Function Plan is locked. Unlock it first to change the menu."));
+    showNotice({ tone: 'warn', icon: 'lock', title: T2('Menu is locked'), body: T2("This event's Function Plan is locked. Unlock it first to change the menu.") });
   }
 
   function addDish(name) {
@@ -302,7 +333,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
     if (disabled) return;
     var explicit = getExplicitCatIdForDish(name);
     if (explicit && nonKitCatIds.indexOf(explicit) >= 0) {
-      alert(T2('Beverage and Fruit dishes are tracked separately — add this from the Items tab, not here.'));
+      showNotice({ tone: 'brand', icon: 'drink', title: T2('Add this from the Items tab'), body: '"' + name + '" — ' + T2('Beverage and Fruit dishes are tracked separately — add this from the Items tab, not here.') });
       return;
     }
     if (!selectedSet.has(name.toLowerCase())) {
@@ -384,7 +415,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
     } catch (e) { console.warn('Custom dish library add failed:', e); mappingIssue = true; }
     finally { setCustomSaving(false); }
     if (mappingIssue) {
-      alert('"' + name + '" was added to the menu, but its category/recipe mapping may not have saved. Check it in the Dish Library later.');
+      showNotice({ tone: 'warn', icon: 'alert', title: T2('Added, but check its mapping'), body: '"' + name + '" was added to the menu, but its category/recipe mapping may not have saved. Check it in the Dish Library later.' });
     }
     onChange([...selected, name], { action: 'add', name: name });
     // Tag which of the event's package sections it goes into — this event
@@ -443,10 +474,12 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
       {/* No lock banner here — MenuPackagesView (this editor's only caller that
           ever passes locked=true) already shows one above this component, with
           a link to the Function Plan; a second copy here just repeated it. */}
-      {/* Quick start from package */}
-      <div style={{ marginBottom: 10, padding: "10px 14px", background: C.bg, borderRadius: 10, border: "1px solid " + C.border }}>
+      {/* Quick start from package. On a phone (theme.js .me-pkgs) the ~20
+          package chips are two rows that scroll sideways instead of wrapping
+          into a block a whole screen tall. Same buttons, same selectPackage. */}
+      <div className="me-pkgbox" style={{ marginBottom: 10, padding: "10px 14px", background: C.bg, borderRadius: 10, border: "1px solid " + C.border }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, marginBottom: 6, textTransform: "uppercase" }}>{T2("Quick start from package")}</div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className="me-pkgs" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {Object.keys(MENU_PACKAGES).map(function(pkg) {
             var count = (MENU_PACKAGES[pkg] || []).length;
             return (
@@ -459,23 +492,26 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
         </div>
       </div>
 
-      {/* Two-column layout */}
-      <div style={{ display: "flex", gap: 12, minHeight: 400, opacity: (locked || disabled) ? 0.7 : 1 }}>
+      {/* Two-column layout. Stacked on a phone (theme.js .me-cols): side by
+          side each column was ~165px and dish names broke over two lines. */}
+      <div className="me-cols" style={{ display: "flex", gap: 12, minHeight: 400, opacity: (locked || disabled) ? 0.7 : 1 }}>
 
-        {/* LEFT: Available dishes */}
-        <div style={{ ...COL, flex: 1 }}>
-          <div style={{ ...COLHEAD, color: C.text, background: C.bg }}>
+        {/* LEFT: Available dishes. me-* classes: the phone restyle in
+            theme.js (warm card, plain-case section rows with a count pill,
+            48px dish rows, round + button). Desktop is untouched. */}
+        <div className="me-col" style={{ ...COL, flex: 1 }}>
+          <div className="me-colhead" style={{ ...COLHEAD, color: C.text, background: C.bg }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>📋 {T2("Available")} ({available.length})</span>
-              <span style={{ fontSize: 10, color: C.faint, fontWeight: 400 }}>{T2("from Dish library")}</span>
+              <span className="me-coltitle">📋 {T2("Available")} ({available.length})</span>
+              <span className="me-hint" style={{ fontSize: 10, color: C.faint, fontWeight: 400 }}>{T2("from Dish library")}</span>
             </div>
-            <div style={{ fontSize: 10.5, color: C.faint, marginTop: 4 }}>
+            <div className="me-note" style={{ fontSize: 10.5, color: C.faint, marginTop: 4 }}>
               {T2("Beverage/Fruit dishes are shown for reference — add them from the Items tab, which is where they actually persist.")}
             </div>
-            <input value={search} onChange={function(e) { setSearch(e.target.value); }}
+            <input className="me-search" value={search} onChange={function(e) { setSearch(e.target.value); }}
               placeholder={"🔍 " + T2("Search name or Hindi…")}
               style={{ width: "100%", padding: "7px 10px", borderRadius: 8, border: "1px solid " + C.border, fontSize: 12, color: C.text, background: C.surface, boxSizing: "border-box", marginTop: 8 }} />
-            <div style={{ display: "flex", gap: 4, marginTop: 6, flexWrap: "wrap" }}>
+            <div className="me-filters" style={{ display: "flex", gap: 4, marginTop: 6, flexWrap: "wrap" }}>
               {[
                 { v: "all", l: T2("All"), fg: "#fff", bg: C.text },
                 { v: "sop", l: "SOP", fg: "#3B6D11", bg: "#EAF3DE" },
@@ -503,26 +539,28 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
               var isNonKit = nonKitCatIds.indexOf(catId) >= 0;
               return (
                 <div key={catId}>
-                  <div onClick={function() { setOpenCats(function(p) { return { ...p, [catId]: !p[catId] }; }); }}
+                  <div className="me-sec" onClick={function() { if (isPhone && !q) { setCatSheet(catId); return; } setOpenCats(function(p) { return { ...p, [catId]: !p[catId] }; }); }}
                     style={{ ...SECHEAD, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", borderBottom: "1px solid " + C.borderLight, userSelect: "none" }}>
-                    <span>{catIcon(catId)} {catName(catId)} ({dishes.length}){isNonKit && <span style={{ fontSize: 9.5, fontWeight: 600, color: C.faint, marginLeft: 6 }}>— {T2('Items tab')}</span>}</span>
-                    <span style={{ fontSize: 12, color: C.muted, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .2s" }}>▼</span>
+                    <span>{catIcon(catId)} {catName(catId)} <span className="me-cnt-paren">({dishes.length})</span><span className="me-cnt-pill">{dishes.length}</span>{isNonKit && <span className="me-sectag" style={{ fontSize: 9.5, fontWeight: 600, color: C.faint, marginLeft: 6 }}>— {T2('Items tab')}</span>}</span>
+                    {isPhone && !q
+                      ? <span style={{ display: "flex", color: K.textFaint }}><Icon name="chevronR" size={16} strokeWidth={2.2} /></span>
+                      : <span className="me-chev" style={{ fontSize: 12, color: C.muted, transform: isOpen ? "rotate(180deg)" : "none", transition: "transform .2s" }}>▼</span>}
                   </div>
-                  {isOpen && dishes.map(function(d) {
+                  {isOpen && !(isPhone && !q) && dishes.map(function(d) {
                     var dotColor = d.type === 'sop' ? '#3B6D11' : d.type === 'inv' ? '#0F6E56' : d.type === 'nosop' ? C.faint : C.red;
                     var dotTitle = d.type === 'sop' ? 'SOP' : d.type === 'inv' ? T2('Inventory') : d.type === 'nosop' ? T2('No SOP') : T2('Unmapped');
                     return (
-                      <div key={d.name} onClick={function() { addDish(d.name); }}
+                      <div key={d.name} className="me-row" onClick={function() { addDish(d.name); }}
                         title={isNonKit ? T2('Add this from the Items tab instead') : ''}
                         style={{ ...ROW, color: C.muted, alignItems: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                           <span title={dotTitle} style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
                           <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
                             <div style={{ color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
-                            {d.hindi && <div style={{ fontSize: 10, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.hindi}</div>}
+                            {d.hindi && <div className="me-hindi" style={{ fontSize: 10, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.hindi}</div>}
                           </div>
                         </div>
-                        <span style={{ fontSize: isNonKit ? 13 : 16, color: isNonKit ? C.faint : C.green, fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>{isNonKit ? '↗' : '+'}</span>
+                        <span className={isNonKit ? "me-add me-add-ext" : "me-add"} style={{ fontSize: isNonKit ? 13 : 16, color: isNonKit ? C.faint : C.green, fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>{isNonKit ? '↗' : '+'}</span>
                       </div>
                     );
                   })}
@@ -531,7 +569,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
             })}
 
             {/* Custom dish entry */}
-            <div style={{ padding: "10px 14px", borderTop: "1px solid " + C.border, marginTop: 4 }}>
+            <div className="me-custom" style={{ padding: "10px 14px", borderTop: "1px solid " + C.border, marginTop: 4 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: C.muted, marginBottom: 4, textTransform: "uppercase" }}>✏ {T2("Custom dish")}</div>
               <div style={{ display: "flex", gap: 6 }}>
                 <input value={customDish} onChange={function(e) { setCustomDish(e.target.value); }}
@@ -547,16 +585,16 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
         </div>
 
         {/* RIGHT: Selected menu */}
-        <div style={{ ...COL, flex: 1, borderColor: C.green }}>
-          <div style={{ ...COLHEAD, background: C.greenBg, color: C.green }}>
+        <div className="me-col me-col-sel" style={{ ...COL, flex: 1, borderColor: C.green }}>
+          <div className="me-colhead" style={{ ...COLHEAD, background: C.greenBg, color: C.green }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span>✅ {T2("Selected menu")} ({displayNames.length})</span>
+              <span className="me-coltitle">✅ {T2("Selected menu")} ({displayNames.length})</span>
               {selected.length > 0 && !locked && !disabled && (
-                <button onClick={function() { setPendingDestructive({ kind: 'clear', count: 0 }); }}
+                <button className="me-clear" onClick={function() { setPendingDestructive({ kind: 'clear', count: 0 }); }}
                   style={{ padding: "3px 10px", borderRadius: 8, fontSize: 10, background: C.redBg, border: "1px solid " + C.redBorder, color: C.red, cursor: "pointer", fontWeight: 600 }}>{T2("Clear all")}</button>
               )}
             </div>
-            <input value={selSearch} onChange={function(e) { setSelSearch(e.target.value); }}
+            <input className="me-search" value={selSearch} onChange={function(e) { setSelSearch(e.target.value); }}
               placeholder={"🔍 " + T2("Search selected dishes…")}
               style={{ width: "100%", padding: "7px 10px", borderRadius: 8, border: "1px solid " + C.greenBorder, fontSize: 12, color: C.text, background: C.surface, boxSizing: "border-box", marginTop: 8 }} />
           </div>
@@ -579,10 +617,10 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
               var isOpen2 = q2 ? true : openSelCats[g.id] !== false;
               return (
                 <div key={g.id}>
-                  <div onClick={function() { setOpenSelCats(function(p) { return { ...p, [g.id]: p[g.id] === false ? true : false }; }); }}
+                  <div className="me-sec" onClick={function() { setOpenSelCats(function(p) { return { ...p, [g.id]: p[g.id] === false ? true : false }; }); }}
                     style={{ ...SECHEAD, color: C.green, cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", borderBottom: "1px solid " + C.borderLight, userSelect: "none" }}>
-                    <span>{g.icon} {g.label} ({g.names.length})</span>
-                    <span style={{ fontSize: 12, color: C.green, transform: isOpen2 ? "rotate(180deg)" : "none", transition: "transform .2s" }}>▼</span>
+                    <span>{g.icon} {g.label} <span className="me-cnt-paren">({g.names.length})</span><span className="me-cnt-pill">{g.names.length}</span></span>
+                    <span className="me-chev" style={{ fontSize: 12, color: C.green, transform: isOpen2 ? "rotate(180deg)" : "none", transition: "transform .2s" }}>▼</span>
                   </div>
                   {isOpen2 && g.names.map(function(name) {
                     // Beverage/Fruit dishes sit in their real package section
@@ -601,22 +639,22 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
                     var explicitCat = isRealCatId(explicitCatRaw) ? explicitCatRaw : '';
                     var isOut = outsourcedSet.has(name);
                     return (
-                      <div key={name} style={{ ...ROW, color: C.green, cursor: "default" }}>
-                        <span onClick={function() { removeDish(name); }} style={{ flex: 1, cursor: "pointer", textDecoration: isOut ? "line-through" : "none", opacity: isOut ? 0.6 : 1 }}>{name}</span>
+                      <div key={name} className="me-row me-row-sel" style={{ ...ROW, color: C.green, cursor: "default" }}>
+                        <span className="me-selname" onClick={function() { removeDish(name); }} style={{ flex: 1, cursor: "pointer", textDecoration: isOut ? "line-through" : "none", opacity: isOut ? 0.6 : 1 }}>{name}</span>
                         {onOutsourcedChange && (
-                          <button onClick={function(e) { e.stopPropagation(); toggleOutsourced(name); }}
+                          <button className={"me-chip me-outbtn" + (isOut ? " is-on" : "")} onClick={function(e) { e.stopPropagation(); toggleOutsourced(name); }}
                             title={T2(isOut ? "Vendor-supplied — excluded from Kitchen tracking & Store ordering. Click to undo." : "Mark as outsourced (vendor-supplied) — excludes it from Kitchen tracking & Store ordering")}
                             style={{ fontSize: 10, padding: "2px 8px", borderRadius: 5, border: "1px solid " + (isOut ? C.amber : C.greenBorder), color: isOut ? "#fff" : C.green, background: isOut ? C.amber : C.surface, marginRight: 8, cursor: "pointer", whiteSpace: "nowrap", fontWeight: isOut ? 700 : 400 }}>
                             🚚 {isOut ? T2("Outsourced") : T2("Mark outsourced")}
                           </button>
                         )}
-                        <button onClick={function(e) { e.stopPropagation(); openRecat(name); }}
+                        <button className="me-chip me-cattag" onClick={function(e) { e.stopPropagation(); openRecat(name); }}
                           title={T2('Fix this dish\'s SOP category')}
                           style={{ fontSize: 10, padding: "2px 8px", borderRadius: 5, border: "1px solid " + C.greenBorder, color: C.green, background: C.surface, marginRight: 8, cursor: "pointer", whiteSpace: "nowrap" }}>
                           🏷 {explicitCat ? catName(explicitCat) : T2('Uncategorized')}
                         </button>
                         {g.isExtras && pkgGroups && onSectionOverridesChange && (
-                          <select value={normalizeOverrideIds(sectionOverrides[name])[0] || ''} onClick={function(e) { e.stopPropagation(); }}
+                          <select className="me-chip me-secsel" value={normalizeOverrideIds(sectionOverrides[name])[0] || ''} onClick={function(e) { e.stopPropagation(); }}
                             onChange={function(e) { onSectionOverridesChange({ ...sectionOverrides, [name]: e.target.value || undefined }); }}
                             title={T2('Tag which package section this shows under (this event only)')}
                             style={{ fontSize: 10, padding: "2px 4px", borderRadius: 5, border: "1px solid " + C.greenBorder, color: C.green, background: C.surface, marginRight: 8, maxWidth: 110 }}>
@@ -624,7 +662,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
                             {pkgGroups.map(function(g2) { return <option key={g2.id} value={g2.id}>{g2.name}</option>; })}
                           </select>
                         )}
-                        <span onClick={function() { removeDish(name); }} style={{ fontSize: 14, color: C.red, fontWeight: 700, flexShrink: 0, cursor: "pointer" }}>×</span>
+                        <span className="me-rm" role="button" aria-label={T2("Remove") + " " + name} onClick={function() { removeDish(name); }} style={{ fontSize: 14, color: C.red, fontWeight: 700, flexShrink: 0, cursor: "pointer" }}>×</span>
                       </div>
                     );
                   })}
@@ -636,7 +674,7 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
 
           {/* Section/category summary strip */}
           {displayNames.length > 0 && (
-            <div style={{ padding: "8px 14px", borderTop: "1px solid " + C.greenBorder, background: C.greenBg, display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div className="me-selsum" style={{ padding: "8px 14px", borderTop: "1px solid " + C.greenBorder, background: C.greenBg, display: "flex", gap: 8, flexWrap: "wrap" }}>
               {selGroups.map(function(g) {
                 return <span key={g.id} style={{ fontSize: 10, color: C.green }}>{g.icon} {g.label}: {g.names.length}</span>;
               })}
@@ -730,6 +768,76 @@ function MenuEditor({ selected = [], onChange, lang = "en", pkgName = "", sectio
           </div>
         </div>
       )}
+
+      {catSheet && isPhone && typeof document !== "undefined" && createPortal((function() {
+        var sheetDishes = availByCat[catSheet] || [];
+        var sheetNonKit = nonKitCatIds.indexOf(catSheet) >= 0;
+        var close = function() { setCatSheet(null); };
+        return (
+          <div className="dash-daysheet" onClick={close} role="presentation"
+            style={{ position: "fixed", inset: 0, zIndex: 9000, background: K.modalScrim, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+            <div role="dialog" aria-modal="true" aria-label={catName(catSheet)} onClick={function(e) { e.stopPropagation(); }}
+              className="dash-daysheet-panel"
+              style={{ position: "relative", width: "100%", boxSizing: "border-box", maxHeight: "82vh", display: "flex", flexDirection: "column",
+                overflow: "hidden", background: K.cardWarm, borderRadius: "22px 22px 0 0", boxShadow: "0 -10px 30px rgba(10,16,12,.18)" }}>
+              <div aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 999, background: K.cardWarmLine, margin: "8px auto 4px", flexShrink: 0 }} />
+              <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px 12px", borderBottom: "1px solid " + K.cardWarmLine, flexShrink: 0 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontFamily: K.fontBody, fontSize: 17, fontWeight: 700, color: K.hdrTitle, lineHeight: 1.25 }}>
+                    {catIcon(catSheet)} {catName(catSheet)}
+                  </div>
+                  <div style={{ fontFamily: K.fontBody, fontSize: 12, color: K.hdrMeta, marginTop: 2 }}>
+                    {sheetNonKit
+                      ? T2("Add these from the Items tab")
+                      : sheetDishes.length + " " + (sheetDishes.length === 1 ? T2("dish") : T2("dishes")) + " · " + T2("tap + to add to the menu")}
+                  </div>
+                </div>
+                <button type="button" onClick={close} aria-label={T2("Close")}
+                  style={{ flexShrink: 0, width: 38, height: 38, borderRadius: 999, background: "#FFFFFF", border: "1px solid " + K.cardWarmLine,
+                    color: K.textMuted, cursor: "pointer", padding: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <Icon name="close" size={15} strokeWidth={2.3} />
+                </button>
+              </div>
+              <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain", background: "#FFFFFF" }}>
+                {sheetDishes.length === 0 && (
+                  <div style={{ padding: "28px 18px", textAlign: "center", fontFamily: K.fontBody, fontSize: 13, color: K.hdrMeta }}>
+                    {T2("Every dish in this section is on the menu.")}
+                  </div>
+                )}
+                {sheetDishes.map(function(d) {
+                  var dotColor = d.type === 'sop' ? '#3B6D11' : d.type === 'inv' ? '#0F6E56' : d.type === 'nosop' ? C.faint : C.red;
+                  var dotTitle = d.type === 'sop' ? 'SOP' : d.type === 'inv' ? T2('Inventory') : d.type === 'nosop' ? T2('No SOP') : T2('Unmapped');
+                  return (
+                    <div key={d.name} className="me-row" onClick={function() { addDish(d.name); }}
+                      title={sheetNonKit ? T2('Add this from the Items tab instead') : ''}
+                      style={{ ...ROW, color: C.muted, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                        <span title={dotTitle} style={{ width: 6, height: 6, borderRadius: '50%', background: dotColor, flexShrink: 0 }} />
+                        <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                          <div style={{ color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
+                          {d.hindi && <div className="me-hindi" style={{ fontSize: 10, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.hindi}</div>}
+                        </div>
+                      </div>
+                      <span className={sheetNonKit ? "me-add me-add-ext" : "me-add"} style={{ fontSize: sheetNonKit ? 13 : 16, color: sheetNonKit ? C.faint : C.green, fontWeight: 700, flexShrink: 0, marginLeft: 8 }}>{sheetNonKit ? '↗' : '+'}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ padding: "10px 14px calc(12px + env(safe-area-inset-bottom, 0px))", borderTop: "1px solid " + K.cardWarmLine, background: K.cardWarm, flexShrink: 0 }}>
+                <button type="button" onClick={close}
+                  style={{ width: "100%", minHeight: 46, borderRadius: 14, border: "none", background: K.brand, color: "#FFFFFF",
+                    fontFamily: K.fontBody, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+                  {T2("Done")} · {selected.length} {T2("on the menu")}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })(), document.body)}
+
+      <KModal open={!!notice} toneName={notice ? notice.tone : 'info'} icon={notice ? notice.icon : 'alert'}
+        title={notice ? notice.title : ''} body={notice ? notice.body : ''}
+        confirmLabel={T2('OK')} onClose={function() { setNotice(null); }} width={440} />
 
       {/* Destructive action confirm (package replace / clear all) — in-app
           modal, not window.confirm(), see note on pendingDestructive above. */}
