@@ -1744,6 +1744,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     }
     if (pkgDishHit) return [pkgDishHit];
     const sid = primarySectionFor(dishName, daySheetDishSectionLinks || {});
+    // Lands on a section the package ITSELF already has a native slot for
+    // (e.g. an ad hoc dish whose catalogue default is "Chaat Station", the
+    // exact same real section a different dish already matched via the
+    // package's own dish list) — reuse that native group instead of
+    // minting a second 'cat:'+sid one. Without this, two physically
+    // identical sections (same catalogue_section_id) printed as two
+    // separate same-name/same-timing headings for one function, because
+    // 'pkg:'+order and 'cat:'+sid are different key spaces even when they
+    // resolve to the same real section. Reported live: an ad hoc "Dahi
+    // Bhalla" (no package match, no real placement row) printed its own
+    // standalone second "Chaat Station" block after every other section.
+    const pkgCatHit = sid!=null && catIdToPkgInfo && catIdToPkgInfo.get(sid);
+    if (pkgCatHit) return [{ key: pkgCatHit.key, order: pkgCatHit.order, subOrder: 0, label: pkgCatHit.label }];
     const sec = sid && catSections[sid];
     if (!sec) return [{ key: null, order: Infinity, subOrder: 0, label: null }];
     const parent = sec.parent_section_id && catSections[sec.parent_section_id];
