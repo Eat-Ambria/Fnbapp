@@ -46,15 +46,18 @@ function FCell({ value, label, last, wide, hi }) {
 // Planning tiles use, just computed for the whole day rather than one view.
 // contributingEvsForDish(dishName): the subset of dateEvs whose own menu
 // actually includes that dish.
-// dishGroupInfoFor(eventId, dishName) -> {key, order, subOrder, label}:
-// groups a dish within one function's own dish list by PACKAGE SECTION (that
-// function's own package, in its own defined order), falling back to the
-// dish's CATALOGUE section when the package doesn't list it; key is null
-// when neither resolves (grouped under "Other"). key is a stable section
-// IDENTITY ('pkg:'+order or 'cat:'+sectionId), not the display label — two
-// sections can share a name (a package reusing a catalogue section's own
-// name, or a repeated subsection name) and must still group separately. See
-// KitchenHub.jsx.
+// dishGroupInfoFor(eventId, dishName) -> [{key, order, subOrder, label}, ...]:
+// where a dish sorts/groups within one function's own dish list — an ARRAY,
+// since a dish with 2+ real event_item_placements rows for this function
+// (Menu Builder's own multi-pill placement) prints under every one of them,
+// not just one. Each entry resolves to PACKAGE SECTION (that function's own
+// package, in its own defined order) when the placement lands on a
+// package-native section, falling back to the dish's own CATALOGUE section
+// otherwise; key is null when neither resolves (grouped under "Other"). key
+// is a stable section IDENTITY ('pkg:'+order or 'cat:'+sectionId), not the
+// display label — two sections can share a name (a package reusing a
+// catalogue section's own name, or a repeated subsection name) and must
+// still group separately. See KitchenHub.jsx's dayDishGroupInfoFor.
 // sectionTimingMap: Map normalized section label -> a timing_field id (see
 // src/lib/sectionTimingMap.js), from the admin-editable section_timing_map
 // table — null until fetched, an (possibly empty) Map once loaded.
@@ -328,6 +331,14 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // grouping also drives this function's own page-budget cost below
           // — each package sub-heading costs one more "line" too, same as a
           // dish row.
+          //
+          // dishGroupInfoFor returns an ARRAY, not a single info object — a
+          // dish genuinely placed under 2+ real catalogue sections for one
+          // function (e.g. both "Chaat Station" and "Assembly" — Menu
+          // Builder's own multi-pill placement) prints under EVERY one of
+          // them, not just the first. Reported live: such a dish only ever
+          // showed under one heading because this used to collapse to a
+          // single group no matter how many real placements existed.
           function groupDishesFor(evId, dishes) {
             // Keyed by info.key (a stable section/subsection IDENTITY — see
             // KitchenHub.jsx's dayDishGroupInfoFor), NOT by label — two
@@ -338,10 +349,13 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             // deciding the merged group's position.
             var buckets = new Map(); // key (or a literal sentinel for "no section at all") -> {label, order, items:[{name, subOrder}]}
             dishes.forEach(function (dish) {
-              var info = (dishGroupInfoFor && dishGroupInfoFor(evId, dish)) || { key: null, order: Infinity, subOrder: 0, label: null };
-              var key = info.key != null ? info.key : '\u0000__other__';
-              if (!buckets.has(key)) buckets.set(key, { key: key, label: info.label, order: info.order, items: [] });
-              buckets.get(key).items.push({ name: dish, subOrder: info.subOrder != null ? info.subOrder : 0 });
+              var infos = (dishGroupInfoFor && dishGroupInfoFor(evId, dish)) || [];
+              if (!infos || infos.length === 0) infos = [{ key: null, order: Infinity, subOrder: 0, label: null }];
+              infos.forEach(function (info) {
+                var key = info.key != null ? info.key : '\u0000__other__';
+                if (!buckets.has(key)) buckets.set(key, { key: key, label: info.label, order: info.order, items: [] });
+                buckets.get(key).items.push({ name: dish, subOrder: info.subOrder != null ? info.subOrder : 0 });
+              });
             });
             var groups = Array.from(buckets.values());
             // Tie-break by key when two groups land on the same numeric
@@ -368,7 +382,18 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               });
               if (fnDishes.length === 0) return null;
               var groups = groupDishesFor(ev.id, fnDishes);
-              return { ev: ev, fnDishes: fnDishes, groups: groups };
+              // Real printed <li> count — NOT fnDishes.length. A dish placed
+              // under 2+ real catalogue sections now prints one <li> under
+              // EACH heading (see groupDishesFor's own comment above), so the
+              // total line count across groups can exceed the number of
+              // distinct source dishes. Costing by fnDishes.length here would
+              // under-budget exactly those functions, reopening this file's
+              // own documented "function spills onto an unmarked continuation
+              // page" bug (see the budget constants' own comment up top) —
+              // just for a different reason than the cases already guarded
+              // against there.
+              var totalLines = groups.reduce(function (s, gr) { return s + gr.items.length; }, 0);
+              return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines };
             }).filter(Boolean);
           }
           function rowsOf(entries, cols) {
@@ -377,7 +402,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             return rows;
           }
           function rowCost(row) {
-            return row.reduce(function (max, entry) { return Math.max(max, entry.fnDishes.length * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX); }, 0);
+            return row.reduce(function (max, entry) { return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX); }, 0);
           }
           // isDocFirstGroup: true only for orderedGroups[0] — its own first
           // chunk is the only one that's actually the document's very first

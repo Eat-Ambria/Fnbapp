@@ -1463,6 +1463,47 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     return ()=>{ cancelled=true; };
   },[daySheetEvIdsKey]);
 
+  // Day Sheet: real event_item_placements rows for the day's functions — the
+  // authoritative "which catalogue section(s) is this dish actually placed
+  // under, for THIS function" answer. Unlike daySheetDishesByEvent just
+  // above (which deliberately does NOT source the dish SELECTION from this
+  // table — see that fetch's own comment on the 35/100 coverage gap), this
+  // is safe to use for GROUPING: a dish with zero placement rows here simply
+  // falls through to dayDishGroupInfoFor's existing package/catalogue
+  // fallback below, unchanged from today.
+  // A dish CAN have 2+ placement rows for one event — Menu Builder's own
+  // multi-pill placement UI allows placing one dish under e.g. both "Chaat
+  // Station" and "Assembly" at once (same real data FunctionPlanPrintView.jsx's
+  // dishPrintPlacements already prints every one of, for the Function Plan).
+  // Reported live: a dish placed under both for one function only ever
+  // printed on the Day Sheet under one of them, because grouping used to
+  // resolve to a single section no matter how many real placements existed.
+  // {event_id: {dish_name: [catalogue_section_id, ...]}}, null until fetched.
+  const [daySheetPlacementsByEvent, setDaySheetPlacementsByEvent] = useState(null);
+  useEffect(()=>{
+    if(!daySheetEvIdsKey){ setDaySheetPlacementsByEvent(null); return; }
+    if(daySheetEvIdsKey==='__none__'){ setDaySheetPlacementsByEvent({}); return; }
+    const ids = daySheetEvIdsKey.split(',').filter(Boolean);
+    let cancelled = false;
+    setDaySheetPlacementsByEvent(null);
+    (async()=>{
+      try{
+        const rows = await fetchAllRows(()=>supabase.from('event_item_placements').select('event_id, dish_name, catalogue_section_id').in('event_id', ids).order('id', { ascending: true }));
+        const byEvent = {};
+        rows.forEach(r=>{
+          if(!r.catalogue_section_id) return;
+          const m = (byEvent[r.event_id] = byEvent[r.event_id] || {});
+          (m[r.dish_name] = m[r.dish_name] || []).push(r.catalogue_section_id);
+        });
+        if(!cancelled) setDaySheetPlacementsByEvent(byEvent);
+      }catch(e){
+        console.error('[DayDishSheet] failed to load event_item_placements', e);
+        if(!cancelled) setDaySheetPlacementsByEvent({});
+      }
+    })();
+    return ()=>{ cancelled=true; };
+  },[daySheetEvIdsKey]);
+
   // Day Sheet: the admin-editable "which Timings field does this section
   // heading show" map (section_timing_map) — lazy, one-time fetch per
   // session, same pattern as the bread-dishes/dish_section_links fetches
@@ -1592,19 +1633,36 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // `key: null`, which DayDishSheetPrint.jsx's own groupDishesFor buckets
   // under "Other".
   //
+  // Also builds catIdToPkgInfo: catalogue_section_id -> this same {key,
+  // order, label} whenever that id resolves to one of the package's own
+  // sections/subsections (by name — MENU_PACKAGE_SECTIONS carries no
+  // catalogue_section_id of its own, same id-first/name-second convention
+  // EventMenuBuilderView.jsx's own catalogueIdFor already uses). This lets
+  // dayDishGroupInfoFor below resolve a REAL event_item_placements row back
+  // to the package's own slot/name when it lands on a package-native
+  // section, instead of a second, differently-keyed/differently-named
+  // catalogue-fallback group for the exact same physical section.
+  //
   // One Map built per DAY, not per (dish, function) call — same reasoning as
   // dayDishToEvs above: this used to be recomputed from scratch per lookup,
   // which re-ran every second off this tab's own tick.
   const CATALOGUE_FALLBACK_ORDER_BASE = 1000000;
   const dayDishGroupInfoByEvent = useMemo(()=>{
-    const out = {}; // eventId -> Map<dishName, {key, order, subOrder, label}>
+    const out = {}; // eventId -> { map: Map<dishName,{key,order,subOrder,label}>, catIdToPkgInfo: Map<catId,{key,order,label}> }
     if (!showDaySheet || !daySheetEvIdsKey || daySheetEvIdsKey==='__none__') return out;
     const idSet = new Set(daySheetEvIdsKey.split(',').filter(Boolean));
+    const catSections = daySheetCatSectionsById || {};
+    const catIdByName = {};
+    Object.keys(catSections).forEach(id=>{
+      const n = (catSections[id].name||'').toLowerCase().trim();
+      if (n && catIdByName[n]==null) catIdByName[n] = catSections[id].id;
+    });
     evList.forEach(ev=>{
       if (!idSet.has(ev.id)) return;
       const pkgName = resolvePkgName(ev.menu_package || ev.menuPackage);
       const pkgSecs = pkgName ? MENU_PACKAGE_SECTIONS[pkgName] : null;
       const map = new Map();
+      const catIdToPkgInfo = new Map();
       if (pkgSecs) {
         let order = 0;
         pkgSecs.forEach(sec=>{
@@ -1616,34 +1674,85 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           // be seen first in g.items' own, otherwise-meaningless order).
           // order is already unique per section/subsection within this one
           // event's own package map, so it doubles as a stable group identity.
+          // id-first, name-second — same convention
+          // useMenuItemGrouping.js's own catalogueIdFor already uses. A
+          // package section's `catalogue_section_id` (set by
+          // MenuPackagesView.jsx's linkSectionToCatalogue) can legitimately
+          // outlive a later rename of either side (renameSection changes
+          // sec.name independently of the link), so name-only matching here
+          // missed a real, supported case and misgrouped a dish whose
+          // placement pointed at such a section (caught by review).
+          const topCatId = sec.catalogue_section_id || catIdByName[(sec.name||'').toLowerCase().trim()];
+          if (topCatId!=null && !catIdToPkgInfo.has(topCatId)) catIdToPkgInfo.set(topCatId, {key:'pkg:'+order, order, label: sec.name});
           (sec.dishes||[]).forEach((name, i)=>{ if (name && !map.has(name)) map.set(name, {key:'pkg:'+order, order, subOrder:i, label: sec.name}); });
           order++;
           (sec.subsections||[]).forEach(sub=>{
+            const subCatId = sub.catalogue_section_id || catIdByName[(sub.name||'').toLowerCase().trim()];
+            if (subCatId!=null && !catIdToPkgInfo.has(subCatId)) catIdToPkgInfo.set(subCatId, {key:'pkg:'+order, order, label: sub.name});
             (sub.dishes||[]).forEach((name, i)=>{ if (name && !map.has(name)) map.set(name, {key:'pkg:'+order, order, subOrder:i, label: sub.name}); });
             order++;
           });
         });
       }
-      out[ev.id] = map;
+      out[ev.id] = { map, catIdToPkgInfo };
     });
     return out;
-  },[showDaySheet, daySheetEvIdsKey, evList]);
+  },[showDaySheet, daySheetEvIdsKey, evList, daySheetCatSectionsById]);
 
+  // Returns an ARRAY of {key, order, subOrder, label} — almost always one
+  // entry, but 2+ when the function's own real event_item_placements rows
+  // place this dish under 2+ catalogue sections at once (e.g. both "Chaat
+  // Station" and "Assembly" — see the placements fetch's own comment above).
+  // DayDishSheetPrint.jsx's groupDishesFor prints the dish under every
+  // entry returned here, not just the first.
   function dayDishGroupInfoFor(eventId, dishName){
-    const pkgMap = dayDishGroupInfoByEvent[eventId];
-    const pkgHit = pkgMap && pkgMap.get(dishName);
-    if (pkgHit) return pkgHit;
+    const evInfo = dayDishGroupInfoByEvent[eventId];
+    const pkgMap = evInfo && evInfo.map;
+    const catIdToPkgInfo = evInfo && evInfo.catIdToPkgInfo;
     const catSections = daySheetCatSectionsById || {};
+    const pkgDishHit = pkgMap && pkgMap.get(dishName);
+    const placementIds = ((daySheetPlacementsByEvent||{})[eventId]||{})[dishName];
+    if (placementIds && placementIds.length > 0) {
+      const seen = new Set();
+      const infos = [];
+      placementIds.forEach(sid=>{
+        if (seen.has(sid)) return;
+        seen.add(sid);
+        // Lands on a package-native section — reuse that section's own
+        // key/order/label (and, when this dish is itself one of that
+        // section's native picks, its own defined subOrder too) so the
+        // common case prints byte-for-byte the same as before this fix.
+        const pkgCatHit = catIdToPkgInfo && catIdToPkgInfo.get(sid);
+        if (pkgCatHit) {
+          const subOrder = (pkgDishHit && pkgDishHit.key === pkgCatHit.key) ? pkgDishHit.subOrder : 0;
+          infos.push({ key: pkgCatHit.key, order: pkgCatHit.order, subOrder, label: pkgCatHit.label });
+          return;
+        }
+        // No package covers this id (ad hoc section, or a no-package
+        // event) — same catalogue-fallback order space dayDishGroupInfoFor
+        // has always used for a dish with no package match at all.
+        const sec = catSections[sid];
+        if (!sec) return; // a placement pointing at a section this fetch doesn't know — skip rather than guess
+        const parent = sec.parent_section_id && catSections[sec.parent_section_id];
+        const orderKey = parent ? (parent.sort_order||0)*1000 + (sec.sort_order||0) : (sec.sort_order||0)*1000;
+        infos.push({ key: 'cat:'+sid, order: CATALOGUE_FALLBACK_ORDER_BASE + orderKey, subOrder: 0, label: sec.name });
+      });
+      if (infos.length > 0) return infos;
+      // Every placement id failed to resolve to a known section (fetch
+      // ordering edge case) — fall through to the pre-placements logic
+      // below rather than returning nothing for a dish that IS selected.
+    }
+    if (pkgDishHit) return [pkgDishHit];
     const sid = primarySectionFor(dishName, daySheetDishSectionLinks || {});
     const sec = sid && catSections[sid];
-    if (!sec) return { key: null, order: Infinity, subOrder: 0, label: null };
+    if (!sec) return [{ key: null, order: Infinity, subOrder: 0, label: null }];
     const parent = sec.parent_section_id && catSections[sec.parent_section_id];
     const orderKey = parent ? (parent.sort_order||0)*1000 + (sec.sort_order||0) : (sec.sort_order||0)*1000;
     // key is 'cat:'+sid (the catalogue section's own real id), not its name
     // — same reasoning as the package branch above: a catalogue section can
     // share a name with another one (or with a package section), and the
     // id is the one thing guaranteed not to collide.
-    return { key: 'cat:'+sid, order: CATALOGUE_FALLBACK_ORDER_BASE + orderKey, subOrder: 0, label: sec.name };
+    return [{ key: 'cat:'+sid, order: CATALOGUE_FALLBACK_ORDER_BASE + orderKey, subOrder: 0, label: sec.name }];
   }
 
   // -- Sync yieldAdjustPct + yieldSavedPct UI from event.yield_multiplier when a Planning event is selected (Phase 3) --
@@ -6349,7 +6458,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // the very real empty-looking state and a merely-still-loading one
         // were visually identical. This just tells the print view which one
         // it actually is.
-        const daySheetLoading = showDaySheet && (daySheetDishesByEvent===null || daySheetBreadDishes===null || daySheetCatSectionsById===null || daySheetDishSectionLinks===null);
+        const daySheetLoading = showDaySheet && (daySheetDishesByEvent===null || daySheetBreadDishes===null || daySheetCatSectionsById===null || daySheetDishSectionLinks===null || daySheetPlacementsByEvent===null);
 
         // V90 — Base Gravy demand: gravies aren't selected as menu dishes
         // themselves, they're consumed BY other dishes via ingredient-level
