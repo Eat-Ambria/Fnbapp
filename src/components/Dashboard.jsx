@@ -2102,8 +2102,11 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                               letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{(VP[ev.venue]||{}).code||"EV"}</span>
                           </div>
                           <div style={{flex:1,minWidth:0}}>
-                            <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,lineHeight:1.3,
-                              overflowWrap:"anywhere"}}>{ev.guest?niceName(ev.guest):T2("Function")}</div>
+                            <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+                              <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,lineHeight:1.3,
+                                overflowWrap:"anywhere"}}>{ev.guest?niceName(ev.guest):T2("Function")}</span>
+                              {ev.lms_source&&<span style={badgeStyle(K.hdrMeta,"#FFFFFF",K.cardWarmLine)}>LMS</span>}
+                            </div>
                             <div style={{display:"flex",alignItems:"center",gap:6,marginTop:4,minWidth:0,
                               fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                               {/* ODC shares one generic venue value; its site is odc_location. */}
@@ -2143,8 +2146,11 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
                             background:"transparent",color:K.textBody,border:"none"}}>
                           <span style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
                           <div style={{minWidth:0,flex:1,paddingLeft:4}}>
-                            <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
-                              overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest?niceName(ev.guest):T2("Function")}</div>
+                            <div style={{display:"flex",alignItems:"center",gap:7,minWidth:0}}>
+                              <span style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
+                                overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest?niceName(ev.guest):T2("Function")}</span>
+                              {ev.lms_source&&<span style={{...badgeStyle(K.hdrMeta,"#FFFFFF",K.cardWarmLine),flexShrink:0}}>LMS</span>}
+                            </div>
                             <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
                               fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="clock" size={13} strokeWidth={1.9}/>{ev.time||"—"}</span>
