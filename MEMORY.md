@@ -1578,3 +1578,31 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
 - Playwright traps hit while testing: day cells are tall now, so clicking a cell's
   centre lands on an event chip (opens Edit) - click at {position:{x:8,y:8}};
   "Next" matched the SOP tile ("next 7 days") - use exact:true.
+
+### 2026-12-18 — Kitchen Hub on a phone (<=640px): header, tabs, banner, stations
+- KitchenHub has its own isPhone (matchMedia 640). On a phone it portals a
+  "Kitchen Hub" + short date title and the Reset current button into the
+  shell's #kh-hdr-slot (beside the menu button); the title is skipped while
+  the SOPs tab has its own All Categories / Back to Recipes button there.
+  Reset is ONE element (`resetBtn`, built before the render return) passed to
+  KTabs `right` on wider screens and portalled on a phone - handler untouched.
+- KTabs takes a className; KitchenHub passes "kh-hubtabs", which theme.js turns
+  into a single 5-up tray on a phone (icon over label, active = deep-green).
+- KBanner compact: text container .kh-bnr-txt / divider .kh-bnr-div; on a phone
+  title stacks over sub and the hairline divider is hidden (app-wide).
+- Function selectors (Event Day + Prep Day) wrap in .kh-segwrap with
+  .kh-seg-t/.kh-seg-m; phone = compact rows divided top, not left. Guest names
+  via helpers.niceGuest (ALL CAPS/lowercase -> Title Case) and times via
+  helpers.time12 ("14:00" -> "2:00 PM"), display-only.
+- BUG FIXED: Kitchen Stations rows at <=780px. .kh-col-progress has an inline
+  display:flex, so the media rule hiding it lost; the hidden column stayed,
+  Status was cut off and the chevron fell to a second line. Rule now
+  `display:none !important`. Phone grid: 18px | name (2-line clamp,
+  .kh-stname) | 92px status | 14px; overall progress (.kh-ovprog) gets its
+  own full-width line under the title.
+- Preview trap: KitchenHub calls supabase.channel/from without null checks, so
+  a harness with blank env crashes. Use a resolveId plugin that swaps
+  lib/supabase.js for an inert stub (all queries resolve empty) instead.
+  Playwright: .kh-rip leaves a transient .kh-rip-ink span that inflates a
+  row's scrollWidth for ~1s after a click - measure after it is gone.
+

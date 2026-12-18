@@ -24,9 +24,9 @@ import { Icon } from './Icons.jsx';
 // full-bleed bar, both of which were rejected. A host that wants the strip to
 // stay put keeps it OUTSIDE its scroll box instead (see KitchenHub), so there
 // is no overlap to hide.
-function KTabs({ items, value, onChange, right = null }) {
+function KTabs({ items, value, onChange, right = null, className = "" }) {
   return (
-    <div style={{
+    <div className={"kh-tabs" + (className ? " " + className : "")} style={{
       display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14,
     }}>
       {items.map(t => {
@@ -198,13 +198,13 @@ function KBanner({ toneName = "warn", icon = "alert", title, sub, right, onClick
       <span style={{ width: compact ? 26 : 32, height: compact ? 26 : 32, borderRadius: compact ? 8 : K.rSm, background: K.surface, color: t.fg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: `1px solid ${t.border}` }}>
         <Icon name={icon} size={compact ? 14 : 17} strokeWidth={1.9} />
       </span>
-      <div style={compact
+      <div className={compact ? "kh-bnr-txt" : undefined} style={compact
         ? { flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }
         : { flex: 1, minWidth: 0 }}>
         {title && <div style={{ fontSize: compact ? 12.5 : 13, fontWeight: 700, color: t.fg, lineHeight: 1.4 }}>{title}</div>}
         {/* Hairline divider only in the one-line layout, where title and sub
             otherwise run together as a single sentence. */}
-        {compact && title && sub && <span style={{ width: 1, height: 12, background: t.border, flexShrink: 0 }}/>}
+        {compact && title && sub && <span className="kh-bnr-div" style={{ width: 1, height: 12, background: t.border, flexShrink: 0 }}/>}
         {sub && <div style={{ fontSize: 12, color: K.textBody, marginTop: compact ? 0 : 2, lineHeight: 1.45 }}>{sub}</div>}
       </div>
       {right && <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>{right}</div>}

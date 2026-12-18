@@ -1265,7 +1265,10 @@ const KITCHEN_CSS = `
 }
 @media (max-width: 780px) {
   .kh-scope .kh-strow { grid-template-columns: 28px minmax(80px,1fr) 100px 26px; gap: 10px; }
-  .kh-scope .kh-col-dishes, .kh-scope .kh-col-progress { display: none; }
+  /* !important: the progress cell carries an inline display:flex, which beat
+     this rule - the hidden column stayed, pushed Status half off the row and
+     dropped the chevron onto a second line. */
+  .kh-scope .kh-col-dishes, .kh-scope .kh-col-progress { display: none !important; }
 }
 
 /* ── Collect-from-store ingredient list ──
@@ -1749,6 +1752,57 @@ const KITCHEN_CSS = `
   .ash-ico-wide { display: none !important; }
   .ash-ico-narrow { display: flex !important; }
   .ash-hdrrow-dash > .ash-dashslot { display: contents !important; }
+}
+
+/* ── Kitchen Hub on a phone (<=640px) ──
+   Layout only: every tab, button and handler is the same element as on a
+   tablet. NOTE: no backticks in this block (template literal). */
+@media (max-width: 640px) {
+  /* Header row: the hub portals its title + Reset current in beside the menu
+     button, so the slot takes the rest of the row. */
+  #kh-hdr-slot { flex: 1 1 auto !important; min-width: 0; }
+  /* Reset is a rare, destructive admin action: kept quiet on the bar. */
+  #kh-hdr-slot .kh-mbar-reset .kh-btn { height: 36px; padding: 0 11px !important; border-radius: 11px !important;
+    background: rgba(255,255,255,.72) !important; border-color: ${K.cardWarmLine} !important; box-shadow: none !important;
+    font-size: 12px !important; gap: 6px !important; }
+  /* Tabs: one tray, every tab visible - icon over a short label - instead of
+     pills wrapping onto two rows (plus a third for Reset). */
+  .kh-scope .kh-hubtabs {
+    display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr);
+    gap: 3px !important; padding: 4px; margin-bottom: 12px !important;
+    background: rgba(251,250,245,.9); border: 1px solid ${K.cardWarmLine}; border-radius: 16px;
+    box-shadow: ${K.shadowCard};
+  }
+  .kh-scope .kh-hubtabs > .kh-tab {
+    flex-direction: column; justify-content: center; gap: 4px !important; min-width: 0;
+    padding: 8px 2px 7px !important; border: none !important; box-shadow: none !important;
+    border-radius: 12px !important; background: transparent !important;
+    font-size: 11.5px !important; line-height: 1.1; letter-spacing: -0.1px;
+  }
+  .kh-scope .kh-hubtabs > .kh-tab.is-active { background: ${K.tabActiveBg} !important; }
+  .kh-scope .kh-hubtabs > .kh-tab svg { width: 18px; height: 18px; }
+  /* Compact banners: title over its line, no hairline divider (it only made
+     sense with both on one line, and stranded a lone bar when they wrapped). */
+  .kh-bnr-txt { flex-direction: column !important; align-items: flex-start !important; gap: 2px !important; }
+  .kh-bnr-div { display: none !important; }
+  /* Function selector: rows stack, so the dividers run across, not down. */
+  .kh-scope .kh-segwrap { margin-bottom: 12px !important; }
+  .kh-scope .kh-segwrap > .kh-seg { padding: 11px 14px !important; gap: 12px !important; }
+  .kh-scope .kh-segwrap > .kh-seg + .kh-seg { border-left: none !important; border-top: 1px solid ${K.lineSoft} !important; }
+  .kh-scope .kh-segwrap .kh-seg-chip { width: 36px !important; height: 36px !important; }
+  .kh-scope .kh-segwrap .kh-seg-chip svg { width: 17px; height: 17px; }
+  .kh-scope .kh-segwrap .kh-seg-t { font-size: 15px !important; }
+  .kh-scope .kh-segwrap .kh-seg-m { font-size: 12.5px !important; }
+  /* Kitchen Stations: overall progress gets its own full-width line under
+     the title rather than wrapping as a 250px block. */
+  .kh-scope div:has(> .kh-ovprog) { flex: 1 1 100%; margin-left: 0 !important; }
+  .kh-scope .kh-ovprog { min-width: 0 !important; flex: 1 1 auto; gap: 10px !important; }
+  .kh-scope .kh-ovprog-bar { flex: 1 1 auto; width: auto !important; }
+  /* Station rows: index, name, a fixed Status column (fixed so every row and
+     the head line up), chevron. Names may take two lines rather than being
+     cut to "Chinese & Pa...". */
+  .kh-scope .kh-strow { grid-template-columns: 18px minmax(0,1fr) 92px 14px !important; gap: 8px !important; padding-right: 12px !important; }
+  .kh-scope .kh-strow .kh-stname { white-space: normal !important; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
 }
 `;
 

@@ -579,4 +579,12 @@ function isLandscapePrintUnreliable() {
   return !!standalone;
 }
 
+// Display-only: a guest name stored ALL CAPS or all lowercase (LMS imports)
+// shown in Title Case; mixed-case names are left exactly as typed.
+function niceGuest(g){ g=String(g||""); return (g===g.toUpperCase()||g===g.toLowerCase())
+  ? g.toLowerCase().replace(/(^|[\s/(.-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()) : g; }
+// Display-only: "14:00" -> "2:00 PM"; anything else (already "7:00 PM", "TBD") unchanged.
+function time12(t){ const s=String(t||"").trim(); const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
+  return m ? `${(+m[1])%12||12}:${m[2]} ${+m[1]>=12?"PM":"AM"}` : s; }
+export { niceGuest, time12 };
 export { localDateStr, TODAY, TODAY_LABEL, CUR_YEAR, relDate, TOMORROW, DAY_AFTER, LIVE_EVENTS_INIT, safeArr, safeObj, safeStr, safeNum, safePct, safeDivide, safeJSON, safeStorage, safeStorageSet, calcDispatch, fmtStamp, compressImage, uploadStaffPhoto, transliterateName, recipeNameOf, detectPackageDiet, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, normIngName, categorizeIngredientWithOverride, mergeDishState, diffDishState, DISH_STEP_MAPS, stepDone, ktPatchPaths, ktReplayReconcileJobs, ktCatchUpOnStatus, ktCatchUpWaitMs, KT_CATCHUP_INITIAL, KT_CATCHUP_MIN_INTERVAL_MS, KT_CATCHUP_MAX_FAILURES, storeItemKey, markAllCollected, uploadRecipePhoto, slugRecipeKey, uploadMenuPhoto, uploadFPLayoutPhoto, isSessionAuthError, isIOSPrintBlocked, isLandscapePrintUnreliable };

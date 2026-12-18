@@ -4,7 +4,7 @@ import { pinnedDeptForDish } from '../data/salesConfig.js';
 import { createPortal, flushSync } from "react-dom";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, TOMORROW, DAY_AFTER, TODAY_LABEL, safeArr, safeNum, safePct, localDateStr, fmtStamp, recipeNameOf, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, normIngName, categorizeIngredientWithOverride, mergeDishState, storeItemKey, markAllCollected, uploadRecipePhoto, slugRecipeKey } from '../utils/helpers.js';
+import { niceGuest, time12, TODAY, TOMORROW, DAY_AFTER, TODAY_LABEL, safeArr, safeNum, safePct, localDateStr, fmtStamp, recipeNameOf, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, normIngName, categorizeIngredientWithOverride, mergeDishState, storeItemKey, markAllCollected, uploadRecipePhoto, slugRecipeKey } from '../utils/helpers.js';
 import { fetchAllRows, dbInsert } from '../lib/db.js';
 // V81: was a dynamic import('../lib/supabase.js') at ~20 call sites — Rollup
 // already merges it into the main chunk (it's statically imported everywhere
@@ -429,6 +429,17 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // commit, so it is read in an effect rather than during render.
   const [hdrSlot, setHdrSlot] = useState(null);
   useEffect(()=>{ setHdrSlot(document.getElementById("kh-hdr-slot")); }, [tab, sopRecipe, sopCat]);
+  // Phone (<=640px): the screen's title and Reset current move up onto the
+  // shell's menu-button row (otherwise a whole row for one button), and the
+  // tab strip becomes one 5-up bar. Layout only - same buttons, same handlers.
+  const [isPhone, setIsPhone] = useState(()=>typeof window!=="undefined"&&!!window.matchMedia&&window.matchMedia("(max-width: 640px)").matches);
+  useEffect(()=>{
+    if(typeof window==="undefined"||!window.matchMedia) return;
+    const mq=window.matchMedia("(max-width: 640px)");
+    const on=()=>setIsPhone(mq.matches);
+    if(mq.addEventListener) mq.addEventListener("change",on); else mq.addListener(on);
+    return ()=>{ if(mq.removeEventListener) mq.removeEventListener("change",on); else mq.removeListener(on); };
+  },[]);
 
   // -- Ingredient Matrix Editor --
   // New schema: {base_pax:300, base_yield:{kg,pcs}, items:[{name, hi, unit, qty:number, qty_nv?:number}]}
@@ -2965,6 +2976,91 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         || (t.v==='analytics' && hasPermission(currentUser,'kitchen.analytics_view')))
     : TABS;
 
+  // Admin-only "Reset current" button. Built once here and placed in the JSX
+  // below (tab strip on wider screens, header row on a phone).
+  const resetBtn = (
+        currentUser&&currentUser.role==='admin'&&(
+          // Quiet by default. It is a rarely used destructive admin action, so
+          // it sits as a small neutral chip and only turns red on hover — the
+          // red outline made it compete with the tab strip it sits beside.
+          <KButton variant="ghost" size="sm" icon="undo" title={T2("Reset current")}
+            className="kh-btn-quietdanger"
+            style={{borderRadius:K.rPill,color:K.textMuted,padding:"6px 13px"}}
+            onClick={function(){
+            // Recompute TODAY/TOMORROW FRESH at click time.
+            // The module-load constants become stale if this tab has been open across midnight —
+            // that is how July 15/16 kitchen_tracking data got nuked in one accidental Reset click.
+            const _nowD = new Date();
+            const TODAY_NOW = localDateStr(_nowD);
+            const _tomD = new Date(_nowD); _tomD.setDate(_tomD.getDate()+1);
+            const TOMORROW_NOW = localDateStr(_tomD);
+
+            // Hard block: if module-load TODAY differs from real today, the whole session is
+            // stale. Force reload rather than delete data belonging to yesterday.
+            if(TODAY_NOW !== TODAY){
+              setResetModal({
+                tone:"warn", icon:"alert",
+                title:T2("This tab is out of date"),
+                body:`${T2("Opened on")} ${TODAY}, ${T2("but today is")} ${TODAY_NOW}.\n\n`+
+                  T2("The date drifted across midnight. Reload before resetting, so data from the wrong day is never deleted."),
+                confirmLabel:T2("Reload now"),
+                onConfirm:()=>window.location.reload(),
+              });
+              return;
+            }
+
+            // "Reset current" resets the day you are actually looking at: Prep Day
+            // works on tomorrow, every other tab on today. It used to wipe BOTH
+            // days at once, which is why functions from another date showed up.
+            const _all = safeArr(events);
+            const isPrepTab = tab === "d1";
+            const scopeDay  = isPrepTab ? TOMORROW_NOW : TODAY_NOW;
+            const dayLabel  = isPrepTab ? T2("Tomorrow") : T2("Today");
+            const scopeEvs  = _all.filter(e=>e.date===scopeDay);
+            const evIds     = scopeEvs.map(e=>e.id);
+            const targetIds = [...evIds, "__combined_"+scopeDay];
+            if(evIds.length === 0){
+              setResetModal({
+                tone:"idle", icon:"calendar",
+                title:T2("Nothing to reset"),
+                body:`${T2("No functions on")} ${scopeDay}.`,
+              });
+              return;
+            }
+            const totalDishes = evIds.reduce((n, id)=>{
+              const evObj = _all.find(e=>e.id===id);
+              return n + (evObj ? menuArr(evObj).length : 0);
+            }, 0);
+
+            // More than one function that day: let the admin pick which, rather
+            // than wiping all of them in one click.
+            const pickEvs = scopeEvs.map(e=>({...e, _day:scopeDay, _label:dayLabel}));
+            if(pickEvs.length > 1){
+              setResetSel(pickEvs.map(e=>e.id));   // default: everything selected
+              setResetPick({ evs:pickEvs, day:scopeDay });
+              return;
+            }
+
+            // Single function — no point asking which one.
+            setResetModal({
+              tone:"danger", icon:"alert",
+              title:T2("Delete kitchen tracking for this function?"),
+              body:
+                `${pickEvs[0]?.guest||T2("Function")} — ${pickEvs[0]?._day}\n`+
+                `~${totalDishes} ${T2("dishes")}\n\n`+
+                T2("This permanently deletes step timers, selfies and completion status. Other dates are not touched. This cannot be undone."),
+              confirmLabel:T2("Delete"),
+              onConfirm:()=>runReset(
+                targetIds,
+                `${T2("Cleared")} ${targetIds.length} ev_id ${T2("row(s) for")} ${TODAY_NOW} + ${TOMORROW_NOW}.`
+              ),
+            });
+          }}>
+            {T2("Reset current")}
+          </KButton>
+        )
+  ) || null;
+
   // -- Inline dish card (shows live progress) --
 
   return(
@@ -3734,92 +3830,25 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           );
         });
       })()}
+      {/* Reset current - one element, placed by screen size: beside the tabs
+          on a tablet/desktop, on the header row (portalled) on a phone. */}
+      {isPhone&&hdrSlot&&createPortal((<>
+        {!(tab==="sops"&&(sopCat||sopRecipe))&&(
+          <div className="kh-mbar-title" style={{flex:"1 1 auto",minWidth:0}}>
+            <div style={{...type.pageTitle,fontSize:21,lineHeight:1.1,color:K.hdrTitle,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{T2("Kitchen Hub")}</div>
+            <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+              {new Date(localDateStr(new Date())+"T00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"})}
+            </div>
+          </div>
+        )}
+        {resetBtn&&<span className="kh-mbar-reset" style={{marginLeft:"auto",flexShrink:0,display:"flex",order:9}}>{resetBtn}</span>}
+      </>), hdrSlot)}
       <KTabs
+        className="kh-hubtabs"
         items={TABS_FILTERED}
         value={tab}
         onChange={v=>setTab(s=>{if(s!==v&&(v==="d1"||s==="d1")){setD1View("all");setD1FnFilter("combined");}return v;})}
-        right={<>
-        {currentUser&&currentUser.role==='admin'&&(
-          // Quiet by default. It is a rarely used destructive admin action, so
-          // it sits as a small neutral chip and only turns red on hover — the
-          // red outline made it compete with the tab strip it sits beside.
-          <KButton variant="ghost" size="sm" icon="undo" title={T2("Reset current")}
-            className="kh-btn-quietdanger"
-            style={{borderRadius:K.rPill,color:K.textMuted,padding:"6px 13px"}}
-            onClick={function(){
-            // Recompute TODAY/TOMORROW FRESH at click time.
-            // The module-load constants become stale if this tab has been open across midnight —
-            // that is how July 15/16 kitchen_tracking data got nuked in one accidental Reset click.
-            const _nowD = new Date();
-            const TODAY_NOW = localDateStr(_nowD);
-            const _tomD = new Date(_nowD); _tomD.setDate(_tomD.getDate()+1);
-            const TOMORROW_NOW = localDateStr(_tomD);
-
-            // Hard block: if module-load TODAY differs from real today, the whole session is
-            // stale. Force reload rather than delete data belonging to yesterday.
-            if(TODAY_NOW !== TODAY){
-              setResetModal({
-                tone:"warn", icon:"alert",
-                title:T2("This tab is out of date"),
-                body:`${T2("Opened on")} ${TODAY}, ${T2("but today is")} ${TODAY_NOW}.\n\n`+
-                  T2("The date drifted across midnight. Reload before resetting, so data from the wrong day is never deleted."),
-                confirmLabel:T2("Reload now"),
-                onConfirm:()=>window.location.reload(),
-              });
-              return;
-            }
-
-            // "Reset current" resets the day you are actually looking at: Prep Day
-            // works on tomorrow, every other tab on today. It used to wipe BOTH
-            // days at once, which is why functions from another date showed up.
-            const _all = safeArr(events);
-            const isPrepTab = tab === "d1";
-            const scopeDay  = isPrepTab ? TOMORROW_NOW : TODAY_NOW;
-            const dayLabel  = isPrepTab ? T2("Tomorrow") : T2("Today");
-            const scopeEvs  = _all.filter(e=>e.date===scopeDay);
-            const evIds     = scopeEvs.map(e=>e.id);
-            const targetIds = [...evIds, "__combined_"+scopeDay];
-            if(evIds.length === 0){
-              setResetModal({
-                tone:"idle", icon:"calendar",
-                title:T2("Nothing to reset"),
-                body:`${T2("No functions on")} ${scopeDay}.`,
-              });
-              return;
-            }
-            const totalDishes = evIds.reduce((n, id)=>{
-              const evObj = _all.find(e=>e.id===id);
-              return n + (evObj ? menuArr(evObj).length : 0);
-            }, 0);
-
-            // More than one function that day: let the admin pick which, rather
-            // than wiping all of them in one click.
-            const pickEvs = scopeEvs.map(e=>({...e, _day:scopeDay, _label:dayLabel}));
-            if(pickEvs.length > 1){
-              setResetSel(pickEvs.map(e=>e.id));   // default: everything selected
-              setResetPick({ evs:pickEvs, day:scopeDay });
-              return;
-            }
-
-            // Single function — no point asking which one.
-            setResetModal({
-              tone:"danger", icon:"alert",
-              title:T2("Delete kitchen tracking for this function?"),
-              body:
-                `${pickEvs[0]?.guest||T2("Function")} — ${pickEvs[0]?._day}\n`+
-                `~${totalDishes} ${T2("dishes")}\n\n`+
-                T2("This permanently deletes step timers, selfies and completion status. Other dates are not touched. This cannot be undone."),
-              confirmLabel:T2("Delete"),
-              onConfirm:()=>runReset(
-                targetIds,
-                `${T2("Cleared")} ${targetIds.length} ev_id ${T2("row(s) for")} ${TODAY_NOW} + ${TOMORROW_NOW}.`
-              ),
-            });
-          }}>
-            {T2("Reset current")}
-          </KButton>
-        )}
-        </>}
+        right={isPhone?null:resetBtn}
       />
 
       {/* Everything below the tab strip is the only thing that scrolls.
@@ -4233,25 +4262,25 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     <Icon name={icon} size={20} strokeWidth={1.8}/>
                   </span>
                   <span style={{position:"relative",zIndex:1,minWidth:0}}>
-                    <span style={{display:"flex",alignItems:"center",gap:6,fontSize:16,fontWeight:700,color:K.hdrTitle,minWidth:0}}>
+                    <span className="kh-seg-t" style={{display:"flex",alignItems:"center",gap:6,fontSize:16,fontWeight:700,color:K.hdrTitle,minWidth:0}}>
                       <span style={{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</span>
                       {warn&&<span style={{color:K.warn,display:"flex",flexShrink:0}} title={T2("Menu not confirmed")}><Icon name="alert" size={14} strokeWidth={2.2}/></span>}
                       {externalCaterer&&<span style={{flexShrink:0,fontSize:12}} title={T2("Third-party caterer on-site — be present to observe, not cook")}>👀</span>}
                     </span>
-                    <span style={{display:"block",fontSize:13,color:K.hdrMeta,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{meta}</span>
+                    <span className="kh-seg-m" style={{display:"block",fontSize:13,color:K.hdrMeta,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{meta}</span>
                   </span>
                 </button>
               );}
               return (
-                <div style={{display:"flex",flexWrap:"wrap",borderRadius:14,overflow:"hidden",border:`1px solid ${K.line}`,marginBottom:14,background:K.surface,boxShadow:K.shadowCard}}>
+                <div className="kh-segwrap" style={{display:"flex",flexWrap:"wrap",borderRadius:14,overflow:"hidden",border:`1px solid ${K.line}`,marginBottom:14,background:K.surface,boxShadow:K.shadowCard}}>
                   {Seg({segKey:"combined", sel:isCombined, first:true, icon:"layers",
                     title:T2("Combined"),
                     meta:`${combinedPax} pax · ${d1Evs.length} ${T2("functions")}`})}
                   {d1Evs.map(ev=>Seg({segKey:ev.id, sel:d1FnFilter===ev.id, icon:"users",
                       warn:ev.venue==="Outdoor Catering (ODC)"&&!ev.odc_menu_confirmed,
                       externalCaterer:!!ev.external_caterer,
-                      title:ev.guest||T2("Function"),
-                      meta:`${ev.pax} pax · ${ev.odc_location||ev.venue||""} · ${ev.time||"TBD"} · ${describeEventMenu(ev)}`}))}
+                      title:ev.guest?niceGuest(ev.guest):T2("Function"),
+                      meta:`${ev.pax} pax · ${ev.odc_location||ev.venue||""} · ${ev.time?time12(ev.time):"TBD"} · ${describeEventMenu(ev)}`}))}
                 </div>
               );
             })()}

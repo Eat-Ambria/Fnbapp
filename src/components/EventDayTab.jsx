@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
-import { TODAY, safeArr, safePct, localDateStr, fmtStamp, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, mergeDishState, storeItemKey, markAllCollected, stepDone } from '../utils/helpers.js';
+import { niceGuest, time12, TODAY, safeArr, safePct, localDateStr, fmtStamp, fmtQty, unitFamily, unitToBase, categorizeIngredient, INGR_CATEGORY_ORDER, mergeDishState, storeItemKey, markAllCollected, stepDone } from '../utils/helpers.js';
 import { kitchenDishKey, kitchenMenuArr, isExcludedFromKitchenTracking } from '../lib/kitchenDishKey.js';
 import { getCatIdForDish, getCatForDish, RECIPE_DB, getFullSteps, getStepsForDish, fmtT, getIngrForDish, getIngrForYield, getBgDemandForDish, getBgDemandForYield, findRecipeForDish, dishLabel, getDishImageUrl } from '../data/recipeData.js';
 import { K, type, tone } from '../utils/theme.js';
@@ -795,8 +795,8 @@ function EventDayTab({
               <Icon name={icon} size={20} strokeWidth={1.8}/>
             </span>
             <span style={{position:"relative",zIndex:1,minWidth:0,flex:1}}>
-              <span style={{display:"block",fontSize:16,fontWeight:700,color:K.hdrTitle,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</span>
-              <span style={{display:"block",fontSize:13,color:K.hdrMeta,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{meta}</span>
+              <span className="kh-seg-t" style={{display:"block",fontSize:16,fontWeight:700,color:K.hdrTitle,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{title}</span>
+              <span className="kh-seg-m" style={{display:"block",fontSize:13,color:K.hdrMeta,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{meta}</span>
             </span>
             {/* Only turns on the segment whose counts are actually open. */}
             <span style={{position:"relative",zIndex:1,flexShrink:0,display:"flex",
@@ -807,14 +807,14 @@ function EventDayTab({
           </button>
         );
         return (
-          <div style={{display:"flex",flexWrap:"wrap",borderRadius:14,overflow:"hidden",border:`1px solid ${K.line}`,marginBottom:14,background:K.surface,boxShadow:K.shadowCard}}>
+          <div className="kh-segwrap" style={{display:"flex",flexWrap:"wrap",borderRadius:14,overflow:"hidden",border:`1px solid ${K.line}`,marginBottom:14,background:K.surface,boxShadow:K.shadowCard}}>
             <Seg segKey="combined" sel={isCombined} first icon="layers"
               title={T2("Combined")}
               meta={`${combinedPax} pax · ${todayEvs.length} ${T2("functions")}`} />
             {todayEvs.map(ev=>(
               <Seg key={ev.id} segKey={ev.id} sel={evFnFilter===ev.id} icon="users"
-                title={ev.guest||T2("Function")}
-                meta={[`${ev.pax} pax`, ev.venue, ev.time||"TBD"].filter(Boolean).join(" · ")} />
+                title={ev.guest?niceGuest(ev.guest):T2("Function")}
+                meta={[`${ev.pax} pax`, ev.venue, ev.time?time12(ev.time):"TBD"].filter(Boolean).join(" · ")} />
             ))}
           </div>
         );
@@ -844,9 +844,9 @@ function EventDayTab({
           // fainter than the row labels underneath it.
           // NOTE: this is a JS expression slot, so a JSX {/* */} comment here is
           // an object literal and breaks the parse.
-          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 250 }}>
+          <div className="kh-ovprog" style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 250 }}>
             <span style={{ ...type.label, fontSize: 11, color: K.hdrMeta, whiteSpace: "nowrap" }}>{T2("Overall Progress")}</span>
-            <div style={{ width: 150 }}>
+            <div className="kh-ovprog-bar" style={{ width: 150 }}>
               <KProgress pct={overallPct} toneName={overallPct === 100 ? "ok" : overallPct > 0 ? "warn" : "idle"} h={9} />
             </div>
             <span style={{ fontSize: 18, fontWeight: 700, color: overallPct === 100 ? K.ok : K.hdrTitle, minWidth: 46,
@@ -908,7 +908,7 @@ function EventDayTab({
                 <span style={{ width: isTablet ? 38 : 32, height: isTablet ? 38 : 32, borderRadius: K.rSm, background: (catObj?.color || K.accent) + "16", display: "flex", alignItems: "center", justifyContent: "center", fontSize: isTablet ? 19 : 16, flexShrink: 0 }}>{displayIcon}</span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
-                    <span style={{ fontSize: isTablet ? 16 : 13.5, fontWeight: 600, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{T2(secDisplayName)}</span>
+                    <span className="kh-stname" style={{ fontSize: isTablet ? 16 : 13.5, fontWeight: 600, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{T2(secDisplayName)}</span>
                     {secSpecials.length > 0 && <KPill toneName="danger" size="sm">🚫 {secSpecials.length}</KPill>}
                   </div>
                   {/* Two stages, stated separately. "0 ready of 4" alone made
