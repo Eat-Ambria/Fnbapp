@@ -1,7 +1,11 @@
-# QA Testing — UI updates (17–18 Dec 2026)
+# QA Testing — updates of 17–18 Dec 2026
 
 **App:** Ambria FnB Operations — https://Eat-Ambria.github.io/Fnbapp/
-**What changed:** look, layout and sizing only. No business logic, data or permissions changed, and no button or option was removed. If anything *behaves* differently from before (saves something different, a button is missing, a number is wrong), report it as a bug.
+
+This round has two kinds of change:
+
+- **Sections 1–5: UI only.** Look, layout and sizing changed; no business logic, data or permissions changed, and no button or option was removed. If anything *behaves* differently from before (saves something different, a button is missing, a number is wrong), report it as a bug.
+- **Section 6: behaviour fixes** (Day Sheet print, Reports and Analysis, LMS badge, dish merge, data loading). These *are* meant to change results. Check the new result is correct.
 
 ## Before you start
 
@@ -97,6 +101,62 @@ Used in **Dashboard (Dishes with no SOP)**, **Dish Library**, **Menu Builder** a
 - Yellow/green notice banners anywhere in the app: on a phone, heading should sit above the message (no "|" divider).
 - Hindi language: switch to Hindi and glance at the changed screens. Some new labels may still show in English. That is known, so only report anything that breaks the layout.
 
+---
+
+## 6. Behaviour fixes (17 Dec)
+
+### 6a. Kitchen Day Sheet — a dish in two sections prints under both
+
+Where: **Kitchen Hub → Planning** → pick a date → **Download Day Sheet**.
+
+| # | Check | Expected |
+|---|---|---|
+| 6.1 | A function where one dish is placed in **two sections** in Menu Builder (e.g. both "Pan Asian Snacks" and "Assembly Menu") | The dish prints under **both** section headings. Before, it printed under only one. |
+| 6.2 | A normal function (each dish in one section) | Prints exactly as before: same sections, same order, nothing doubled. |
+| 6.3 | Long menus | Pages still break cleanly; no section is cut off or lost between pages. |
+
+### 6b. Kitchen Day Sheet — no duplicate heading for an extra (ad hoc) dish
+
+| # | Check | Expected |
+|---|---|---|
+| 6.4 | A function whose package has a section (e.g. **Chaat Station**) and an extra dish added to that same section that is not in the package (e.g. "Dahi Bhalla") | One **Chaat Station** heading containing all its dishes. Before, a second "Chaat Station" heading appeared lower down (e.g. after "Assembly Menu"). Known example: the Dec 23 Luxury Veg function. |
+
+### 6c. Reports and Analysis — LMS duplicates no longer double-counted
+
+Where: **Menu Packages → Reports and Analysis** (admin only).
+
+| # | Check | Expected |
+|---|---|---|
+| 6.5 | Function and plate counts for a period | Each real function counted once. Before, an LMS sync could insert the same function twice and inflate the counts. |
+| 6.6 | Same contract with two **different sessions** (e.g. lunch + dinner) | Both still counted (they are genuinely separate functions). |
+| 6.7 | Manually created (non-LMS) functions | Still counted as before. |
+
+This is a display fix only: the duplicate rows still exist in the functions list. It does not delete anything.
+
+### 6d. Dashboard — "LMS" badge in the day popup
+
+| # | Check | Expected |
+|---|---|---|
+| 6.8 | Calendar → click/tap a day (laptop panel and phone sheet) | Functions that came from LMS show a small **LMS** badge; manually created ones show none. Same badge as in Today's events / upcoming list. Useful when the same guest appears twice to tell which row is the manual one before deleting. |
+
+### 6e. Dish Library — merging duplicate dishes
+
+Where: **Dish Library → Find duplicates → Merge**. This needs a database update that the developer applies by hand, so **confirm with the developer before testing**. **Use test dishes only**, because a merge changes real data.
+
+| # | Check | Expected |
+|---|---|---|
+| 6.9 | Merge two test dishes where the source dish is used on a function that does not yet have the target dish | Merge succeeds. Before, it failed with an error mentioning "violates foreign key constraint". The function's menu now shows the target dish in the same section. |
+
+If you still see the "foreign key constraint" error, report it to the developer. It most likely means the database update has not been applied yet.
+
+### 6f. Data loading (background fix, nothing visible)
+
+| # | Check | Expected |
+|---|---|---|
+| 6.10 | Dashboard totals (Events this month, FY total), calendar, Booked Functions list | All functions load; counts match what you expect; no function missing or shown twice after a reload. Reload 2–3 times and compare. |
+
+---
+
 ## Sign-off
 
 | Area | Phone | Laptop | Tester | Date | Notes |
@@ -106,3 +166,8 @@ Used in **Dashboard (Dishes with no SOP)**, **Dish Library**, **Menu Builder** a
 | 3. Menu editor | ☐ | ☐ | | | |
 | 4. Map dish window | ☐ | ☐ | | | |
 | 5. Regression | ☐ | ☐ | | | |
+| 6a–b. Day Sheet print | — | ☐ | | | |
+| 6c. Reports | ☐ | ☐ | | | |
+| 6d. LMS badge | ☐ | ☐ | | | |
+| 6e. Dish merge | — | ☐ | | | |
+| 6f. Data loading | ☐ | ☐ | | | |
