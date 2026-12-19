@@ -35,6 +35,46 @@ export var MANPOWER_COUNTERS = [
   { key: 'other', label: 'Other' },
 ];
 
+// 'conti' is deliberately base-less — it shares 'chinese's own base crew (see
+// chinese_conti_base below): it's really ONE team covering both counters'
+// snacks, with each counter's own trigger rules (Dimsum/Sushi/... for
+// chinese, Pizza for conti) adding counter-specific extra hands on top of
+// that one shared base. Reading row.conti.total alone therefore under-counts
+// the real headcount responsible for continental snacks by the size of that
+// shared base — harmless on the Manpower Plan table (chinese/conti sit side
+// by side there, so the shared-base convention is already visible), but a
+// real bug for a Day Sheet badge (a kitchen-floor reader only ever sees ONE
+// Day Sheet page at a time — see effectiveCellFor below, DayDishSheetPrint.jsx's
+// own badge is the first caller that actually needed this).
+export var COUNTER_BORROWS_BASE_FROM = { conti: 'chinese' };
+
+// The REAL headcount + breakdown responsible for `counterKey`, folding in any
+// base crew it borrows from another counter per COUNTER_BORROWS_BASE_FROM.
+// Each folded-in entry is marked `borrowed:true, borrowedFrom:<counterKey>`
+// so a caller can flag it as a crew SHARED with that other counter, not
+// headcount exclusive to this one. A counter with nothing to borrow (or
+// whose lender has no base entries this function) returns its own cell
+// unchanged — never fabricates a borrowed entry that isn't really there.
+export function effectiveCellFor(row, counterKey) {
+  var cell = (row && row[counterKey]) || { total: 0, breakdown: [] };
+  var lendKey = COUNTER_BORROWS_BASE_FROM[counterKey];
+  var lendCell = lendKey && row && row[lendKey];
+  if (!lendCell) return cell;
+  var baseEntries = (lendCell.breakdown || []).filter(function (b) { return b.kind === 'base'; });
+  if (!baseEntries.length) return cell;
+  var baseTotal = baseEntries.reduce(function (s, b) { return s + (+b.headcount || 0); }, 0);
+  var borrowed = baseEntries.map(function (b) { return Object.assign({}, b, { borrowed: true, borrowedFrom: lendKey }); });
+  return { total: cell.total + baseTotal, breakdown: borrowed.concat(cell.breakdown) };
+}
+
+// Which OTHER counters borrow their base from `counterKey` (the reverse of
+// COUNTER_BORROWS_BASE_FROM) — e.g. ['conti'] for 'chinese'. Lets a caller
+// note, on the LENDING counter's own badge, that this same crew is also
+// responsible for another counter's base work shown elsewhere.
+export function countersBorrowingFrom(counterKey) {
+  return Object.keys(COUNTER_BORROWS_BASE_FROM).filter(function (k) { return COUNTER_BORROWS_BASE_FROM[k] === counterKey; });
+}
+
 // Counters that take a pax-tier BASE crew (via kitchen_manpower_base_rules).
 // Conti deliberately has no base of its own — it shares Chinese's base crew.
 // Indian Curry/Indian Sweet/Chaat have no base at all — purely dish/count

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeManpowerRow, setLabelFor, fruitVarietyShort } from './manpowerPlan.js';
+import { computeManpowerRow, setLabelFor, fruitVarietyShort, effectiveCellFor, countersBorrowingFrom } from './manpowerPlan.js';
 
 // A tiny fake catalogue: dish name -> section names (ANY membership, same
 // shape sectionIdsFor would resolve in the real app, just pre-baked here so
@@ -194,6 +194,42 @@ describe('computeManpowerRow', () => {
     expect(r.indian_sweet.total).toBe(1 + 1 + 2 + 2 + 2); // jalebi+halwa+ghewar+tillakulfi+doodhkikadhai
     expect(r.chaat.total).toBe(11); // 11 named chaat dishes above
     expect(r.other.total).toBe(3); // fruit_base(325) -- no fruit dish listed in this fixture, variety stays empty
+  });
+});
+
+describe('effectiveCellFor / countersBorrowingFrom', () => {
+  it('folds chinese_conti_base into conti, marked as borrowed', () => {
+    const r = computeManpowerRow({
+      dishNames: ['Pizza'], sectionsForDish,
+      baseRules: BASE_RULES,
+      triggerRules: [rule('conti', 'Pizza', 'dish_pattern', 'pizza', 1)],
+      pax: 325,
+    });
+    expect(r.conti.total).toBe(1); // own column alone under-counts -- no base of its own
+    const eff = effectiveCellFor(r, 'conti');
+    expect(eff.total).toBe(2 + 1); // chinese_conti_base(2, shared) + pizza(1)
+    const borrowed = eff.breakdown.filter(b => b.borrowed);
+    expect(borrowed).toHaveLength(1);
+    expect(borrowed[0].borrowedFrom).toBe('chinese');
+    expect(borrowed[0].headcount).toBe(2);
+  });
+
+  it('leaves a non-borrowing counter (and chinese itself) unchanged', () => {
+    const r = computeManpowerRow({ dishNames: [], sectionsForDish, baseRules: BASE_RULES, triggerRules: [], pax: 325 });
+    expect(effectiveCellFor(r, 'chinese')).toEqual(r.chinese);
+    expect(effectiveCellFor(r, 'tandoor')).toEqual(r.tandoor);
+  });
+
+  it('does not fabricate a borrowed entry when the lender has no base this function', () => {
+    const r = computeManpowerRow({ dishNames: [], sectionsForDish, baseRules: {}, triggerRules: [], pax: 325 });
+    expect(r.chinese.total).toBe(0);
+    expect(effectiveCellFor(r, 'conti')).toEqual(r.conti);
+  });
+
+  it('countersBorrowingFrom reports the reverse mapping', () => {
+    expect(countersBorrowingFrom('chinese')).toEqual(['conti']);
+    expect(countersBorrowingFrom('conti')).toEqual([]);
+    expect(countersBorrowingFrom('tandoor')).toEqual([]);
   });
 });
 

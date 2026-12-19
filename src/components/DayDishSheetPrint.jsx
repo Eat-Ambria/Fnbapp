@@ -16,7 +16,7 @@ import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import { formatSectionTiming, resolveTimingField } from "../lib/sectionTimingMap.js";
-import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { MANPOWER_COUNTERS, effectiveCellFor, countersBorrowingFrom } from "../lib/manpowerPlan.js";
 import { useManpowerPlanData, breakdownText } from "../utils/useManpowerPlanData.js";
 import { ManpowerSummaryTable } from "./ManpowerSummaryTable.jsx";
 
@@ -516,6 +516,15 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               {(orderedGroups || []).map(function (g, gi) {
                 var counterKey = g.cat.manpowerCounter;
                 var counterMeta = counterKey ? MANPOWER_COUNTERS.filter(function (c) { return c.key === counterKey; })[0] : null;
+                // Counters that borrow THIS one's base crew (e.g. 'conti'
+                // borrows 'chinese's — see manpowerPlan.js's
+                // COUNTER_BORROWS_BASE_FROM) — a reader on THIS page needs to
+                // know their crew's base headcount is also responsible for
+                // that other counter's work, shown on a different Day Sheet
+                // page, not idle/available elsewhere.
+                var lentToCounters = counterKey ? countersBorrowingFrom(counterKey).map(function (k) {
+                  return (MANPOWER_COUNTERS.filter(function (c) { return c.key === k; })[0] || { label: k }).label;
+                }) : [];
                 var chunks = chunkFnEntries(fnEntriesFor(g), gi === 0, counterMeta ? MANPOWER_BADGE_PX : 0);
                 return chunks.map(function (chunk, ci) {
                   // Always just gi===0 && ci===0 — every group is guaranteed
@@ -552,8 +561,40 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                             // Counter" mapping for where counterKey comes
                             // from, and MANPOWER_BADGE_PX's own comment for
                             // why this never shows for an unmapped section.
-                            var cell = (mpRowsByEvent[ev.id] && mpRowsByEvent[ev.id][counterKey]) || { total: 0, breakdown: [] };
-                            var bd = (cell.breakdown || []).map(breakdownText).join(", ");
+                            // effectiveCellFor (not a raw row lookup) folds in
+                            // any base crew this counter borrows from another
+                            // (conti <- chinese) — see that function's own
+                            // comment for why reading the raw cell alone
+                            // under-counts a borrowing counter's real
+                            // headcount.
+                            var cell = effectiveCellFor(mpRowsByEvent[ev.id] || {}, counterKey);
+                            var bdParts = (cell.breakdown || []).map(function (b) {
+                              // b.borrowed entries already carry their own
+                              // label (e.g. "2 Chinese snacks crew") — that
+                              // alone tells a Conti-page reader which crew
+                              // this is; "(shared)" just flags it's not
+                              // Conti-exclusive headcount, without repeating
+                              // the lender's name the label already gives.
+                              var txt = breakdownText(b);
+                              return b.borrowed ? txt + " " + PT("(shared)") : txt;
+                            });
+                            // On the LENDING page (e.g. Chinese), nothing in
+                            // its own breakdown otherwise says this same crew
+                            // also covers another counter's work shown on a
+                            // different Day Sheet page — one compact "+Conti"
+                            // item flags that, instead of a longer sentence
+                            // that risks overflowing this single-line badge.
+                            // Gated on THIS function's own cell actually
+                            // having a nonzero base entry (not just on
+                            // lentToCounters being structurally non-empty) —
+                            // a small/base-less function can have its base
+                            // rule return 0 staff (or be unconfigured
+                            // entirely), in which case there's no shared crew
+                            // to flag for THIS function, however the page as
+                            // a whole is set up.
+                            var hasShareableBase = (cell.breakdown || []).some(function (b) { return b.kind === 'base' && (+b.headcount || 0) > 0; });
+                            if (lentToCounters.length && hasShareableBase) bdParts.push("+" + lentToCounters.map(PT).join("/"));
+                            var bd = bdParts.join(", ");
                             return (
                               <div style={{ display: "flex", border: "1px solid #000", marginBottom: 5 }}>
                                 <div style={{ padding: "2px 8px", borderRight: bd ? "1px solid #000" : "none", textAlign: "center", flexShrink: 0 }}>
@@ -561,7 +602,15 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                   <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".3px", color: "#555", textTransform: "uppercase", whiteSpace: "nowrap" }}>{PT(counterMeta.label)}</div>
                                 </div>
                                 {bd && (
-                                  <div style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center" }}>{bd}</div>
+                                  // Forced to a single line (ellipsis, not wrap) —
+                                  // same defensive reasoning as the group-heading
+                                  // timing text below: a wrapped 2nd line here
+                                  // would silently bust MANPOWER_BADGE_PX's fixed
+                                  // per-function cost and reopen this file's own
+                                  // documented "function spills onto an unmarked
+                                  // continuation page" bug. title= keeps the full
+                                  // text available on hover/inspection.
+                                  <div title={bd} style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bd}</div>
                                 )}
                               </div>
                             );
