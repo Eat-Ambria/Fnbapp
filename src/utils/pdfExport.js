@@ -133,19 +133,36 @@ async function buildPdf(pageItems, defaultOrientation, pageSize, marginMm, fitTo
   return doc;
 }
 
-async function deliverPdf(doc, filename) {
+async function deliverPdf(doc, filename, previewWindow) {
   var blob = doc.output('blob');
   if (typeof navigator !== 'undefined' && navigator.canShare && typeof File !== 'undefined') {
     try {
       var file = new File([blob], filename, { type: 'application/pdf' });
       if (navigator.canShare({ files: [file] })) {
+        if (previewWindow && !previewWindow.closed) previewWindow.close();
         await navigator.share({ files: [file], title: filename });
         return;
       }
     } catch (e) {
       // AbortError = user dismissed the share sheet — respect that, don't
       // also pop a second delivery attempt right behind it.
-      if (e && e.name === 'AbortError') return;
+      if (e && e.name === 'AbortError') { if (previewWindow && !previewWindow.closed) previewWindow.close(); return; }
+    }
+  }
+  // Prefer showing the PDF in a new tab over silently downloading it — most
+  // browsers render a PDF inline with their own Print/zoom/save controls,
+  // which is the closest thing to a real print-preview dialog once
+  // window.print() itself can't be trusted (see DayDishSheetPrint.jsx's own
+  // comment on why). `previewWindow` was opened SYNCHRONOUSLY back in
+  // exportPrintNodesToPdf, before any await — reused here rather than a
+  // fresh window.open(), which popup blockers would swallow this late
+  // (after several awaits already let the event loop turn over).
+  if (previewWindow && !previewWindow.closed) {
+    try {
+      previewWindow.location.href = URL.createObjectURL(blob);
+      return;
+    } catch (e) {
+      // fall through to the forced-download fallback below
     }
   }
   var dataUrl = doc.output('dataurlstring');
@@ -164,6 +181,18 @@ async function exportPrintNodesToPdf(pageNodes, opts) {
   var pageSize = opts.pageSize || 'a4';
   var marginMm = opts.marginMm != null ? opts.marginMm : 10;
   var filename = opts.filename || 'print.pdf';
+  // Opened SYNCHRONOUSLY, before any await below, so it's still a direct
+  // response to the click that invoked us — popup blockers allow that, but
+  // would block a window.open() called once the PDF is actually ready
+  // (several awaits later, by which point the event loop has turned over
+  // and the browser no longer treats it as gesture-initiated).
+  var previewWindow = null;
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    try { previewWindow = window.open('', '_blank'); } catch (e) { previewWindow = null; }
+    if (previewWindow) {
+      try { previewWindow.document.write('<title>Generating PDF…</title><body style="font-family:system-ui,sans-serif;padding:48px;color:#666">Generating PDF…</body>'); } catch (e) {}
+    }
+  }
   // Each item is either a bare node (uses `orientation` above) or
   // {node, orientation} for a page that needs a different one — filter on
   // the actual node either way, not the wrapper object itself (a
@@ -173,9 +202,12 @@ async function exportPrintNodesToPdf(pageNodes, opts) {
     var n = (item && typeof item === 'object' && 'node' in item) ? item.node : item;
     return !!n;
   });
-  if (items.length === 0) throw new Error('Nothing to export — no content node found.');
+  if (items.length === 0) {
+    if (previewWindow && !previewWindow.closed) previewWindow.close();
+    throw new Error('Nothing to export — no content node found.');
+  }
   var doc = await buildPdf(items, orientation, pageSize, marginMm, !!opts.fitToOnePage);
-  await deliverPdf(doc, filename);
+  await deliverPdf(doc, filename, previewWindow);
 }
 
 export { exportPrintNodesToPdf };
