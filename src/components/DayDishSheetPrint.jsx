@@ -18,7 +18,6 @@ import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import { formatSectionTiming, resolveTimingField } from "../lib/sectionTimingMap.js";
 import { MANPOWER_COUNTERS, effectiveCellFor, countersBorrowingFrom } from "../lib/manpowerPlan.js";
 import { useManpowerPlanData, breakdownText } from "../utils/useManpowerPlanData.js";
-import { ManpowerSummaryTable } from "./ManpowerSummaryTable.jsx";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -100,28 +99,20 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   var [pdfBusy, setPdfBusy] = React.useState(false);
   function handlePrintClick() {
     if (loading || mpLoading || mpLoadError) return;
-    var landscapePages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page-landscape'));
-    // Live-tested: a named @page + the `page` CSS property (switching just
-    // the appended Manpower Summary page to landscape — see the
-    // dds-landscape-page comment above) does NOT reliably flip orientation
-    // through window.print() in this app's actual print context, even
-    // outside the already-documented isLandscapePrintUnreliable() device
-    // class (an installed Android PWA — see that function's own comment).
-    // Rather than ship a document whose one landscape page can silently
-    // print portrait-squeezed with no warning, route through the
-    // fully jsPDF-controlled PDF-export path (verified to mix per-page
-    // orientation correctly) on EVERY device whenever this document
-    // actually has a landscape page — not only the previously-flagged
-    // ones. A day with no landscape page at all (no functions that day, so
-    // no summary renders) still goes through the plain window.print() path,
-    // unaffected.
-    if (landscapePages.length === 0 && !isIOSPrintBlocked()) { window.print(); return; }
+    // This view is portrait-only (the landscape Manpower Summary page that
+    // used to be appended here was dropped specifically so this could go
+    // back to a plain window.print() — see the "why can't it just open the
+    // dialog" request this replaced: routing everything through the
+    // jsPDF-controlled PDF-export path, just to correctly mix in one
+    // landscape page, meant giving up the native print-preview dialog on
+    // every device for it. Only iOS running as an installed Home Screen app
+    // still needs the PDF fallback, since window.print() is unfixably
+    // broken there regardless of orientation (see isIOSPrintBlocked).
+    if (!isIOSPrintBlocked()) { window.print(); return; }
     var portraitPages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page'));
-    if (portraitPages.length === 0 && landscapePages.length === 0) { alert(T2("Nothing to print yet.")); return; }
-    var items = portraitPages.map(function (n) { return { node: n, orientation: 'portrait' }; })
-      .concat(landscapePages.map(function (n) { return { node: n, orientation: 'landscape' }; }));
+    if (portraitPages.length === 0) { alert(T2("Nothing to print yet.")); return; }
     setPdfBusy(true);
-    exportPrintNodesToPdf(items, { filename: 'day-sheet-' + date + '.pdf', orientation: 'portrait' })
+    exportPrintNodesToPdf(portraitPages, { filename: 'day-sheet-' + date + '.pdf', orientation: 'portrait' })
       .catch(function () { alert(T2("Couldn't generate the PDF. Please try again.")); })
       .then(function () { setPdfBusy(false); });
   }
@@ -181,24 +172,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // doesn't paginate correctly for print without this).
   return createPortal(
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      {/* dds-landscape-page: the one appended Manpower Summary page below.
-          The @page dds-landscape / `page` property pair is a best-effort
-          hint only — a named-page CSS switch works in an isolated test
-          page, but live-tested against this exact view it did NOT reliably
-          flip orientation through window.print() (print-to-PDF still came
-          back all-portrait). Combined with isLandscapePrintUnreliable's own
-          already-documented live failure (an installed Android PWA's print
-          hand-off ignoring a landscape @page rule entirely — this project's
-          own kitchen tablets, ManpowerPlanPrint.jsx hit it first), the
-          app's own Print button below deliberately NEVER calls window.print()
-          while this page exists — it always routes through the fully
-          jsPDF-controlled PDF-export path instead (verified to mix per-page
-          orientation correctly), on every device, not only the flagged
-          ones. This CSS is left in only as an inert fallback for someone
-          who prints via the browser's own Ctrl+P instead of this view's
-          Print button — harmless if ignored, a bonus if some browser
-          happens to honor it. */}
-      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @page dds-landscape { size: A4 landscape; margin: 8mm; } .dds-landscape-page { page: dds-landscape; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
           <button onClick={function () { setPrintLang("en"); }}
@@ -677,24 +651,6 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
         })()}
       </div>
 
-      {/* Appended Manpower Summary — the full per-counter breakdown + footer
-          totals (Total/Others/Salaried/Casual Needed), as its own LANDSCAPE
-          page(s) at the end of this SAME print job, so the kitchen gets
-          both documents' data from one print/PDF instead of two. Kept as a
-          sibling of the maxWidth:880 portrait wrapper above (not nested
-          inside it) — a wide table constrained to portrait-page width would
-          defeat the point of printing it landscape in the first place. Not
-          gated on `loading` (the dish-grouping data) since this table needs
-          none of that — only on the manpower hook's own readiness, same
-          invariant as the per-function badges above: never show it assembled
-          from incomplete or errored data. */}
-      {!mpLoading && !mpLoadError && (dateEvs || []).length > 0 && (
-        <div className="dds-pdf-page-landscape dds-landscape-page" style={{ breakBefore: "page", maxWidth: 1050, margin: "20px auto 0" }}>
-          <ManpowerSummaryTable dateEvs={dateEvs} dateLabel={dateLabel} rowsByEvent={mpRowsByEvent}
-            dayTotal={mp.dayTotal} columnTotals={mp.columnTotals} casualNeeded={mp.casualNeeded}
-            totalCasualNeeded={mp.totalCasualNeeded} dayAdjustments={mp.dayAdjustments} T2={T2} />
-        </div>
-      )}
     </div>,
     document.body
   );
