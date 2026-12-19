@@ -23,7 +23,18 @@ const SCREEN_PERMISSIONS_DEFAULT = {
                   // granted individually — exposed as their own toggles in
                   // Access Manager instead of bundled into the one Kitchen Hub
                   // on/off switch above.
-                  subTabs:["kitchen.planning_view","kitchen.analytics_view"]},
+                  subTabs:["kitchen.planning_view","kitchen.analytics_view"],
+                  // Addressable sub-tab units for the granular view/edit
+                  // permission system (role.subAccess / staff.sub_access) —
+                  // distinct from the legacy `subTabs` perm-id list above.
+                  // `key` MUST equal the component's own tab `v` value.
+                  tabs:[
+                    {key:"today",     label:"Event Day", levels:["edit"]},
+                    {key:"d1",        label:"Prep Day",   levels:["edit"]},
+                    {key:"sops",      label:"SOPs",       levels:["view","edit"]},
+                    {key:"planning",  label:"Planning",   levels:["view","edit"]},
+                    {key:"analytics", label:"Analytics",  levels:["view"]},
+                  ]},
   function_plans: {label:"Function Plans",      icon:"📄", perms:[{id:"function_plans.view",type:"view",label:"View function plans"}]},
   // Used to be a Kitchen Hub sub-tab (always on for section tablets, no
   // separate toggle) — moved out to its own screen/permission so it can be
@@ -32,18 +43,53 @@ const SCREEN_PERMISSIONS_DEFAULT = {
   // regardless (canAccessScreen's role==='admin' bypass), everyone else needs
   // it granted explicitly via Access Manager.
   production_closing: {label:"Closing",         icon:"✅", perms:[{id:"production_closing.view",type:"view",label:"View Closing"}]},
-  menus:          {label:"Menu Packages",       icon:"📜", perms:[{id:"menus.view",type:"view",label:"View menus"}]},
-  transport:      {label:"Transport",           icon:"🚛", group:"OPERATIONS", perms:[{id:"transport.view",type:"view",label:"View dispatch"},{id:"transport.dispatch",type:"action",label:"Mark dispatch"},{id:"transport.temp_log",type:"action",label:"Log fridge temp"},{id:"transport.loading_check",type:"action",label:"Loading checklist"}]},
-  store:          {label:"Store & Inventory",   icon:"📦", group:"OPERATIONS", perms:[{id:"store.view",type:"view",label:"View inventory"},{id:"store.issue",type:"action",label:"Issue items"},{id:"store.receive",type:"action",label:"Receive items"},{id:"store.barcode_scan",type:"action",label:"Scan barcodes"},{id:"store.smart_issue",type:"action",label:"Smart issue"},{id:"store.edit_stock",type:"action",label:"Edit stock levels"}]},
+  menus:          {label:"Menu Packages",       icon:"📜", perms:[{id:"menus.view",type:"view",label:"View menus"}],
+                  // "packages" stays name-locked to Kanishk/Pratik in
+                  // MenuPackagesView.jsx regardless of any custom grant here.
+                  tabs:[
+                    {key:"packages", label:"Packages",             levels:["edit"]},
+                    {key:"library",  label:"Dish library",         levels:["view","edit"]},
+                    {key:"pricing",  label:"Pricing",               levels:["view","edit"]},
+                    {key:"reports",  label:"Reports and Analysis",  levels:["view"]},
+                  ]},
+  transport:      {label:"Transport",           icon:"🚛", group:"OPERATIONS", perms:[{id:"transport.view",type:"view",label:"View dispatch"},{id:"transport.dispatch",type:"action",label:"Mark dispatch"},{id:"transport.temp_log",type:"action",label:"Log fridge temp"},{id:"transport.loading_check",type:"action",label:"Loading checklist"}],
+                  tabs:[
+                    {key:"todayplan", label:"Today's Plan", levels:["view","edit"]},
+                    {key:"fleet",     label:"Fleet",        levels:["view","edit"]},
+                  ]},
+  store:          {label:"Store & Inventory",   icon:"📦", group:"OPERATIONS", perms:[{id:"store.view",type:"view",label:"View inventory"},{id:"store.issue",type:"action",label:"Issue items"},{id:"store.receive",type:"action",label:"Receive items"},{id:"store.barcode_scan",type:"action",label:"Scan barcodes"},{id:"store.smart_issue",type:"action",label:"Smart issue"},{id:"store.edit_stock",type:"action",label:"Edit stock levels"}],
+                  tabs:[
+                    {key:"inventory",    label:"Inventory",     levels:["view","edit"]},
+                    {key:"requirements", label:"Requirements",  levels:["view","edit"]},
+                    {key:"orderlists",   label:"Order Lists",   levels:["view","edit"]},
+                    {key:"ingmap",       label:"Ingredient Map",levels:["view","edit"]},
+                  ]},
   dept_service:   {label:"Service Ops",         icon:"🍽", group:"OPERATIONS", perms:[{id:"dept_service.view",type:"view",label:"View service"},{id:"dept_service.check",type:"action",label:"Complete checklist"}]},
   dept_crockery:  {label:"Crockery Ops",        icon:"🍶", group:"OPERATIONS", perms:[{id:"dept_crockery.view",type:"view",label:"View crockery"},{id:"dept_crockery.check",type:"action",label:"Complete checklist"}]},
-  dept_beverages: {label:"Beverages Ops",       icon:"🥤", group:"OPERATIONS", perms:[{id:"dept_beverages.view",type:"view",label:"View beverages"},{id:"dept_beverages.check",type:"action",label:"Complete checklist"}]},
-  dept_fruits:    {label:"Fruits Ops",          icon:"🍓", group:"OPERATIONS", perms:[{id:"dept_fruits.view",type:"view",label:"View fruits"},{id:"dept_fruits.check",type:"action",label:"Complete checklist"}]},
+  dept_beverages: {label:"Beverages Ops",       icon:"🥤", group:"OPERATIONS", perms:[{id:"dept_beverages.view",type:"view",label:"View beverages"},{id:"dept_beverages.check",type:"action",label:"Complete checklist"}],
+                  tabs:[
+                    {key:"store_req", label:"Store Requirement", levels:["view","edit"]},
+                    {key:"live_prep", label:"Live Prep",          levels:["view","edit"]},
+                    {key:"menu",      label:"Menu",               levels:["view","edit"]},
+                  ]},
+  dept_fruits:    {label:"Fruits Ops",          icon:"🍓", group:"OPERATIONS", perms:[{id:"dept_fruits.view",type:"view",label:"View fruits"},{id:"dept_fruits.check",type:"action",label:"Complete checklist"}],
+                  tabs:[
+                    {key:"store_req", label:"Store Requirement", levels:["view","edit"]},
+                    {key:"live_prep", label:"Live Prep",          levels:["view","edit"]},
+                    {key:"menu",      label:"Menu",               levels:["view","edit"]},
+                  ]},
   dept_odc:       {label:"ODC Operations",      icon:"🏕", group:"OPERATIONS", perms:[{id:"dept_odc.view",type:"view",label:"View ODC"},{id:"dept_odc.check",type:"action",label:"Complete checklist"}]},
   proposals:        {label:"Proposals",           icon:"📝", group:"SALES", perms:[{id:"proposals.view",type:"view",label:"View proposals"},{id:"proposals.create",type:"action",label:"Create proposal"},{id:"proposals.edit",type:"action",label:"Edit own proposals"},{id:"proposals.delete",type:"action",label:"Delete own proposals"},{id:"proposals.view_all",type:"action",label:"View all reps' proposals"},{id:"proposals.convert",type:"action",label:"Convert won to booking"}]},
   sales_catalogue:  {label:"Sales Catalogue",     icon:"🏷️", group:"SALES", perms:[{id:"sales_catalogue.view",type:"view",label:"View sales catalogue"},{id:"sales_catalogue.edit",type:"action",label:"Edit item meta/images"}]},
   booked_functions: {label:"Booked Functions",    icon:"📅", group:"SALES", perms:[{id:"booked_functions.view",type:"view",label:"View booked functions"},{id:"booked_functions.edit_menu",type:"action",label:"Edit menu/service items"}]},
-  team:           {label:"Team",                icon:"👥", group:"MANAGEMENT", perms:[{id:"team.view",type:"view",label:"View staff list"}]},
+  team:           {label:"Team",                icon:"👥", group:"MANAGEMENT", perms:[{id:"team.view",type:"view",label:"View staff list"}],
+                  tabs:[
+                    {key:"chefs",     label:"Chefs & Staff",  levels:["view","edit"]},
+                    {key:"directory", label:"Directory",      levels:["view","edit"]},
+                  ]},
+  // Deliberately NEVER given a `tabs` registry: its own Roles sub-tab can
+  // grant arbitrary access, so a partial grant here would itself be a
+  // privilege-escalation path. Screen-level on/off only.
   access:         {label:"Access Manager",      icon:"🔐", group:"MANAGEMENT", perms:[{id:"access.view",type:"view",label:"View staff list"},{id:"access.add",type:"action",label:"Add staff"},{id:"access.edit",type:"action",label:"Edit staff"},{id:"access.delete",type:"action",label:"Delete staff"},{id:"access.perms",type:"action",label:"Change permissions"},{id:"access.bulk_ops",type:"action",label:"Bulk operations"}]},
   logs:           {label:"Activity Log",        icon:"📋", group:"MANAGEMENT", perms:[{id:"logs.view",type:"view",label:"View activity log"}]},
 };
@@ -141,7 +187,11 @@ const PRESET_ROLES_DEFAULT = {
     label: "Admin — Full Access",
     icon: "👑",
     tier: 4,
-    screens: ["dashboard","kitchen","store","team","transport","menus","access","dept_service","dept_crockery","dept_beverages","dept_fruits","dept_odc","proposals","sales_catalogue","booked_functions"],
+    // Every screen — kept in sync with the 20261219000000_role_sub_access.sql
+    // migration's one-time fix to the live DB row. Needs every key because
+    // canAccessScreen no longer bypasses role==='admin' unconditionally (see
+    // isSuperAdmin); only the hard-coded PRATIK break-glass account does.
+    screens: ["dashboard","kitchen","function_plans","production_closing","menus","transport","store","dept_service","dept_crockery","dept_beverages","dept_fruits","dept_odc","proposals","sales_catalogue","booked_functions","team","access","logs"],
     elevated: [],
   },
   head_chef: {
@@ -214,12 +264,18 @@ function hydratePermissions(roleDefRows) {
   if (!Array.isArray(roleDefRows)) return;
   roleDefRows.forEach(r => {
     if (!r || !r.role_key) return;
+    const screens = Array.isArray(r.screens) ? r.screens : [];
+    const subAccess = normalizeSubAccess(r.sub_access);
+    // A screen granted full access through `screens` ignores any sub_access
+    // entry for that same screen — full always wins.
+    screens.forEach(sid => { delete subAccess[sid]; });
     PRESET_ROLES[r.role_key] = {
       label: r.label || r.role_key,
       icon: r.icon || null,
       tier: r.tier != null ? r.tier : 2,
-      screens: Array.isArray(r.screens) ? r.screens : [],
+      screens,
       elevated: Array.isArray(r.elevated) ? r.elevated : [],
+      subAccess,
       isBuiltin: !!r.is_builtin,
     };
   });
@@ -233,9 +289,55 @@ function deleteRoleDefinition(roleKey) { delete PRESET_ROLES[roleKey]; }
 
 // ── CORE FUNCTIONS ──
 
+// A staff/currentUser record's id can show up under any of these keys
+// depending on where it was built (see App.jsx's own myId resolution at
+// syncStaff) — same precedence, so isSuperAdmin agrees with the rest of the
+// app about who a given user actually is.
+function getStaffId(user) {
+  return user && (user.staffListId || user.staff_id || user.id);
+}
+
+// The single break-glass account: always full access everywhere, no matter
+// what role_definitions/staff.sub_access say. This is what keeps a bad edit
+// to the (now fully editable) "admin" role from ever locking everyone out of
+// Access Manager with no way back in. Deliberately hard-coded, not
+// DB-driven — see MEMORY.md.
+function isSuperAdmin(user) {
+  return !!user && getStaffId(user) === "PRATIK";
+}
+
+// Validates/clamps a raw sub_access jsonb blob (from role_definitions or
+// staff) against each screen's registered `tabs` — drops unknown screens,
+// unknown tab keys, and levels a tab doesn't actually support (an "edit"
+// request on a view-only tab clamps down to "view"; a "view" request on an
+// edit-only tab is dropped outright, since allowing it would silently grant
+// more than the registry says that tab can even distinguish).
+function normalizeSubAccess(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(screenId => {
+    const sp = SCREEN_PERMISSIONS_DEFAULT[screenId];
+    const registry = sp && sp.tabs;
+    if (!registry || !registry.length) return;
+    const tabMap = raw[screenId];
+    if (!tabMap || typeof tabMap !== "object") return;
+    const kept = {};
+    registry.forEach(t => {
+      const lvl = tabMap[t.key];
+      if (lvl === "edit" && t.levels.includes("edit")) kept[t.key] = "edit";
+      else if (lvl === "edit" && t.levels.includes("view")) kept[t.key] = "view";
+      else if (lvl === "view" && t.levels.includes("view")) kept[t.key] = "view";
+      // any other value (including "view" on an edit-only tab) = no access
+    });
+    if (Object.keys(kept).length) out[screenId] = kept;
+  });
+  return out;
+}
+
 // Get the flat list of permission IDs a staff member effectively has
 function getEffectivePerms(staff) {
   if (!staff) return [];
+  if (isSuperAdmin(staff)) return Object.values(SCREEN_PERMISSIONS).flatMap(s => s.perms.map(p => p.id));
 
   // 1. Explicit permission array overrides everything (set via Access Manager)
   if (staff.permissions && staff.permissions.length > 0) return staff.permissions;
@@ -250,10 +352,13 @@ function getEffectivePerms(staff) {
     return perms.length > 0 ? perms : staff.custom_screens;
   }
 
-  // 3. Role-based: all perms for allowed screens + elevated actions
+  // 3. Role-based: all perms for allowed screens + elevated actions. Note
+  // this intentionally does NOT special-case role==='admin' any more — the
+  // admin role is just a normal (fully editable) role_definitions row now;
+  // its default screens list already includes every screen (see the
+  // 20261219000000_role_sub_access.sql migration), so this is behaviourally
+  // identical for an unedited admin.
   const role = staff.role || "staff";
-  if (role === "admin") return Object.values(SCREEN_PERMISSIONS).flatMap(s => s.perms.map(p => p.id));
-
   const pr = PRESET_ROLES[role] || PRESET_ROLES.staff;
   const perms = [];
   pr.screens.forEach(sid => {
@@ -268,44 +373,74 @@ function getEffectivePerms(staff) {
 // Check a single permission
 function hasPermission(staff, permId) {
   if (!staff) return true; // no auth = allow (pre-login state)
-  if (staff.role === "admin") return true;
+  if (isSuperAdmin(staff)) return true;
   return getEffectivePerms(staff).includes(permId);
 }
 
 const hasPerm = hasPermission;
 
-// Check if user can see a screen/tab
-function canAccessScreen(user, screenId) {
-  if (!user) return false;
-  if (user.role === "admin") return true;
+// Resolves a user's access to a screen to one of:
+//   {level:'none'}                      — not visible at all
+//   {level:'full', tabs:null}           — every sub-tab, full edit rights
+//   {level:'partial', tabs:{key:'view'|'edit', ...}}  — only the listed
+//     sub-tabs, each at its own level (a screen with no `tabs` registry can
+//     never resolve to 'partial' — normalizeSubAccess already drops entries
+//     for screens without one, so a 'partial' result only ever happens for
+//     a screen that has a registry to resolve sub-tabs against).
+// A per-staff sub_access entry for a screen ALWAYS wins for that screen when
+// present, whatever the role or legacy override would otherwise grant —
+// that's what lets one admin be dialed down below the shared "admin" role's
+// default without touching every other admin (see MEMORY.md).
+function getScreenAccess(user, screenId) {
+  if (!user) return { level: "none", tabs: null };
+  if (isSuperAdmin(user)) return { level: "full", tabs: null };
 
-  // A screen an admin has hidden via Manage Screens is off for everyone else,
-  // no matter what's otherwise granted — checked AFTER the admin bypass above,
-  // so hiding a screen (even "access" itself) can never lock an admin out of
-  // undoing it.
+  // A screen an admin has hidden via Manage Screens is off for everyone
+  // else, no matter what's otherwise granted — checked AFTER the super-admin
+  // bypass above, so hiding a screen (even "access" itself) can never lock
+  // the break-glass account out of undoing it.
   const hiddenSp = SCREEN_PERMISSIONS[screenId];
-  if (hiddenSp && hiddenSp.hidden) return false;
+  if (hiddenSp && hiddenSp.hidden) return { level: "none", tabs: null };
+
+  const staffOverride = normalizeSubAccess(user.sub_access)[screenId];
+  if (staffOverride) return { level: "partial", tabs: staffOverride };
 
   // 1. Explicit permission array — check if ANY perm for that screen is enabled
   if (user.permissions && user.permissions.length > 0) {
     const sp = SCREEN_PERMISSIONS[screenId];
-    if (!sp) return true; // unknown screen = allow
-    return sp.perms.some(p => user.permissions.includes(p.id));
+    if (!sp) return { level: "full", tabs: null }; // unknown screen = allow
+    return sp.perms.some(p => user.permissions.includes(p.id)) ? { level: "full", tabs: null } : { level: "none", tabs: null };
   }
 
   // 2. Custom screen whitelist (legacy)
   if (user.custom_screens && user.custom_screens.length > 0) {
-    return user.custom_screens.includes(screenId);
+    return user.custom_screens.includes(screenId) ? { level: "full", tabs: null } : { level: "none", tabs: null };
   }
 
-  // 3. Role-based
+  // 3. Role-based (admin included — see getEffectivePerms's note above)
   const pr = PRESET_ROLES[user.role || "staff"] || PRESET_ROLES.staff;
-  return pr.screens.includes(screenId);
+  if ((pr.screens || []).includes(screenId)) return { level: "full", tabs: null };
+  const rolePart = (pr.subAccess || {})[screenId];
+  return rolePart && Object.keys(rolePart).length ? { level: "partial", tabs: rolePart } : { level: "none", tabs: null };
+}
+
+// Check if user can see a screen/tab at all (full or partial)
+function canAccessScreen(user, screenId) {
+  return getScreenAccess(user, screenId).level !== "none";
+}
+
+// Resolves one specific sub-tab to 'full' (same as the whole screen being
+// full), 'edit', 'view' or 'none'. For a screen with no `tabs` registry this
+// only ever returns 'full' or 'none', mirroring canAccessScreen.
+function subTabLevel(user, screenId, tabKey) {
+  const acc = getScreenAccess(user, screenId);
+  if (acc.level === "full") return "full";
+  if (acc.level === "partial") return acc.tabs[tabKey] || "none";
+  return "none";
 }
 
 // ── HELPER: Get screens list for a role (used by Access Manager UI) ──
 function getScreensForRole(roleKey) {
-  if (roleKey === "admin") return Object.keys(SCREEN_PERMISSIONS);
   const pr = PRESET_ROLES[roleKey] || PRESET_ROLES.staff;
   return pr.screens || [];
 }
@@ -326,5 +461,5 @@ function permsFromScreens(screenIds) {
   return perms;
 }
 
-export { SCREEN_PERMISSIONS, SCREEN_PERMISSIONS_DEFAULT, NAV_ITEMS, PRESET_ROLES, PRESET_ROLES_DEFAULT, hydratePermissions, hydrateScreenDefinitions, setScreenDefinitions, setRoleDefinition, deleteRoleDefinition, getEffectivePerms, hasPermission, hasPerm, canAccessScreen, getScreensForRole, permsFromScreens };
+export { SCREEN_PERMISSIONS, SCREEN_PERMISSIONS_DEFAULT, NAV_ITEMS, PRESET_ROLES, PRESET_ROLES_DEFAULT, hydratePermissions, hydrateScreenDefinitions, setScreenDefinitions, setRoleDefinition, deleteRoleDefinition, getEffectivePerms, hasPermission, hasPerm, canAccessScreen, getScreensForRole, permsFromScreens, getStaffId, isSuperAdmin, normalizeSubAccess, getScreenAccess, subTabLevel };
 

@@ -1495,6 +1495,14 @@ export default function App() {
       is_active: data.is_active!==false, joining: data.joining||null,
       phone: data.phone||null, custom_screens: data.custom_screens||null,
       permissions: data.permissions||null,
+      // sub_access is NOT NULL (default '{}') in the DB, unlike the two
+      // columns above — '{}' here, never null, or every staff upsert that
+      // doesn't touch this field (a name/phone edit, say) would crash on the
+      // not-null constraint. Any save site that spreads an already-loaded
+      // staff record (e.g. AccessManager's `{...s, permissions:editPerms}`)
+      // already carries its current sub_access through unchanged; this only
+      // kicks in for a brand-new staff row that never had one yet.
+      sub_access: data.sub_access||{},
       venue: data.venue||null,
       sop_categories: data.sop_categories||null,
     };
