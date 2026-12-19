@@ -15,6 +15,7 @@
 // that's used only as a last resort for any other browser.
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
+import { isIOSPrintBlocked } from './helpers.js';
 
 var PAGE_MM = {
   a4: { portrait: [210, 297], landscape: [297, 210] },
@@ -135,7 +136,18 @@ async function buildPdf(pageItems, defaultOrientation, pageSize, marginMm, fitTo
 
 async function deliverPdf(doc, filename, previewWindow) {
   var blob = doc.output('blob');
-  if (typeof navigator !== 'undefined' && navigator.canShare && typeof File !== 'undefined') {
+  // Web Share's file-sharing is ONLY preferred on iOS Home Screen installs —
+  // the one case (per this file's header comment) where window.print() is
+  // truly, unfixably broken and a blob: URL + <a download> is also reported
+  // broken, so the OS share sheet is the sole working delivery mechanism.
+  // navigator.canShare({files}) is ALSO supported by plain desktop Chrome/
+  // Edge (Windows/Mac/ChromeOS), where window.print() works perfectly fine —
+  // taking this branch there used to hijack every desktop user into the OS's
+  // generic Share flyout (Mail/Nearby Share/OneDrive, no Print target),
+  // which looks like "it downloaded the file instead of printing" (the exact
+  // bug this gate fixes). Everywhere else, prefer the preview-tab + print()
+  // path below.
+  if (isIOSPrintBlocked() && typeof navigator !== 'undefined' && navigator.canShare && typeof File !== 'undefined') {
     try {
       var file = new File([blob], filename, { type: 'application/pdf' });
       if (navigator.canShare({ files: [file] })) {
