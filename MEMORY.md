@@ -1606,3 +1606,136 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   Playwright: .kh-rip leaves a transient .kh-rip-ink span that inflates a
   row's scrollWidth for ~1s after a click - measure after it is gone.
 
+### 2026-12-19 — Kitchen Hub phone type scale (Event Day + Prep Day)
+- Phone-only CSS (<=640px) in theme.js, no markup logic touched:
+  function rows (.kh-seg-t 14.5/600, .kh-seg-m 12px, 2-line clamp so the menu
+  name shows); KStat tiles (.kh-stat: value 21px, label 10.5px, 34px icon box,
+  odd last tile spans the row); Prep Day station cards (.kh-psec / .kh-psec-t
+  14.5/600 / .kh-psec-ico 36px).
+- KBanner root now has class .kh-bnr and its action slot .kh-bnr-right; on a
+  phone a banner with an action wraps the action under the text (the custom
+  menu "Menu built" banner used to squeeze its text into a narrow column).
+- Custom-menu banner chips show "Sun, 20 Dec" and time12() instead of raw
+  YYYY-MM-DD / 24h (display only).
+- Note: those custom-menu banners render ABOVE the fixed tab strip, so on a
+  phone they permanently take ~200px. Not changed (structure) - candidate for
+  moving into the scroll area if asked.
+- (same day, follow-up) Event Day on a phone: tapping a function in the
+  selector opens its counts (Ready / Cooking / Pending / Dishes / Pax) in a
+  bottom sheet (EventDayTab: own isPhone + Escape effect; sheet rendered in
+  place, position:fixed z 1000, reusing .dash-daysheet / -panel animations)
+  instead of unfolding .kh-stats under the selector. Same statsOpen toggle:
+  picking still sets evFnFilter (stations below filter to that function),
+  closing (X / scrim / Esc) only sets statsOpen false. Tablet/desktop
+  unchanged (inline tiles). Tests: the scrim blocks the selector while the
+  sheet is open, so close it via its X before tapping anything else.
+
+### 2026-12-19 - Kitchen Hub Prep Day phone layout (CSS + phone-only meta)
+- Function rows: on isPhone, KitchenHub passes Seg a meta of two
+  .kh-seg-ml spans (pax - time / venue - menu), each single-line ellipsis;
+  theme turns off the .kh-seg-m 2-line clamp only when it :has(> .kh-seg-ml).
+  Desktop still gets the original one-line string.
+- Prep Day stats div is "kh-stats kh-stats-strip": at <=640px it becomes one
+  5-column card (tiles lose border/shadow/leaf art, hairline separators).
+  Event Day's stats sheet uses plain .kh-stats and is unaffected.
+  The strip is built once as `prepStats` and placed by isPhone: phone renders
+  it ABOVE the function selector, wider screens keep it below (overtime row
+  sits between). Same element, only the position differs.
+- .kh-psec (renderPrepSecHeader) at <=640px reorders with CSS `order` only:
+  children are 1 icon, 2 text, 3 progress, 4 pill, 5 chevron -> line 1 icon/
+  text/chevron (text basis 100%-100px forces the break), line 2 progress+pill
+  indented 48px. If the header's child order changes, fix these nth-child rules.
+- .kh-hubtabs tab: focus ring removed for tap focus (:focus:not(:focus-visible),
+  and focus-visible too under hover:none), same pattern as .dash-seg.
+
+### 2026-12-19 - Sidebar drawer compact on phones (theme.js only)
+- New @media (max-width:640px) block before the Kitchen Hub phone block:
+  .ash-sidebar width min(74vw,264px), logo 142px, .ash-nav rows 42px with a
+  30px icon chip and 14.5px label, smaller group headers and account chip.
+  App.jsx untouched; selectors hang off .ash-sidebar (brand block found via
+  div:has(.ash-logo-wrap), account row via div:has(> .ash-userchip)).
+- TRAP: the sidebar nav also carries .kh-shellscroll, so the <=1024 screen
+  gutter rule (.ash-shell .kh-shellscroll padding) hits it too; the phone
+  block overrides it with .ash-shell .ash-sidebar nav.kh-shellscroll.
+- .ash-sb-footer (288px art) is hidden at <=640 at any height (it was already
+  hidden below 820px tall). Tablet 641-1024 keeps 300px / 52px rows / 194 logo.
+- Full-App preview: stub supabase with auth.getSession returning an error
+  keeps the cached ambria_session_user (offline branch), so the logged-in
+  shell renders without a real login.
+
+### 2026-12-19 - Function selector selection on phones
+- <=640px: the selected .kh-seg in .kh-segwrap shows a 3px LEFT rail
+  (inset 3px 0 0 segSelBar) instead of the desktop bottom underline, which
+  sat on the row border in the stacked list. Applies to Event Day and Prep Day.
+- (max-width:640px) and (hover:none): .kh-seg:hover is !important globally, so
+  a tap left the last-tapped row grey; overridden to transparent (selected row
+  keeps segSelBg).
+
+### 2026-12-19 - Dish cards open in a bottom sheet on phones (KSheet)
+- New KSheet in KitchenUI.jsx (exported). phone=false -> returns children
+  untouched (desktop/tablet DOM identical). phone=true -> portal to <body>
+  inside a .kh-scope wrapper, scrim + .dash-daysheet-panel, header (media,
+  title, sub, right, close X), scrollable body; Esc / scrim / X call onClose.
+- Wrapped: KitchenHub Prep Day dish body (admin compact card and the
+  section-user large card, incl. the event-day-only note) and EventDayTab's
+  dish body. onClose is the SAME toggleDish(key) the card header uses, so
+  open state still lives in expandedDishes / openDishes.
+- Status pill was pulled into a const (statusPillRow / statusEl) so the card
+  and the sheet header show the same element. Chevron no longer rotates on
+  phone (the sheet is the open state).
+- KSheet must stay module-level (hub re-renders every second). Lint rule
+  react-hooks/refs: the latest onClose goes into the ref inside an effect,
+  not during render.
+- Station rows / section cards still expand inline (a sheet there would put
+  a sheet on top of a sheet when a dish is tapped).
+- Test trap: the first .kh-strow is the column-head row; click .kh-row.kh-strow.
+
+- (follow-up) KSheet panel height moved to CSS .kh-sheetpanel (88vh then
+  88dvh): iOS Safari vh includes the toolbar area and cut off the last row.
+  Body bottom padding = 6px + safe-area; dish body phone padding 12 16 20.
+  Prep Day ingredient blocks carry kh-ingbox / kh-ingh / kh-inglist; only
+  under .kh-sheet (the KSheet scrim) do they become a one-per-line
+  name-left / qty-right list at full opacity. Off phone the classes are inert.
+
+### 2026-12-19 - Collect-from-store list in a KSheet on phones
+- Prep Day renderSecStoreCardD1 and Event Day's station collect card: the
+  {listOpen && ...} body (search, sort, grouped list) is wrapped in KSheet;
+  onClose is the same toggle the "x / y collected" strip uses. Go Collect /
+  Done stay on the card (not duplicated into the sheet).
+- Sheet-only CSS (.kh-sheet ...): Prep Day .kh-ssgrid one column + .kh-ssrow
+  44px rows; Event Day .kh-catgrid forced to one column - its base rule is
+  minmax(400px,1fr), which overflowed a 360-390px sheet. Inputs 16px (no iOS
+  zoom).
+- Event Day test trap: ticking the last open item of a category auto-closes
+  that category (setSecCatOpen false), so the row vanishes - assert on the
+  "n of m collected" count, not on the same checkbox locator.
+- (follow-up) Prep Day collect sheet has its OWN phone markup in
+  renderSecStoreCardD1: `isPhone ? (new) : (original)`. Phone: KProgress bar,
+  .kh-ssearch field + Qty/A-Z pill buttons (same setD1SecSort values 'qty' /
+  'name', full labels in title/aria-label), category cards (catMeta tint +
+  x/y) and .kh-ssrow2 checkbox rows (same toggle(i)). Desktop branch is the
+  untouched original. KitchenHub now imports catMeta/ingredientEmoji; its
+  long-unused KProgress import is now used (lint 65 -> 64).
+- Icons: "check" is a circle-check; use "tick" inside a filled checkbox.
+- Test trap: Event Day "Mark all" also has class kh-ingcheck - target a row
+  checkbox with .kh-ingrow .kh-ingcheck. Harness kitchen state persists in
+  localStorage across pages, so assert on count deltas, not absolutes.
+- (follow-up) TRAP: `.kh-scope input:focus` (theme.js ~1238) puts an
+  !important border + ring on EVERY input, so a custom search field whose
+  border lives on a wrapper shows a second box inside on focus. .ash-search
+  already had an exception; .kh-ssearch now has one too
+  (.kh-sheet .kh-ssearch input[:focus] - no border/outline/shadow/bg). Any new
+  wrapper-styled field needs the same.
+
+### 2026-12-19 - Prep Day dish tiles (phone) + Dashboard Upcoming pager
+- Prep Day admin dish list is wrapped in .kh-pdgrid (plain block off phone).
+  At <=640: 3-column grid; card/header/img/txt/name/sub/status/chevron carry
+  kh-pdcard / kh-pdhead / kh-pdimg / kh-pdtxt / kh-pdname / kh-pdsub /
+  kh-pdst / kh-pdchev and are restyled into stacked tiles (chevron hidden -
+  the dish opens in KSheet). The Base-gravy badge stays (shrunk, not hidden).
+  Section-user large cards are not tiled.
+- Dashboard Upcoming Events card: was flex:1 with the pager marginTop:auto,
+  so a tall column left a big gap between the 6th row and the pager. Now
+  flex:"0 1 auto" and pager marginTop:14 - pager right under the list,
+  still 6 per page. Dashboard.jsx is CRLF: normalise line endings in scripted
+  edits.

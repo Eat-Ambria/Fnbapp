@@ -2354,8 +2354,10 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         </div>
         )}
 
-        {/* Upcoming — fills the rest of the column, pager pinned to the foot. */}
-        <div style={{flex:1,display:"flex",flexDirection:"column",backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
+        {/* Upcoming — as tall as its rows, pager right under the last one (it
+            used to fill the column with the pager pinned to the foot, leaving a
+            tall empty gap to scroll past on a short page). */}
+        <div style={{flex:"0 1 auto",display:"flex",flexDirection:"column",backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
           borderRadius:20,boxShadow:K.shadowCard,padding:"20px 22px"}}>
           <div style={{display:"flex",alignItems:"baseline",gap:10,marginBottom:6}}>
             <span style={{...type.sectionHead,fontSize:22,fontWeight:700,color:K.hdrTitle}}>{T2("Upcoming Events")}</span>
@@ -2421,7 +2423,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
               </div>
             );
           })}
-          <div style={{marginTop:"auto",paddingTop:14,borderTop:`1px solid ${K.lineSoft}`,display:"flex"}}>
+          <div style={{marginTop:14,paddingTop:14,borderTop:`1px solid ${K.lineSoft}`,display:"flex"}}>
             <Pager page={upPageNow} pages={upPages} onPage={setUpPage}
               from={upFrom} shown={upcomingShown.length} total={upcoming.length} T2={T2}/>
           </div>

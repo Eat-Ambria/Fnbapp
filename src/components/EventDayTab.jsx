@@ -9,7 +9,7 @@ import { getCatIdForDish, getCatForDish, RECIPE_DB, getFullSteps, getStepsForDis
 import { K, type, tone } from '../utils/theme.js';
 import { ripple } from '../utils/ripple.js';
 import { catMeta, ingredientEmoji } from '../data/ingredientIcons.js';
-import { Icon, KPanel, KStat, KPill, KProgress, KBanner, KColHead, KButton, KModal, KToast } from './KitchenUI.jsx';
+import { Icon, KPanel, KStat, KPill, KProgress, KBanner, KColHead, KButton, KModal, KToast, KSheet } from './KitchenUI.jsx';
 
 // ── Strip hardcoded quantities from SOP step text ──
 function cleanStepText(text) {
@@ -238,6 +238,23 @@ function EventDayTab({
   // of the screen above the stations you actually work in, and the counts are
   // a summary of what is listed below rather than something acted on.
   const [statsOpen, setStatsOpen] = useState(false);
+  // Phone (<=640px): a picked function's counts open in a bottom sheet over
+  // the page instead of unfolding under the selector and pushing the stations
+  // down. Same counts, same toggle (statsOpen); picking still filters below.
+  const [isPhone, setIsPhone] = useState(()=>typeof window!=="undefined"&&!!window.matchMedia&&window.matchMedia("(max-width: 640px)").matches);
+  useEffect(()=>{
+    if(typeof window==="undefined"||!window.matchMedia) return;
+    const mq=window.matchMedia("(max-width: 640px)");
+    const on=()=>setIsPhone(mq.matches);
+    if(mq.addEventListener) mq.addEventListener("change",on); else mq.addListener(on);
+    return ()=>{ if(mq.removeEventListener) mq.removeEventListener("change",on); else mq.removeListener(on); };
+  },[]);
+  useEffect(()=>{
+    if(!(isPhone&&statsOpen)) return;
+    const onKey=e=>{ if(e.key==="Escape") setStatsOpen(false); };
+    window.addEventListener("keydown",onKey);
+    return ()=>window.removeEventListener("keydown",onKey);
+  },[isPhone,statsOpen]);
   const [transportPick, setTransportPick] = useState(null);
   const [transportQty,  setTransportQty]  = useState({});   // { cellKey: "2.5" }
   const [transportToast, setTransportToast] = useState(null);
@@ -823,16 +840,60 @@ function EventDayTab({
       {/* No per-function hint banner: it only restated the guest, pax, venue
           and time that the function selector directly above already shows. */}
 
-      {/* ── Stats — opened by the selected function above ── */}
-      {statsOpen&&(
-      <div className="kh-stats" style={{ marginBottom: 16 }}>
-        <KStat large={isTablet} icon="check"    toneName="ok"     value={readyDishes} label={T2("Ready")} />
-        <KStat large={isTablet} icon="flame"    toneName="warn"   value={inProgressDishes} label={T2("Cooking")} />
-        <KStat large={isTablet} icon="clock"    toneName="idle"   value={pendingDishes} label={T2("Pending")} />
-        <KStat large={isTablet} icon="utensils" toneName="teal"   value={totalDishes} label={T2("Dishes")} />
-        <KStat large={isTablet} icon="users"    toneName="info"   value={totalPax.toLocaleString()} label={T2("Pax")} />
-      </div>
-      )}
+      {/* ── Stats — opened by the selected function above ──
+          Tablet/desktop: unfold here. Phone: the same tiles in a bottom sheet. */}
+      {(()=>{
+        const tiles = (
+          <div className="kh-stats" style={{ marginBottom: isPhone ? 0 : 16 }}>
+            <KStat large={isTablet} icon="check"    toneName="ok"     value={readyDishes} label={T2("Ready")} />
+            <KStat large={isTablet} icon="flame"    toneName="warn"   value={inProgressDishes} label={T2("Cooking")} />
+            <KStat large={isTablet} icon="clock"    toneName="idle"   value={pendingDishes} label={T2("Pending")} />
+            <KStat large={isTablet} icon="utensils" toneName="teal"   value={totalDishes} label={T2("Dishes")} />
+            <KStat large={isTablet} icon="users"    toneName="info"   value={totalPax.toLocaleString()} label={T2("Pax")} />
+          </div>
+        );
+        if (!statsOpen) return null;
+        if (!isPhone) return tiles;
+        const sheetTitle = isCombined ? T2("Combined") : (activeEv?.guest ? niceGuest(activeEv.guest) : T2("Function"));
+        const sheetMeta = isCombined
+          ? `${combinedPax} pax · ${todayEvs.length} ${T2("functions")}`
+          : [activeEv ? `${activeEv.pax} pax` : "", activeEv?.venue, activeEv?.time ? time12(activeEv.time) : "TBD"].filter(Boolean).join(" · ");
+        const close = () => setStatsOpen(false);
+        // Rendered in place (position:fixed): the hub's scroll box has no
+        // transform/filter, so fixed still means the viewport, and the tiles
+        // keep their .kh-scope styling.
+        return (
+          <div className="dash-daysheet" onClick={close}
+            style={{ position: "fixed", inset: 0, zIndex: 1000, background: K.modalScrim,
+              display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+            <div role="dialog" aria-modal="true" aria-label={sheetTitle} onClick={e => e.stopPropagation()}
+              tabIndex={-1} ref={el => { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); }}
+              className="dash-daysheet-panel"
+              style={{ width: "100%", boxSizing: "border-box", maxHeight: "85vh", overflowY: "auto", overscrollBehavior: "contain",
+                background: K.cardWarm, borderRadius: "22px 22px 0 0", boxShadow: "0 -10px 30px rgba(10,16,12,.18)",
+                padding: "8px 16px calc(18px + env(safe-area-inset-bottom, 0px))" }}>
+              <div aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 999, background: K.lineStrong, margin: "0 auto 12px" }} />
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                <span style={{ width: 38, height: 38, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+                  background: K.segChipSelBg, color: K.segSelBar }}>
+                  <Icon name={isCombined ? "layers" : "users"} size={18} strokeWidth={1.8}/>
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 16, fontWeight: 600, color: K.hdrTitle, lineHeight: 1.25, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sheetTitle}</div>
+                  <div style={{ fontSize: 12, color: K.hdrMeta, marginTop: 2, lineHeight: 1.4 }}>{sheetMeta}</div>
+                </div>
+                <button type="button" onClick={close} aria-label={T2("Close")} className="kh-btn"
+                  style={{ width: 36, height: 36, flexShrink: 0, borderRadius: 999, padding: 0, cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    background: "#FFFFFF", border: `1px solid ${K.cardWarmLine}`, color: K.textMuted }}>
+                  <Icon name="close" size={16} strokeWidth={2}/>
+                </button>
+              </div>
+              {tiles}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Kitchen Stations ── */}
       <KPanel
@@ -1137,10 +1198,17 @@ function EventDayTab({
                             )}
                             <div style={{ flex: 1, minWidth: 8 }}/>
                             <div style={{ ...type.label, fontSize: 10.5, color: K.textMuted, whiteSpace: "nowrap", flexShrink: 0 }}>{yieldLbl}</div>
-                            <span style={{ color: K.textFaint, flexShrink: 0, display: "flex", transition: "transform .2s", transform: listOpen ? "rotate(180deg)" : "rotate(0deg)" }}><Icon name="chevronD" size={16}/></span>
+                            <span style={{ color: K.textFaint, flexShrink: 0, display: "flex", transition: "transform .2s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)" }}><Icon name="chevronD" size={16}/></span>
                           </div>
+                          {/* Phone: the list opens in a bottom sheet (KSheet); elsewhere
+                              KSheet returns it inline, as before. Closing runs the
+                              same toggle as the strip above. */}
                           {listOpen && (
-                            <div style={{ marginTop: 12 }}>
+                            <KSheet phone={isPhone} onClose={() => setSecIngrOpen(p => ({ ...p, [sec]: !listOpen }))} closeLabel={T2("Close")}
+                              media={<Icon name={ssDone ? "check" : "store"} size={20} strokeWidth={1.9}/>}
+                              title={`${T2("Collect from store")} — ${T2(m.color ? (RECIPE_DB.cats.find(c=>c.id===sec)?.name || sec) : sec)}`}
+                              sub={`${collected} ${T2("of")} ${total} ${T2("collected")} · ${yieldLbl}`}>
+                            <div className="kh-sslist" style={isPhone ? { padding: "12px 16px 20px" } : { marginTop: 12 }}>
                               {/* Search + sort + hide-collected */}
                               <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
                                 <div className="ash-search" style={{ flex: "0 1 300px", minWidth: 200, display: "flex", alignItems: "center", gap: 9, padding: "0 13px", height: 40, borderRadius: K.rMd, background: K.surface, border: `1px solid ${K.line}` }}>
@@ -1278,6 +1346,7 @@ function EventDayTab({
                                 );
                               })()}
                             </div>
+                            </KSheet>
                           )}
                         </div>
                       );
@@ -1344,6 +1413,14 @@ function EventDayTab({
                   // yogurt and raita, which is worse than no photo.
                   const dishImg = getDishImageUrl(dish.name, true);
                   const dishEmoji = (RECIPE_DB.cats.find(c => c.id === dish.catId)?.icon) || "🍽";
+                  // Cook state (timer, Ready or Cooking/Pending) - on the card's
+                  // status strip and, on a phone, in the dish sheet's header.
+                  const statusEl = timerDisplay || (isReady
+                              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 12px", borderRadius: K.rPill,
+                                  background: K.brand, color: "#fff", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>
+                                  <Icon name="check" size={12} strokeWidth={2.6}/>{T2("Ready")}
+                                </span>
+                              : <KPill toneName={anyRunning ? "warn" : "idle"} size="sm">{anyRunning ? T2("Cooking") : T2("Pending")}</KPill>);
                   return (
                     // Each dish is its own card so a long list reads as separate
                     // items rather than one undifferentiated wall of rows.
@@ -1398,7 +1475,7 @@ function EventDayTab({
                               {d.mesaDone && <span style={{ color: K.ok, fontWeight: 600 }}> · D-1 {String.fromCharCode(10003)}</span>}
                             </div>
                           </div>
-                          <span style={{ color: K.textFaint, display: "flex", flexShrink: 0, alignSelf: "flex-start", marginTop: 4, transition: "transform .2s", transform: isDishOpen(dKey) ? "rotate(90deg)" : "none" }}><Icon name="chevronR" size={15}/></span>
+                          <span style={{ color: K.textFaint, display: "flex", flexShrink: 0, alignSelf: "flex-start", marginTop: 4, transition: "transform .2s", transform: isDishOpen(dKey) && !isPhone ? "rotate(90deg)" : "none" }}><Icon name="chevronR" size={15}/></span>
                         </div>
                         {/* Status strip. D-1 state on the left, cook state on the
                             right — both readable without opening the dish. */}
@@ -1410,12 +1487,7 @@ function EventDayTab({
                               no more weight than "Pending" and the finished state
                               disappeared into the row. */}
                           <span style={{ marginLeft: "auto", display: "flex", alignItems: "center" }}>
-                            {timerDisplay || (isReady
-                              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 12px", borderRadius: K.rPill,
-                                  background: K.brand, color: "#fff", fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" }}>
-                                  <Icon name="check" size={12} strokeWidth={2.6}/>{T2("Ready")}
-                                </span>
-                              : <KPill toneName={anyRunning ? "warn" : "idle"} size="sm">{anyRunning ? T2("Cooking") : T2("Pending")}</KPill>)}
+                            {statusEl}
                           </span>
                         </div>
                       </div>
@@ -1424,7 +1496,15 @@ function EventDayTab({
                       {isDishOpen(dKey) && (
                         // Blocks sit inside the dish card with its own padding — no
                         // indent rail needed now that each dish is visually separate.
-                        <div style={{ padding: "0 16px 16px" }}>
+                        // Phone: the same body shows in a bottom sheet (KSheet);
+                        // elsewhere KSheet returns it as-is, inline.
+                        <KSheet phone={isPhone} onClose={() => toggleDish(dKey)} closeLabel={T2("Close")}
+                          media={dishImg ? <img src={dishImg} alt="" aria-hidden="true" onError={e=>{ e.currentTarget.style.display="none"; }}
+                            style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/> : dishEmoji}
+                          title={dishLabel(dish.name, lang)}
+                          sub={`${dish.totalPax} ${T2("pax")} · ${doneCount}/${totalSteps} ${T2("steps")}`}
+                          right={statusEl}>
+                        <div style={{ padding: isPhone ? "12px 16px 20px" : "0 16px 16px" }}>
 
                           {/* Per-dish ingredient list — READ-ONLY reference (section-level collect now gates the flow) */}
                           {(() => {
@@ -1745,6 +1825,7 @@ function EventDayTab({
                             );
                           })()}
                         </div>
+                        </KSheet>
                       )}
                     </div>
                   );

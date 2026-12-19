@@ -1754,6 +1754,71 @@ const KITCHEN_CSS = `
   .ash-hdrrow-dash > .ash-dashslot { display: contents !important; }
 }
 
+/* KSheet (KitchenUI.jsx) - the phone bottom sheet an opened dish moves into.
+   Height in dvh where supported: iOS Safari's vh counts the area behind its
+   toolbars, which pushed the sheet's last row (Mark prep done) off screen.
+   Portalled to body, so these are not under .kh-scope's phone block. */
+.kh-sheetpanel { max-height: 88vh; max-height: 88dvh; }
+/* Prep Day ingredients inside the sheet: one line per ingredient, name left,
+   quantity right, instead of a run-on paragraph of "name: qty" pairs. Full
+   opacity - the 0.85 fade made 11px text hard to read on a phone. */
+.kh-sheet .kh-ingbox { opacity: 1 !important; padding: 10px 12px 6px !important; border-radius: 12px !important; margin-bottom: 14px !important; }
+.kh-sheet .kh-ingh { font-size: 11.5px !important; line-height: 1.4; margin-bottom: 4px !important; }
+.kh-sheet .kh-inglist { display: flex !important; flex-direction: column; flex-wrap: nowrap !important; gap: 0 !important; }
+.kh-sheet .kh-inglist > span { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  font-size: 13px !important; line-height: 1.35; padding: 6px 0; border-top: 1px solid ${K.lineSoft}; }
+.kh-sheet .kh-inglist > span:first-child { border-top: none; }
+.kh-sheet .kh-inglist > span > b { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* Collect-from-store list inside the phone sheet. Prep Day has its own phone
+   markup (category cards, checkbox rows, Qty / A-Z pills); Event Day keeps
+   its list. Inputs 16px so iOS does not zoom into the field. */
+.kh-sheet .kh-sslist input { font-size: 16px !important; }
+.kh-sheet .kh-sslist select { font-size: 14px !important; min-height: 38px; }
+.kh-sheet .kh-sslist .ash-search { flex: 1 1 100% !important; min-width: 0 !important; }
+.kh-ssearch { transition: border-color .16s ease, box-shadow .16s ease; }
+.kh-ssearch:focus-within { border-color: ${K.accent} !important; box-shadow: 0 0 0 3px rgba(37,99,235,.14); }
+/* The field (label) carries the border and focus ring; the input inside must
+   not draw its own - .kh-scope input:focus would add a second ring inside. */
+.kh-sheet .kh-ssearch input, .kh-sheet .kh-ssearch input:focus {
+  border: none !important; outline: none !important; box-shadow: none !important;
+  background: transparent !important; border-radius: 0 !important; -webkit-appearance: none; appearance: none; }
+.kh-ssrow2 { -webkit-tap-highlight-color: transparent; transition: background .15s ease; }
+.kh-ssrow2:active { background: ${K.surfaceHover} !important; }
+/* Keyboard focus inside the sheet (sort pills, ingredient rows, close X):
+   visible ring for keyboard only - a tap does not trigger :focus-visible. */
+.kh-sheet button:focus-visible { outline: 2px solid ${K.accent}; outline-offset: -2px; }
+/* Event Day: category cards are min 400px wide - one column in the sheet. */
+.kh-sheet .kh-catgrid { grid-template-columns: minmax(0,1fr) !important; gap: 12px !important; }
+
+/* Sidebar drawer on a phone (<=640px). The tablet sizes (300px wide, 194px
+   wordmark, 50px rows) took three quarters of a phone and read oversized.
+   Same rows, groups, buttons and account chip - only tighter. The nav also
+   carries .kh-shellscroll, so it was picking up the 14px screen gutter above.
+   NOTE: no backticks in this block (template literal). */
+@media (max-width: 640px) {
+  .ash-shell .ash-sidebar { top: 8px !important; bottom: 8px !important; left: 8px !important;
+    width: min(74vw, 264px) !important; border-radius: 20px !important; }
+  .ash-sidebar > div:has(.ash-logo-wrap) { padding: 14px 12px 10px !important; }
+  /* The 288px footer artwork is already dropped below 820px of height; on a
+     phone it squeezed the nav to a few rows on taller screens, so it is
+     dropped at any height here. Decorative only. */
+  .ash-sidebar .ash-sb-footer { display: none !important; }
+  .ash-sidebar .ash-logo-wrap { width: 142px !important; }
+  .ash-sidebar > div:has(.ash-logo-wrap) .ash-iconbtn { width: 28px !important; height: 28px !important; border-radius: 8px !important; }
+  .ash-shell .ash-sidebar nav.kh-shellscroll { padding: 4px 10px 8px !important; }
+  .ash-sidebar .ash-nav { min-height: 42px !important; padding: 5px 8px !important; border-radius: 12px !important; margin-bottom: 2px !important; }
+  .ash-sidebar .ash-nav > span:not(:empty) { gap: 11px !important; }
+  .ash-sidebar .ash-nav > span > span:first-child { width: 30px !important; height: 30px !important; border-radius: 9px !important; }
+  .ash-sidebar .ash-nav > span > span:first-child svg { width: 16px; height: 16px; }
+  .ash-sidebar .ash-nav > span > span:nth-child(2) { font-size: 14.5px !important; }
+  .ash-sidebar .ash-nav > svg { width: 14px; height: 14px; }
+  .ash-sidebar .ash-navgroup { padding: 12px 6px 6px !important; }
+  .ash-sidebar .ash-navgroup > span:first-child { font-size: 10.5px !important; letter-spacing: 1.4px !important; }
+  .ash-sidebar > div:has(> .ash-userchip) { padding: 8px 10px 10px !important; }
+  .ash-sidebar .ash-userchip { padding: 6px 8px !important; gap: 8px !important; }
+}
+
 /* ── Kitchen Hub on a phone (<=640px) ──
    Layout only: every tab, button and handler is the same element as on a
    tablet. NOTE: no backticks in this block (template literal). */
@@ -1791,8 +1856,10 @@ const KITCHEN_CSS = `
   .kh-scope .kh-segwrap > .kh-seg + .kh-seg { border-left: none !important; border-top: 1px solid ${K.lineSoft} !important; }
   .kh-scope .kh-segwrap .kh-seg-chip { width: 36px !important; height: 36px !important; }
   .kh-scope .kh-segwrap .kh-seg-chip svg { width: 17px; height: 17px; }
-  .kh-scope .kh-segwrap .kh-seg-t { font-size: 15px !important; }
-  .kh-scope .kh-segwrap .kh-seg-m { font-size: 12.5px !important; }
+  .kh-scope .kh-segwrap .kh-seg-t { font-size: 14.5px !important; font-weight: 600 !important; letter-spacing: -0.1px; }
+  /* Meta may take two lines, so the menu name is not cut to "Luxury ...". */
+  .kh-scope .kh-segwrap .kh-seg-m { font-size: 12px !important; line-height: 1.4; white-space: normal !important;
+    display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   /* Kitchen Stations: overall progress gets its own full-width line under
      the title rather than wrapping as a 250px block. */
   .kh-scope div:has(> .kh-ovprog) { flex: 1 1 100%; margin-left: 0 !important; }
@@ -1803,6 +1870,83 @@ const KITCHEN_CSS = `
      cut to "Chinese & Pa...". */
   .kh-scope .kh-strow { grid-template-columns: 18px minmax(0,1fr) 92px 14px !important; gap: 8px !important; padding-right: 12px !important; }
   .kh-scope .kh-strow .kh-stname { white-space: normal !important; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
+  /* Stat tiles (Ready / Cooking / Prepped / Pending / Dishes / Pax / Progress):
+     the 26px numbers and wide-tracked caps labels outweighed everything else
+     on a phone. Same tiles, phone-sized type; an odd last tile spans the row. */
+  .kh-scope .kh-stats { gap: 10px !important; }
+  .kh-scope .kh-stats > .kh-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .kh-scope .kh-stat { padding: 12px 14px !important; gap: 11px !important; border-radius: 16px !important; }
+  .kh-scope .kh-stat > span:first-child { width: 34px !important; height: 34px !important; border-radius: 10px !important; }
+  .kh-scope .kh-stat > span:first-child svg { width: 17px; height: 17px; }
+  .kh-scope .kh-stat > div > div:first-child { font-size: 21px !important; letter-spacing: -0.5px !important; }
+  .kh-scope .kh-stat > div > div:nth-child(2) { font-size: 10.5px !important; letter-spacing: 0.4px !important; margin-top: 3px !important; }
+  /* A banner with an action (e.g. "Custom menu - verify", Menu built): the
+     action drops under the text instead of squeezing it into a narrow column. */
+  .kh-bnr:has(> .kh-bnr-right) { flex-wrap: wrap; align-items: flex-start !important; }
+  .kh-bnr:has(> .kh-bnr-right) > div:not(.kh-bnr-right) { flex: 1 1 0 !important; }
+  .kh-bnr > .kh-bnr-right { flex-basis: 100%; padding-left: 44px; }
+  /* Prep Day station cards: same title scale as the function rows above. */
+  .kh-scope .kh-psec { padding: 12px 14px !important; gap: 12px !important; }
+  .kh-scope .kh-psec .kh-psec-ico { width: 36px !important; height: 36px !important; border-radius: 11px !important; font-size: 17px !important; }
+  .kh-scope .kh-psec .kh-psec-t { font-size: 14.5px !important; font-weight: 600 !important; }
+  /* Prep Day station cards, two lines: icon - title - chevron, then (under
+     the title, not under the icon) progress bar - % - status pill. Visual
+     order only; every element and the tap target are unchanged. */
+  .kh-scope .kh-psec { row-gap: 8px !important; }
+  .kh-scope .kh-psec > div:nth-child(2) { flex: 1 1 calc(100% - 100px) !important; }
+  .kh-scope .kh-psec > span:nth-child(5) { order: 3; }
+  .kh-scope .kh-psec > div:nth-child(3) { order: 4; flex: 1 1 0 !important; max-width: none !important; min-width: 0; margin-left: 48px; }
+  .kh-scope .kh-psec > span:nth-child(4) { order: 5; padding: 3px 10px !important; font-size: 11.5px !important; }
+  /* Prep Day function rows: meta comes as two fixed lines (pax - time, then
+     venue - menu), each cut with an ellipsis, so every row is the same height. */
+  .kh-scope .kh-segwrap .kh-seg-m:has(> .kh-seg-ml) { display: block !important; -webkit-line-clamp: unset; }
+  .kh-scope .kh-seg-ml { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Selected function in the stacked list: a rail down the left edge, like a
+     list selection. The desktop underline (inset 0 -3px) sat on the border
+     between two rows and read as a heavy divider. */
+  .kh-scope .kh-segwrap > .kh-seg.is-active { box-shadow: inset 3px 0 0 ${K.segSelBar} !important; }
+  .kh-scope .kh-segwrap > .kh-seg.is-active .kh-seg-t { font-weight: 700 !important; }
+  /* Prep Day summary: one compact strip of five instead of five full cards
+     (about 420px of screen for a single summary). Same values, same labels. */
+  .kh-scope .kh-stats.kh-stats-strip { grid-template-columns: repeat(5, minmax(0,1fr)) !important; gap: 0 !important;
+    background: ${K.surface}; border: 1px solid ${K.line}; border-radius: 16px; box-shadow: ${K.shadowCard}; overflow: hidden; }
+  .kh-scope .kh-stats-strip > .kh-stat { grid-column: auto !important; flex-direction: column; justify-content: flex-start;
+    gap: 6px !important; padding: 12px 3px 11px !important; text-align: center;
+    border: none !important; border-radius: 0 !important; box-shadow: none !important; background-image: none !important; }
+  .kh-scope .kh-stats-strip > .kh-stat + .kh-stat { border-left: 1px solid ${K.lineSoft} !important; }
+  .kh-scope .kh-stats-strip > .kh-stat:hover { box-shadow: none !important; }
+  .kh-scope .kh-stats-strip > .kh-stat > span:first-child { width: 28px !important; height: 28px !important; border-radius: 9px !important; }
+  .kh-scope .kh-stats-strip > .kh-stat > span:first-child svg { width: 15px; height: 15px; }
+  .kh-scope .kh-stats-strip > .kh-stat > div { width: 100%; }
+  .kh-scope .kh-stats-strip > .kh-stat > div > div:first-child { font-size: 17px !important; letter-spacing: -0.3px !important; }
+  .kh-scope .kh-stats-strip > .kh-stat > div > div:nth-child(2) { font-size: 9.5px !important; letter-spacing: 0.2px !important; margin-top: 2px !important; }
+  /* Hub tabs: no focus ring left on a tapped tab (the active fill already
+     marks it). Same touch-only pattern as .dash-seg above. */
+  .kh-scope .kh-hubtabs > .kh-tab:focus:not(:focus-visible) { outline: none; }
+  /* Prep Day dishes: small tiles, three to a row. An opened dish shows in a
+     bottom sheet on a phone, so the card is only a tap target - photo, name
+     (two lines), pax - steps, status. Same element and tap as the list row. */
+  .kh-scope .kh-pdgrid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
+  .kh-scope .kh-pdgrid > .kh-pdcard { margin-bottom: 0 !important; border-radius: 14px !important; display: flex; flex-direction: column; min-width: 0; }
+  .kh-scope .kh-pdcard > .kh-pdhead { flex: 1 1 auto; flex-direction: column; align-items: center !important; text-align: center;
+    gap: 6px !important; padding: 10px 6px 9px !important; box-sizing: border-box; }
+  .kh-scope .kh-pdcard .kh-pdimg { width: 46px !important; height: 46px !important; border-radius: 12px !important; font-size: 20px !important; }
+  .kh-scope .kh-pdcard .kh-pdtxt { flex: 1 1 auto !important; width: 100%; display: flex; flex-direction: column; align-items: center; }
+  .kh-scope .kh-pdcard .kh-pdname { font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.25 !important;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal !important; word-break: break-word; }
+  .kh-scope .kh-pdcard .kh-pdname > span { margin-left: 4px !important; font-size: 8.5px !important; padding: 0 4px !important; }
+  .kh-scope .kh-pdcard .kh-pdsub { font-size: 10.5px !important; margin-top: 2px !important; line-height: 1.3; }
+  .kh-scope .kh-pdcard .kh-pdst { margin-left: 0 !important; }
+  .kh-scope .kh-pdcard .kh-pdst > span { font-size: 9.5px !important; padding: 2px 7px !important; gap: 3px !important; }
+  .kh-scope .kh-pdcard .kh-pdst svg { width: 10px; height: 10px; }
+  .kh-scope .kh-pdcard .kh-pdchev { display: none !important; }
+}
+@media (max-width: 640px) and (hover: none) {
+  .kh-scope .kh-hubtabs > .kh-tab:focus-visible { outline: none; }
+  /* A touch leaves :hover stuck on the last row tapped, which then looked
+     half-selected (grey) next to the real selection. */
+  .kh-scope .kh-segwrap > .kh-seg:not(.is-active):hover { background: transparent !important; }
+  .kh-scope .kh-segwrap > .kh-seg.is-active:hover { background: ${K.segSelBg} !important; }
 }
 `;
 

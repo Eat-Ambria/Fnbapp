@@ -184,7 +184,7 @@ function KBanner({ toneName = "warn", icon = "alert", title, sub, right, onClick
     // The tint fades out to the right. As a flat slab a compact banner on a wide
     // screen was a metre of colour with a few words stranded at one end; the
     // gradient gives it a direction and keeps the weight where the text is.
-    <div onClick={onClick} className={onClick ? "kh-lift" : undefined} style={{
+    <div onClick={onClick} className={"kh-bnr" + (onClick ? " kh-lift" : "")} style={{
       position: "relative", overflow: "hidden",
       display: "flex", alignItems: "center", gap: compact ? 11 : 12,
       background: `linear-gradient(90deg, ${t.bg} 0%, ${t.bg} 34%, ${K.surface} 100%)`,
@@ -207,7 +207,7 @@ function KBanner({ toneName = "warn", icon = "alert", title, sub, right, onClick
         {compact && title && sub && <span className="kh-bnr-div" style={{ width: 1, height: 12, background: t.border, flexShrink: 0 }}/>}
         {sub && <div style={{ fontSize: 12, color: K.textBody, marginTop: compact ? 0 : 2, lineHeight: 1.45 }}>{sub}</div>}
       </div>
-      {right && <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>{right}</div>}
+      {right && <div className="kh-bnr-right" style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>{right}</div>}
       {onClick && !right && !onDismiss && <Icon name="chevronR" size={16} color={t.fg} />}
       {onDismiss && (
         <button type="button" className="kh-ingcheck" aria-label="Dismiss"
@@ -434,4 +434,66 @@ function KColHead({ children, align = "left", className }) {
 
 // Components only — keeps React Fast Refresh working for this file.
 // Import tokens straight from '../utils/theme.js' (K, tone).
-export { Icon, KTabs, KButton, KPanel, KStat, KPill, KProgress, KBanner, KContextBar, KColHead, KModal, KToast, ModalWatermark };
+// -- Phone sheet for an expanded card ---------------------------------------
+// On a phone an opened dish shows its body (ingredients, steps, Done buttons)
+// in a bottom sheet instead of growing the card in place. Off a phone it
+// returns the children untouched, so tablet/desktop markup is exactly what it
+// was. Closing calls onClose - the same toggle the card header uses - so the
+// open/closed state lives where it always did. Portalled to <body> (inside a
+// .kh-scope wrapper so the kitchen styles still apply) so no ancestor
+// transform or overflow can clip a position:fixed panel. Must be a module-level
+// component: KitchenHub re-renders every second, and an inline component would
+// remount (and lose scroll position) on every tick.
+function KSheet({ phone, onClose, media = null, title, sub = null, right = null, closeLabel = "Close", children }) {
+  const closeRef = React.useRef(onClose);
+  // Latest onClose for the Escape handler without re-binding it every tick.
+  React.useEffect(() => { closeRef.current = onClose; });
+  const panelRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!phone) return undefined;
+    const onKey = e => { if (e.key === "Escape") closeRef.current && closeRef.current(); };
+    window.addEventListener("keydown", onKey);
+    const el = panelRef.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phone]);
+  if (!phone) return children;
+  if (typeof document === "undefined") return null;
+  const close = () => onClose && onClose();
+  return createPortal(
+    <div className="kh-scope kh-sheet dash-daysheet" onClick={e => { if (e.target === e.currentTarget) close(); }}
+      style={{ position: "fixed", inset: 0, zIndex: 1000, background: K.modalScrim,
+        display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} tabIndex={-1}
+        className="dash-daysheet-panel kh-sheetpanel"
+        style={{ width: "100%", boxSizing: "border-box", display: "flex", flexDirection: "column",
+          background: K.surface, borderRadius: "22px 22px 0 0", boxShadow: "0 -10px 30px rgba(10,16,12,.18)", overflow: "hidden" }}>
+        <div style={{ flexShrink: 0, padding: "8px 16px 12px", borderBottom: `1px solid ${K.lineSoft}`, background: K.cardWarm }}>
+          <div aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 999, background: K.lineStrong, margin: "0 auto 12px" }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {media && <span style={{ width: 46, height: 46, borderRadius: 12, flexShrink: 0, overflow: "hidden", background: K.segChipBg,
+              border: `1px solid ${K.line}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 21 }}>{media}</span>}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: K.hdrTitle, lineHeight: 1.25, overflowWrap: "anywhere" }}>{title}</div>
+              {sub && <div style={{ fontSize: 12.5, color: K.textMuted, marginTop: 2, lineHeight: 1.4 }}>{sub}</div>}
+            </div>
+            {right && <span style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>{right}</span>}
+            <button type="button" onClick={close} aria-label={closeLabel} className="kh-btn"
+              style={{ width: 36, height: 36, flexShrink: 0, borderRadius: 999, padding: 0, cursor: "pointer",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                background: "#FFFFFF", border: `1px solid ${K.cardWarmLine}`, color: K.textMuted }}>
+              <Icon name="close" size={16} strokeWidth={2} />
+            </button>
+          </div>
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
+          paddingBottom: "calc(6px + env(safe-area-inset-bottom, 0px))" }}>
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export { Icon, KTabs, KButton, KPanel, KStat, KPill, KProgress, KBanner, KContextBar, KColHead, KModal, KToast, ModalWatermark, KSheet };

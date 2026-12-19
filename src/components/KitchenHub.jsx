@@ -20,8 +20,9 @@ import { kitchenDishKey, dishesTrackedByEvents, combinedBucketAfterPartialReset,
 import { buildDishSectionsMap, primarySectionFor } from '../lib/dishSections.js';
 import { Avatar, Card, Btn, Chip, STag, SelfieCapture, SectionHeader } from './SharedUI.jsx';
 import { K, type, tone } from '../utils/theme.js';
+import { catMeta, ingredientEmoji } from '../data/ingredientIcons.js';
 import { ripple } from '../utils/ripple.js';
-import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark } from './KitchenUI.jsx';
+import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark, KSheet } from './KitchenUI.jsx';
 import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from './EventDayTab.jsx';
 import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
@@ -2714,14 +2715,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     const st = prepTotal>0 && doneCount>=prepTotal ? {l:T2("Done"),t:"ok"} : doneCount>0 ? {l:T2("In progress"),t:"warn"} : {l:T2("Pending"),t:"idle"};
     const tn = tone(st.t);
     return (
-      <div onClick={()=>toggleSec("d1sec_"+sec)} role="button" tabIndex={0} aria-expanded={secOpen}
+      <div className="kh-psec" onClick={()=>toggleSec("d1sec_"+sec)} role="button" tabIndex={0} aria-expanded={secOpen}
         onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggleSec("d1sec_"+sec);}}}
         style={{padding:large?"16px 22px":"13px 18px",cursor:"pointer",borderBottom:secOpen?`1px solid ${K.cardWarmLine}`:"none",
           display:"flex",alignItems:"center",gap:large?16:14,flexWrap:"wrap",fontFamily:K.fontBody}}>
-        <span style={{width:large?48:40,height:large?48:40,borderRadius:large?15:12,flexShrink:0,background:K.sageBg,border:`1px solid ${K.sageBorder}`,
+        <span className="kh-psec-ico" style={{width:large?48:40,height:large?48:40,borderRadius:large?15:12,flexShrink:0,background:K.sageBg,border:`1px solid ${K.sageBorder}`,
           fontSize:large?23:19,lineHeight:1,display:"flex",alignItems:"center",justifyContent:"center"}}>{icon}</span>
         <div style={{flex:"1 1 200px",minWidth:0}}>
-          <div style={{fontSize:large?18:15,fontWeight:700,color:K.hdrTitle}}>{T2(name)}</div>
+          <div className="kh-psec-t" style={{fontSize:large?18:15,fontWeight:700,color:K.hdrTitle}}>{T2(name)}</div>
           <div style={{fontSize:large?13.5:12,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
             {doneCount} {T2("of")} {prepTotal} {T2("dishes prepped")} · {totalCount} {T2("dishes")}{eventOnlyCount>0?` · ${eventOnlyCount} ${T2("event-day only")}`:""}
           </div>
@@ -3805,8 +3806,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   <span style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:4}}>
                     {[{i:"plate",t:ev.guest||T2("Function"),b:true},
                       {i:"building",t:ev.venue||""},
-                      {i:"calendar",t:ev.date},
-                      {i:"clock",t:ev.time||"TBD"},
+                      {i:"calendar",t:ev.date?new Date(ev.date+"T00:00").toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"}):""},
+                      {i:"clock",t:ev.time?time12(ev.time):"TBD"},
                       {i:"users",t:`${ev.pax} ${T2("pax")}`},
                       ...(pkgNote?[{i:"box",t:pkg}]:[])
                     ].filter(c=>c.t).map((c,ci)=>(
@@ -4071,10 +4072,86 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <div style={{ height: "100%", width: pct + "%", background: pct === 100 ? C.green : C.gold, borderRadius: 3, transition: "width .3s" }}/>
                       </div>
                       <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: .5, whiteSpace: "nowrap" }}>{yieldLbl}</div>
-                      <span style={{ fontSize: 12, color: C.muted, transition: "transform .15s", transform: listOpen ? "rotate(180deg)" : "rotate(0deg)", display: "inline-block" }}>▾</span>
+                      <span style={{ fontSize: 12, color: C.muted, transition: "transform .15s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)", display: "inline-block" }}>▾</span>
                     </div>
+                    {/* Phone: the list opens in a bottom sheet (KSheet); elsewhere
+                        KSheet returns it inline, as before. Closing runs the same
+                        toggle as the strip above. */}
                     {listOpen && (
-                      <div style={{ marginTop: 10 }}>
+                      <KSheet phone={isPhone} onClose={() => setD1SecIngrOpen(p => ({ ...p, [catId]: !listOpen }))} closeLabel={T2("Close")}
+                        media={<Icon name={ssDone?"check":"store"} size={20} strokeWidth={1.9}/>}
+                        title={`${T2("Collect from store")} — ${T2(secName)}`}
+                        sub={`${collected} / ${total} ${T2("collected")} · ${yieldLbl}`}>
+                      <div className="kh-sslist" style={isPhone ? { padding: "14px 16px 20px" } : { marginTop: 10 }}>
+                        {isPhone ? (
+                          // Phone sheet layout: same search, same two sort modes,
+                          // same toggle per ingredient - laid out as category cards
+                          // with a real checkbox, like Event Day's collect list.
+                          <>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+                              <div style={{ flex: 1, minWidth: 0 }}><KProgress pct={pct} toneName={pct === 100 ? "ok" : pct > 0 ? "warn" : "idle"} h={6}/></div>
+                              <span style={{ fontSize: 12.5, fontWeight: 700, color: pct === 100 ? K.ok : K.hdrMeta, fontVariantNumeric: "tabular-nums", minWidth: 34, textAlign: "right" }}>{pct}%</span>
+                            </div>
+                            <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
+                              <label className="kh-ssearch" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 12px", height: 42,
+                                borderRadius: 12, background: K.surface, border: `1px solid ${K.line}`, boxSizing: "border-box", cursor: "text" }}>
+                                <Icon name="search" size={15} color={K.textFaint}/>
+                                <input placeholder={T2("Search ingredient…")} value={d1SecSearch[catId] || ''}
+                                       onChange={e => setD1SecSearch(p => ({ ...p, [catId]: e.target.value }))}
+                                       style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 16, color: K.text, padding: 0, boxShadow: "none" }} />
+                              </label>
+                              <div role="group" aria-label={T2("Sort")} style={{ display: "flex", flexShrink: 0, padding: 3, gap: 2, borderRadius: 12, background: K.segChipBg, border: `1px solid ${K.line}` }}>
+                                {[["qty", T2("Qty") + " ↓", T2("Qty (high → low)")], ["name", "A–Z", T2("Name (A → Z)")]].map(([v, l, full]) => (
+                                  <button key={v} type="button" aria-pressed={sortMode === v} title={full} aria-label={full}
+                                    onClick={() => setD1SecSort(p => ({ ...p, [catId]: v }))}
+                                    style={{ height: 34, padding: "0 12px", borderRadius: 9, border: "none", cursor: "pointer", whiteSpace: "nowrap",
+                                      background: sortMode === v ? K.surface : "transparent", boxShadow: sortMode === v ? K.shadowCard : "none",
+                                      color: sortMode === v ? K.hdrTitle : K.textMuted, fontSize: 13, fontWeight: sortMode === v ? 700 : 500 }}>{l}</button>
+                                ))}
+                              </div>
+                            </div>
+                            {orderedCats.length === 0 ? (
+                              <div style={{ textAlign: "center", padding: "28px 16px", color: K.textMuted, fontSize: 13.5 }}>{T2("No matches")}</div>
+                            ) : orderedCats.map(cat => {
+                              const cm = catMeta(cat);
+                              const ct = tone(cm.toneName);
+                              const catItems = byCat[cat];
+                              const catDone = catItems.filter(it => itemsDone[itemKey(it)]).length;
+                              const catAll = catDone === catItems.length;
+                              return (
+                                <div key={cat} style={{ marginBottom: 12, border: `1px solid ${catAll ? K.okBorder : K.line}`, borderRadius: 14, overflow: "hidden", background: K.surface, boxShadow: K.shadowCard }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", background: catAll ? K.okBg : ct.bg, borderBottom: `1px solid ${K.lineSoft}` }}>
+                                    <span aria-hidden="true" style={{ fontSize: 15, lineHeight: 1 }}>{cm.emoji}</span>
+                                    <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: catAll ? K.ok : ct.fg }}>{T2(cat)}</span>
+                                    <span style={{ fontSize: 12, fontWeight: 700, color: catAll ? K.ok : K.hdrMeta, fontVariantNumeric: "tabular-nums" }}>{catDone}/{catItems.length}</span>
+                                  </div>
+                                  {catItems.map((i, ii) => {
+                                    const done = !!itemsDone[itemKey(i)];
+                                    return (
+                                      <button key={ii} type="button" className="kh-ssrow2" onClick={() => toggle(i)}
+                                        role="checkbox" aria-checked={done} aria-label={`${i.n} — ${fmtQty(i)}`}
+                                        style={{ display: "grid", gridTemplateColumns: "28px minmax(0,1fr) auto 22px", alignItems: "center", gap: 10,
+                                          width: "100%", boxSizing: "border-box", padding: "11px 14px", margin: 0, border: "none",
+                                          borderTop: ii ? `1px solid ${K.lineSoft}` : "none", background: done ? K.okBg : K.surface,
+                                          textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
+                                        <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1, textAlign: "center" }}>{ingredientEmoji(i.n, cat)}</span>
+                                        <span style={{ minWidth: 0 }}>
+                                          <span style={{ display: "block", fontSize: 14, fontWeight: 500, lineHeight: 1.3, color: done ? K.ok : K.text, textDecoration: done ? "line-through" : "none" }}>{i.n}</span>
+                                          {i.h && <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: K.textMuted, marginTop: 1 }}>{i.h}</span>}
+                                        </span>
+                                        <span style={{ fontSize: 14, fontWeight: 700, color: done ? K.ok : K.text, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fmtQty(i)}</span>
+                                        <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: 7, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center",
+                                          border: `1.5px solid ${done ? K.ok : K.lineStrong}`, background: done ? K.ok : K.surface, color: "#fff" }}>
+                                          {done && <Icon name="tick" size={14} strokeWidth={3}/>}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </>
+                        ) : (<>
                         {/* Search + sort */}
                         <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 8 }}>
                           <div style={{ flex: 1, position: "relative" }}>
@@ -4098,11 +4175,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               <span style={{ fontSize: 10, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: .5 }}>{T2(cat)}</span>
                               <span style={{ fontSize: 10, color: C.faint, fontWeight: 500 }}>{byCat[cat].length}</span>
                             </div>
-                            <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(${large?200:160}px, 1fr))`, gap: 2 }}>
+                            <div className="kh-ssgrid" style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(${large?200:160}px, 1fr))`, gap: 2 }}>
                               {byCat[cat].map((i, ii) => {
                                 const done = !!itemsDone[itemKey(i)];
                                 return (
-                                  <div key={ii} onClick={() => toggle(i)} style={{
+                                  <div key={ii} className="kh-ssrow" onClick={() => toggle(i)} style={{
                                     display: "flex", justifyContent: "space-between", alignItems: "center",
                                     padding: "6px 10px", borderRadius: 6, cursor: "pointer",
                                     background: done ? C.greenBg : "transparent",
@@ -4122,7 +4199,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             </div>
                           </div>
                         ))}
+                        </>)}
                       </div>
+                      </KSheet>
                     )}
                   </div>
                 );
@@ -4258,9 +4337,25 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         const totalD1 = Object.keys(byDishD1).length;
         const totalD1Pax = filteredEvs.reduce((s,e)=>s+(+e.pax||0),0);
         const combinedPax = d1Evs.reduce((s,e)=>s+(+e.pax||0),0);
+        // Same element in both spots - only where it is placed differs:
+        // phone puts the summary strip first, wider screens keep it below
+        // the function selector.
+        const prepStats = (()=>{
+              const pct=totalD1>0?Math.round(totalD1Done/totalD1*100):0;
+              return(
+                <div className="kh-stats kh-stats-strip" style={{marginBottom:14}}>
+                  <KStat large={isSectionUser} icon="check"    toneName="ok"   value={totalD1Done}            label={T2("Prepped")} />
+                  <KStat large={isSectionUser} icon="clock"    toneName="warn" value={Math.max(0,totalD1-totalD1Done)} label={T2("Pending")} />
+                  <KStat large={isSectionUser} icon="utensils" toneName="idle" value={totalD1}                label={T2("Dishes")} />
+                  <KStat large={isSectionUser} icon="users"    toneName="teal" value={(totalD1Pax||0).toLocaleString()} label={T2("Pax")} />
+                  <KStat large={isSectionUser} icon="chart"    toneName={pct===100?"ok":pct>0?"warn":"idle"} value={pct+"%"} label={T2("Progress")} />
+                </div>
+              );
+            })();
 
         return(
           <div>
+            {isPhone&&prepStats}
             {/* Function selector — the same segmented strip Event Day uses: an
                 ivory tray, a deep-green underline on the selected segment, and
                 the fill-up animation on click. */}
@@ -4310,7 +4405,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       warn:ev.venue==="Outdoor Catering (ODC)"&&!ev.odc_menu_confirmed,
                       externalCaterer:!!ev.external_caterer,
                       title:ev.guest?niceGuest(ev.guest):T2("Function"),
-                      meta:`${ev.pax} pax · ${ev.odc_location||ev.venue||""} · ${ev.time?time12(ev.time):"TBD"} · ${describeEventMenu(ev)}`}))}
+                      meta:isPhone
+                        ? (<><span className="kh-seg-ml">{`${ev.pax} pax · ${ev.time?time12(ev.time):"TBD"}`}</span><span className="kh-seg-ml">{`${ev.odc_location||ev.venue||""} · ${describeEventMenu(ev)}`}</span></>)
+                        : `${ev.pax} pax · ${ev.odc_location||ev.venue||""} · ${ev.time?time12(ev.time):"TBD"} · ${describeEventMenu(ev)}`}))}
                 </div>
               );
             })()}
@@ -4338,19 +4435,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
             )}
 
             {/* Stats — the same tiles Event Day leads with, so the two tabs read
-                as one screen rather than two different products. */}
-            {(()=>{
-              const pct=totalD1>0?Math.round(totalD1Done/totalD1*100):0;
-              return(
-                <div className="kh-stats" style={{marginBottom:14}}>
-                  <KStat large={isSectionUser} icon="check"    toneName="ok"   value={totalD1Done}            label={T2("Prepped")} />
-                  <KStat large={isSectionUser} icon="clock"    toneName="warn" value={Math.max(0,totalD1-totalD1Done)} label={T2("Pending")} />
-                  <KStat large={isSectionUser} icon="utensils" toneName="idle" value={totalD1}                label={T2("Dishes")} />
-                  <KStat large={isSectionUser} icon="users"    toneName="teal" value={(totalD1Pax||0).toLocaleString()} label={T2("Pax")} />
-                  <KStat large={isSectionUser} icon="chart"    toneName={pct===100?"ok":pct>0?"warn":"idle"} value={pct+"%"} label={T2("Progress")} />
-                </div>
-              );
-            })()}
+                as one screen rather than two different products. On a phone
+                the strip sits above the function list instead (see top). */}
+            {!isPhone&&prepStats}
 
             {/* Context line — who this prep is for. Redundant once there's more
                 than one function that day: the tab strip above already shows
@@ -4428,27 +4515,33 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               <span style={{fontSize:18,color:C.faint,flexShrink:0}}>{isExp?"▼":"▶"}</span>
                             </div>
                             {isExp&&evOnly&&(
-                              <div style={{padding:"20px 24px",borderTop:`1.5px solid ${C.border}`,background:C.bg,textAlign:"center"}}>
+                              <KSheet phone={isPhone} onClose={()=>toggleDish(cKey)} closeLabel={T2("Close")} media={m2.icon}
+                                title={dishLabel(dish.name, lang)} sub={`${dish.totalPax} ${T2("pax")}`}>
+                              <div style={{padding:"20px 24px",borderTop:isPhone?"none":`1.5px solid ${C.border}`,background:C.bg,textAlign:"center"}}>
                                 <div style={{fontSize:14,color:C.muted,padding:"12px 0"}}>⏭ {T2("This dish has no D-1 prep steps.")}</div>
                                 <div style={{fontSize:12,color:C.faint}}>{T2("All preparation happens on event day — see Event Day tab.")}</div>
                               </div>
+                              </KSheet>
                             )}
                             {isExp&&!evOnly&&(()=>{
                               const allStepsFn = getStepsForDish(dish.name);
                               const d1Only = allStepsFn; // TEMP: showing all steps regardless of d1 tag
                               const steps = d1Only.length>0?d1Only:[{t:"Mesa",i:"Wash, cut, measure all ingredients",tm:600,d1:true},{t:"Primary prep",i:"Prepare base masala / paste",tm:480,d1:true}];
                               return(
-                                <div style={{padding:"12px 20px 20px",borderTop:`1.5px solid ${C.border}`}}>
+                                <KSheet phone={isPhone} onClose={()=>toggleDish(cKey)} closeLabel={T2("Close")} media={m2.icon}
+                                  title={dishLabel(dish.name, lang)} sub={`${dish.totalPax} ${T2("pax")} · ${steps.length} ${T2("steps")}`}>
+                                <div style={{padding:isPhone?"12px 16px 20px":"12px 20px 20px",borderTop:isPhone?"none":`1.5px solid ${C.border}`}}>
                                   {(()=>{const pax=dish.totalPax||0;const {ing,effKg,warn,planned}=dish.isBaseGravy?getScaledIngredients(dish.name,dish.fEvId,{overrideKg:dish.totalKg}):getScaledIngredients(dish.name,dish.fEvId,{overrideKg:sumEffKgAcrossFns(dish.name,dish.fns),overridePax:sumAdjPaxAcrossFns(dish.fns)});if(!ing||ing.length===0)return null;const yieldLbl=effKg?`${T2("target")} ${effKg.toFixed(1).replace(/\.0$/,"")} kg`:`${pax} pax`;return(
-                                    <div style={{background:C.bg,borderRadius:10,padding:"12px 16px",marginBottom:14,border:`1px solid ${warn?C.redBorder:C.borderLight}`,opacity:0.85}}>
+                                    <div className="kh-ingbox" style={{background:C.bg,borderRadius:10,padding:"12px 16px",marginBottom:14,border:`1px solid ${warn?C.redBorder:C.borderLight}`,opacity:0.85}}>
                                       {warn==='no_base_yield'&&<div style={{fontSize:11,fontWeight:700,color:C.red,marginBottom:8,padding:"6px 10px",background:C.redBg,borderRadius:8,border:`1px solid ${C.redBorder}`}}>⚠ {T2("Recipe missing base_yield — using legacy pax scaling. Chef must set base_yield in SOP.")}</div>}
-                                      <div style={{fontSize:14,fontWeight:700,color:C.muted,marginBottom:8}}>📋 {T2("Ingredients for this dish")} — {yieldLbl}{planned?` — ${T2("planned")}`:effKg?` — ${T2("auto")}`:""}</div>
-                                      <div style={{display:"flex",flexWrap:"wrap",gap:"6px 16px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:14,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
+                                      <div className="kh-ingh" style={{fontSize:14,fontWeight:700,color:C.muted,marginBottom:8}}>📋 {T2("Ingredients for this dish")} — {yieldLbl}{planned?` — ${T2("planned")}`:effKg?` — ${T2("auto")}`:""}</div>
+                                      <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"6px 16px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:14,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                     </div>);})()}
                                   <div style={{fontSize:13,fontWeight:700,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:.6}}>{T2("Steps")} — {steps.length}</div>
                                   {renderPrepSteps(dish,steps,true)}
                                   {(()=>{if(isDone)return(<div style={{padding:"12px 0",textAlign:"center"}}><div style={{fontSize:14,color:C.green,fontWeight:700}}>✅ {T2("Prep complete")}{d2s.dishCompletedAt?" — "+fmtStamp(d2s.dishCompletedAt):""}</div></div>);const allSD=ssDone&&steps.every((step,si)=>{const sk="step_"+si;const hs=Array.isArray(step.subs)&&step.subs.length>0;if(hs)return step.subs.every((_,sbi)=>!!(d2s.manual&&d2s.manual[sk+"_sub_"+sbi]));return !!(d2s.manual&&d2s.manual[sk]);});if(!allSD)return(<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {T2("Complete all steps to mark prep done")}</div></div>);const elapsed=d2s.dishStartedAt?Math.floor((Date.now()-d2s.dishStartedAt)/60000):0;return(<div>{elapsed>0&&<div style={{fontSize:13,color:C.muted,textAlign:"center",marginBottom:6}}>? {T2("Total time")}: {elapsed} min</div>}<button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}} style={{width:"100%",padding:"16px",borderRadius:12,background:C.green,color:"#fff",border:"none",fontSize:18,fontWeight:700,cursor:"pointer",minHeight:56}}>? {T2("Mark prep done")} — {dish.totalPax} pax</button></div>);})()}
-                                </div>);})()}
+                                </div>
+                                </KSheet>);})()}
                             
                           </div>);
                       })}
@@ -4474,6 +4567,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   {renderPrepSecHeader(sec,secDisplayName,displayIcon,m2.color,totalCount,doneCount,prepTotal,secOpen,false,0)}
                   {secOpen&&<div style={{padding:"8px 12px"}}>
                     {renderSecStoreCardD1(sec, secItems, catObj?.name || sec, false)}
+                    {/* Phone: dishes as a 3-up grid of small tiles (.kh-pdgrid in
+                        theme.js); elsewhere this wrapper is a plain block. */}
+                    <div className="kh-pdgrid">
                     {[...secItems].sort((a,b)=>{const ab=findRecipeForDish(a.name)?.bg?1:0;const bb=findRecipeForDish(b.name)?.bg?1:0;return bb-ab;}).map(dish=>{
                       const dishName = dish.name;
                       const cKey = `d1dish_${dishName.replace(/\s/g,"_")}`;
@@ -4502,56 +4598,68 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       }));
                       const dishImgRow = getDishImageUrl(dishName, true);
                       const dishEmojiRow = (RECIPE_DB.cats.find(c=>c.id===dish.catId)?.icon) || "🍽";
+                      // Status pill - shown on the card and, on a phone, in the
+                      // header of the sheet the opened dish moves into.
+                      const statusPillRow = isDone
+                                ? <span style={{display:"inline-flex",alignItems:"center",gap:5,padding:"5px 12px",borderRadius:K.rPill,background:K.brand,color:"#fff",fontSize:11.5,fontWeight:700,whiteSpace:"nowrap"}}><Icon name="check" size={12} strokeWidth={2.6}/>{T2("Prep done")}</span>
+                                : <KPill toneName={anyRunningRow?"warn":"idle"} size="sm">{anyRunningRow?T2("In progress"):T2("Not started")}</KPill>;
                       return(
-                        <div key={dishName} style={{marginBottom:8,position:"relative",
+                        <div key={dishName} className="kh-pdcard" style={{marginBottom:8,position:"relative",
                           backgroundColor:K.surface,borderRadius:K.rLg,
                           border:`1px solid ${isDone?K.brandBorder:K.line}`,
                           boxShadow:isDone?"0 1px 3px rgba(28,61,43,.10), 0 8px 22px rgba(28,61,43,.10)":K.shadowCard,
                           overflow:"hidden"}}>
                           {isDone&&<span style={{position:"absolute",left:0,top:0,bottom:0,width:4,background:K.brand,zIndex:2}}/>}
-                          <div onClick={()=>toggleDish(cKey)} style={{cursor:"pointer",padding:"13px 15px 13px 18px",
+                          <div className="kh-pdhead" onClick={()=>toggleDish(cKey)} style={{cursor:"pointer",padding:"13px 15px 13px 18px",
                             display:"flex",gap:12,alignItems:"center",
                             background:isDone?`linear-gradient(100deg, ${K.brandBg} 0%, rgba(231,241,234,.45) 46%, ${K.surface} 82%)`:"transparent"}}>
-                            <div style={{width:56,height:56,borderRadius:13,flexShrink:0,overflow:"hidden",background:K.segChipBg,border:`1px solid ${K.line}`,
+                            <div className="kh-pdimg" style={{width:56,height:56,borderRadius:13,flexShrink:0,overflow:"hidden",background:K.segChipBg,border:`1px solid ${K.line}`,
                               display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>
                               {dishImgRow
                                 ? <img src={dishImgRow} alt="" aria-hidden="true" loading="lazy" onError={e=>{e.currentTarget.style.display="none";}} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>
                                 : dishEmojiRow}
                             </div>
-                            <div style={{flex:1,minWidth:0}}>
-                              <div style={{fontSize:15.5,fontWeight:700,lineHeight:1.25,color:isDone?K.brand:K.hdrTitle,overflowWrap:"anywhere"}}>
+                            <div className="kh-pdtxt" style={{flex:1,minWidth:0}}>
+                              <div className="kh-pdname" style={{fontSize:15.5,fontWeight:700,lineHeight:1.25,color:isDone?K.brand:K.hdrTitle,overflowWrap:"anywhere"}}>
                                 {dishLabel(dishName, lang)}
                                 {dish.isBaseGravy&&<span style={{marginLeft:6,padding:"1px 6px",borderRadius:5,background:C.goldBg,border:`1px solid ${C.goldBorder}`,fontSize:9,color:C.gold,fontWeight:700}}>🥘 Base</span>}
                               </div>
-                              <div style={{fontSize:12.5,color:K.textMuted,marginTop:3}}>
+                              <div className="kh-pdsub" style={{fontSize:12.5,color:K.textMuted,marginTop:3}}>
                                 {dish.totalPax} {T2("pax")} · {stepDoneCount}/{steps.length} {T2("steps")}
                               </div>
                             </div>
-                            <span style={{marginLeft:"auto",flexShrink:0,display:"flex",alignItems:"center"}}>
-                              {isDone
-                                ? <span style={{display:"inline-flex",alignItems:"center",gap:5,padding:"5px 12px",borderRadius:K.rPill,background:K.brand,color:"#fff",fontSize:11.5,fontWeight:700,whiteSpace:"nowrap"}}><Icon name="check" size={12} strokeWidth={2.6}/>{T2("Prep done")}</span>
-                                : <KPill toneName={anyRunningRow?"warn":"idle"} size="sm">{anyRunningRow?T2("In progress"):T2("Not started")}</KPill>}
+                            <span className="kh-pdst" style={{marginLeft:"auto",flexShrink:0,display:"flex",alignItems:"center"}}>
+                              {statusPillRow}
                             </span>
-                            <span style={{color:K.textFaint,display:"flex",flexShrink:0,transition:"transform .2s",transform:isExp?"rotate(90deg)":"none"}}><Icon name="chevronR" size={15}/></span>
+                            <span className="kh-pdchev" style={{color:K.textFaint,display:"flex",flexShrink:0,transition:"transform .2s",transform:isExp&&!isPhone?"rotate(90deg)":"none"}}><Icon name="chevronR" size={15}/></span>
                           </div>
 
+                          {/* Phone: the opened dish shows in a bottom sheet (KSheet);
+                              elsewhere KSheet returns this body as-is, inline. */}
                           {isExp&&(()=>{
                             return(
-                              <div style={{padding:"0 15px 15px",borderTop:`1px solid ${C.border}`,marginTop:2,paddingTop:10}}>
+                              <KSheet phone={isPhone} onClose={()=>toggleDish(cKey)} closeLabel={T2("Close")}
+                                media={dishImgRow?<img src={dishImgRow} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display="none";}} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>:dishEmojiRow}
+                                title={dishLabel(dishName, lang)}
+                                sub={`${dish.totalPax} ${T2("pax")} · ${stepDoneCount}/${steps.length} ${T2("steps")}`}
+                                right={statusPillRow}>
+                              <div style={isPhone?{padding:"12px 16px 20px"}:{padding:"0 15px 15px",borderTop:`1px solid ${C.border}`,marginTop:2,paddingTop:10}}>
                                 {(()=>{const pax=dish.totalPax||0;const {ing,effKg,warn,planned}=dish.isBaseGravy?getScaledIngredients(dishName,dish.fEvId,{overrideKg:dish.totalKg}):getScaledIngredients(dishName,dish.fEvId,{overrideKg:sumEffKgAcrossFns(dishName,dish.fns),overridePax:sumAdjPaxAcrossFns(dish.fns)});if(!ing||ing.length===0)return null;const yieldLbl=effKg?`${T2("target")} ${effKg.toFixed(1).replace(/\.0$/,"")} kg`:`${pax} pax`;return(
-                                  <div style={{background:C.bg,borderRadius:8,padding:"8px 12px",marginBottom:8,border:`1px solid ${warn?C.redBorder:C.borderLight}`,opacity:0.85}}>
+                                  <div className="kh-ingbox" style={{background:C.bg,borderRadius:8,padding:"8px 12px",marginBottom:8,border:`1px solid ${warn?C.redBorder:C.borderLight}`,opacity:0.85}}>
                                     {warn==='no_base_yield'&&<div style={{fontSize:9,fontWeight:700,color:C.red,marginBottom:5,padding:"3px 6px",background:C.redBg,borderRadius:5,border:`1px solid ${C.redBorder}`}}>⚠ {T2("Missing base_yield in SOP")}</div>}
-                                    <div style={{fontSize:11,fontWeight:700,color:C.muted,marginBottom:5}}>📋 {T2("Ingredients for this dish")} — {yieldLbl}{planned?` — ${T2("planned")}`:effKg?` — ${T2("auto")}`:""}</div>
-                                    <div style={{display:"flex",flexWrap:"wrap",gap:"3px 10px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:11,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
+                                    <div className="kh-ingh" style={{fontSize:11,fontWeight:700,color:C.muted,marginBottom:5}}>📋 {T2("Ingredients for this dish")} — {yieldLbl}{planned?` — ${T2("planned")}`:effKg?` — ${T2("auto")}`:""}</div>
+                                    <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"3px 10px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:11,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                   </div>);})()}
                                 <div style={{fontSize:11,fontWeight:700,color:C.muted,marginBottom:6,textTransform:"uppercase",letterSpacing:.6}}>📋 {T2("Steps")} — {steps.length}</div>
                                 {renderPrepSteps(dish,steps,false)}
                                 {(()=>{const d2f=ds(dish.fEvId,dish.fIdx,dish.name,dish.fns);const elapsed=d2f.dishStartedAt?Math.floor((Date.now()-d2f.dishStartedAt)/60000):0;return(<div>{elapsed>0&&<div style={{fontSize:10,color:C.muted,textAlign:"center",marginBottom:4}}>⏱ {T2("Total time")}: {elapsed} min</div>}<button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}} style={{width:"100%",padding:"10px",borderRadius:8,background:C.green,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",minHeight:40}}>✅ {T2("Mark prep done")} — {dish.totalPax} pax</button></div>);})()}
-                              </div>);})()}
+                              </div>
+                              </KSheet>);})()}
                         </div>
                       
                       );
                     })}
+                    </div>
                   </div>}
                 </div>
               );
