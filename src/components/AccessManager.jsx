@@ -4,7 +4,7 @@ import { useIsMobile } from "../utils/useIsMobile.js";
 import { C, ALL_DEPARTMENTS, TEAM_DEPTS } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { TODAY, safeArr } from '../utils/helpers.js';
-import { SCREEN_PERMISSIONS, SCREEN_PERMISSIONS_DEFAULT, setScreenDefinitions, PRESET_ROLES, PRESET_ROLES_DEFAULT, setRoleDefinition, deleteRoleDefinition, getEffectivePerms, hasPermission, canAccessScreen, getScreensForRole, permsFromScreens } from '../data/permissions.js';
+import { SCREEN_PERMISSIONS, SCREEN_PERMISSIONS_DEFAULT, setScreenDefinitions, PRESET_ROLES, PRESET_ROLES_DEFAULT, setRoleDefinition, deleteRoleDefinition, getEffectivePerms, hasPermission, canAccessScreen, getScreensForRole, permsFromScreens, normalizeSubAccess, isSuperAdmin, getScreenAccess } from '../data/permissions.js';
 import { VENUE_OPTIONS, EVENT_VENUES, HOME_VENUES } from '../data/staffData.js';
 import { RECIPE_DB } from '../data/recipeData.js';
 import { Avatar, Card, Btn, Chip } from './SharedUI.jsx';
@@ -92,13 +92,17 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
 
   // ── Role Manager (V93) ──
   const [roleEditKey, setRoleEditKey] = useState(null); // null = list view, "" = creating, else editing that key
-  const [roleForm, setRoleForm] = useState({label:"",icon:"🧩",tier:2,screens:[]});
+  const [roleForm, setRoleForm] = useState({label:"",icon:"🧩",tier:2,screens:[],subAccess:{}});
+  // Which screen's sub-tab (view/edit) panel is expanded in the Tab Access
+  // grid — only one at a time, reset whenever the role editor opens/closes.
+  const [expandedScreenId, setExpandedScreenId] = useState(null);
   function slugifyRoleKey(s){ return (s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,''); }
-  function openRoleCreate(){ setRoleForm({label:"",icon:"🧩",tier:2,screens:[]}); setRoleEditKey(""); }
+  function openRoleCreate(){ setRoleForm({label:"",icon:"🧩",tier:2,screens:[],subAccess:{}}); setRoleEditKey(""); setExpandedScreenId(null); }
   function openRoleEdit(key){
     var r = PRESET_ROLES[key]||{};
-    setRoleForm({label:r.label||"",icon:r.icon||"🧩",tier:r.tier||2,screens:[...(r.screens||[])]});
+    setRoleForm({label:r.label||"",icon:r.icon||"🧩",tier:r.tier||2,screens:[...(r.screens||[])],subAccess:JSON.parse(JSON.stringify(r.subAccess||{}))});
     setRoleEditKey(key);
+    setExpandedScreenId(null);
   }
   function saveRole(){
     var label = (roleForm.label||'').trim();
@@ -111,11 +115,17 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     }
     var prevElevated = (PRESET_ROLES[key]&&PRESET_ROLES[key].elevated)||[];
     var isBuiltin = !!PRESET_ROLES_DEFAULT[key] || !!(PRESET_ROLES[key]&&PRESET_ROLES[key].isBuiltin);
-    var def = {label:label, icon:(roleForm.icon||'🧩').trim()||'🧩', tier:Number(roleForm.tier)||2, screens:roleForm.screens||[], elevated:prevElevated, isBuiltin:isBuiltin};
-    supabase.from('role_definitions').upsert({role_key:key,label:def.label,icon:def.icon,tier:def.tier,screens:def.screens,elevated:def.elevated,is_builtin:isBuiltin,updated_at:new Date().toISOString()},{onConflict:'role_key'})
+    // A screen granted full access through `screens` ignores its sub_access
+    // entry (full always wins) — strip the overlap here too, same direction
+    // hydratePermissions already enforces, so what's saved matches what the
+    // very next hydrate would normalize it down to anyway.
+    var subAccess = normalizeSubAccess(roleForm.subAccess||{});
+    (roleForm.screens||[]).forEach(function(sid){ delete subAccess[sid]; });
+    var def = {label:label, icon:(roleForm.icon||'🧩').trim()||'🧩', tier:Number(roleForm.tier)||2, screens:roleForm.screens||[], elevated:prevElevated, subAccess:subAccess, isBuiltin:isBuiltin};
+    supabase.from('role_definitions').upsert({role_key:key,label:def.label,icon:def.icon,tier:def.tier,screens:def.screens,elevated:def.elevated,sub_access:def.subAccess,is_builtin:isBuiltin,updated_at:new Date().toISOString()},{onConflict:'role_key'})
       .then(r=>{if(r.error){console.error('Role save err:',r.error);window.alert('Failed to save role: '+r.error.message);}});
     setRoleDefinition(key, def);
-    logActivity('access',(roleEditKey===""?'Role created: ':'Role updated: ')+label,roleEditKey===""?'role_add':'role_update',{roleKey:key},currentUser?.id);
+    logActivity('access',(roleEditKey===""?'Role created: ':'Role updated: ')+label,roleEditKey===""?'role_add':'role_update',{roleKey:key,subAccess:subAccess},currentUser?.id);
     setRoleEditKey(null);
     bump();
   }
@@ -471,6 +481,14 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // Permission modal state
   const [permStaff, setPermStaff] = useState(null);
   const [editPerms, setEditPerms] = useState([]);
+  // Per-staff granular sub-tab (view/edit) override — independent of
+  // editPerms above, and (unlike editPerms) always wins for a given screen
+  // regardless of whether that screen's own toggle is on, including for an
+  // admin: this is how one specific admin gets dialed down below the shared
+  // "admin" role without touching every other admin. See getScreenAccess in
+  // permissions.js.
+  const [editSubAccess, setEditSubAccess] = useState({});
+  const [expandedPermScreenId, setExpandedPermScreenId] = useState(null);
   const [copyFromId, setCopyFromId] = useState("");
   const [selected, setSelected]   = useState(new Set());
 
@@ -690,12 +708,15 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // ── Permission functions ──
   function openPerms(s) {
     setPermStaff(s); setEditPerms(getEffectivePerms(s));
+    setEditSubAccess(normalizeSubAccess(s.sub_access||{}));
+    setExpandedPermScreenId(null);
     setCopyFromId("");
   }
   function savePerms() {
     const sid = permStaff.staffListId||permStaff.staff_id||permStaff.id;
-    setEmpDb(p=>safeArr(p).map(s=>(s.staffListId||s.staff_id||s.id)===sid?{...s,permissions:editPerms}:s));
-    if(syncToServer) syncToServer('upsert', {...permStaff, permissions:editPerms}).catch(e=>{console.error('[savePerms]',e);alert('Failed to save permissions: '+(e.message||e));});
+    const subAccess = normalizeSubAccess(editSubAccess||{});
+    setEmpDb(p=>safeArr(p).map(s=>(s.staffListId||s.staff_id||s.id)===sid?{...s,permissions:editPerms,sub_access:subAccess}:s));
+    if(syncToServer) syncToServer('upsert', {...permStaff, permissions:editPerms, sub_access:subAccess}).catch(e=>{console.error('[savePerms]',e);alert('Failed to save permissions: '+(e.message||e));});
     setPermStaff(null);
   }
   function handleCopyFrom(fromId) {
@@ -866,6 +887,7 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                     var count = safeArr(empDb).filter(function(s){return s.role===key;}).length;
                     var isBuiltin = !!PRESET_ROLES_DEFAULT[key] || !!r.isBuiltin;
                     var isAdmin = key==='admin';
+                    var subCount = Object.keys(r.subAccess||{}).length;
                     return (
                       <div key={key} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",borderRadius:10,border:`1px solid ${C.border}`,background:C.bg}}>
                         <span style={{fontSize:20}}>{r.icon||'🧩'}</span>
@@ -875,10 +897,11 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                             {isBuiltin&&<span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.darkCard,color:C.muted}}>{T2("SYSTEM")}</span>}
                           </div>
                           <div style={{fontSize:11,color:C.muted,marginTop:2}}>
-                            {isAdmin?T2("Always full access"):((r.screens||[]).length+' '+T2("tabs"))} · {count} {count===1?T2("staff member"):T2("staff members")}
+                            {(r.screens||[]).length+' '+T2("tabs")}{subCount>0?(' + '+subCount+' '+T2("custom")):''} · {count} {count===1?T2("staff member"):T2("staff members")}
+                            {isAdmin&&<> · <span style={{color:C.amber}}>{T2("PRATIK always keeps full access regardless")}</span></>}
                           </div>
                         </div>
-                        {!isAdmin&&<button onClick={function(){openRoleEdit(key);}} style={{padding:"7px 14px",borderRadius:8,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:11,fontWeight:600,cursor:"pointer"}}>✏️ {T2("Edit")}</button>}
+                        <button onClick={function(){openRoleEdit(key);}} style={{padding:"7px 14px",borderRadius:8,background:C.darkCard,border:`1px solid ${C.border}`,color:C.text,fontSize:11,fontWeight:600,cursor:"pointer"}}>✏️ {T2("Edit")}</button>
                         {!isBuiltin&&<button onClick={function(){confirmDeleteRole(key);}} title={T2("Delete role")} style={{padding:"7px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,fontWeight:600,cursor:"pointer"}}>🗑</button>}
                       </div>
                     );
@@ -899,16 +922,90 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                     </div>
                   </div>
                   <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:10,textTransform:"uppercase",letterSpacing:.6}}>{T2("Tab access")}</div>
-                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:16}}>
+                  <div style={{display:"grid",gridTemplateColumns:isNarrowScreens?"1fr":"1fr 1fr",gap:6,marginBottom:16}}>
                     {Object.keys(SCREEN_PERMISSIONS).map(function(sid){
                       var screen = SCREEN_PERMISSIONS[sid];
-                      var isOn = (roleForm.screens||[]).includes(sid);
+                      // The registry (which sub-tabs exist, and whether each
+                      // supports view/edit/both) always comes from the code
+                      // fallback, same reasoning as `perms` above — never
+                      // DB-editable, it's wired into real component code.
+                      var registry = SCREEN_PERMISSIONS_DEFAULT[sid]&&SCREEN_PERMISSIONS_DEFAULT[sid].tabs;
+                      var isFull = (roleForm.screens||[]).includes(sid);
+                      var customTabs = (roleForm.subAccess||{})[sid];
+                      var isCustom = !isFull && customTabs && Object.keys(customTabs).length>0;
+                      var isExpanded = expandedScreenId===sid;
+                      function cycleOff(){
+                        setRoleForm(function(p){
+                          var sub = {...(p.subAccess||{})};
+                          delete sub[sid];
+                          return {...p, screens:(p.screens||[]).filter(function(s){return s!==sid;}), subAccess:sub};
+                        });
+                        if(isExpanded) setExpandedScreenId(null);
+                      }
+                      function cycleFull(){
+                        setRoleForm(function(p){
+                          var sub = {...(p.subAccess||{})};
+                          delete sub[sid];
+                          return {...p, screens:(p.screens||[]).concat([sid]), subAccess:sub};
+                        });
+                        if(isExpanded) setExpandedScreenId(null);
+                      }
+                      function setTabLevel(tabKey, level){
+                        setRoleForm(function(p){
+                          var wasFull = (p.screens||[]).includes(sid);
+                          var sub = {...(p.subAccess||{})};
+                          var screenSub = {...(sub[sid]||{})};
+                          if(wasFull){
+                            // Converting Full -> Custom: seed every tab at
+                            // its safest level first, then apply this one
+                            // change — never silently keep full-everywhere
+                            // behaviour under a "Custom" label.
+                            screenSub = {};
+                            registry.forEach(function(rt){ screenSub[rt.key] = rt.levels.indexOf('view')>=0 ? 'view' : rt.levels[0]; });
+                          }
+                          if(level) screenSub[tabKey] = level; else delete screenSub[tabKey];
+                          if(Object.keys(screenSub).length===0) delete sub[sid]; else sub[sid] = screenSub;
+                          return {...p, screens:(p.screens||[]).filter(function(s){return s!==sid;}), subAccess:sub};
+                        });
+                      }
                       return (
-                        <div key={sid} onClick={function(){setRoleForm(function(p){var cur=p.screens||[];return {...p,screens:isOn?cur.filter(function(s){return s!==sid;}):cur.concat([sid])};});}}
-                          style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:10,border:`1px solid ${isOn?C.green+"40":C.borderLight}`,background:isOn?C.greenBg+"20":"transparent",cursor:"pointer",transition:"all .15s"}}>
-                          <PToggle on={isOn} onChange={function(){}}/>
-                          <span style={{fontSize:16}}>{screen.icon}</span>
-                          <span style={{fontSize:12,fontWeight:isOn?600:400,color:isOn?C.green:C.faint}}>{screen.label}</span>
+                        <div key={sid} style={isExpanded?{gridColumn:"1 / -1"}:undefined}>
+                          <div onClick={function(){ if(isFull||isCustom) cycleOff(); else cycleFull(); }}
+                            style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",borderRadius:10,border:`1px solid ${(isFull||isCustom)?C.green+"40":C.borderLight}`,background:isCustom?C.amber+"15":(isFull?C.greenBg+"20":"transparent"),cursor:"pointer",transition:"all .15s"}}>
+                            <PToggle on={isFull||isCustom} onChange={function(){}}/>
+                            <span style={{fontSize:16}}>{screen.icon}</span>
+                            <span style={{fontSize:12,fontWeight:(isFull||isCustom)?600:400,color:isFull?C.green:(isCustom?C.amber:C.faint),flex:1,minWidth:0}}>{screen.label}</span>
+                            {isCustom&&<span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.amber+"25",color:C.amber,whiteSpace:"nowrap"}}>{T2("Custom")} · {Object.keys(customTabs).length}/{registry.length}</span>}
+                            {registry&&registry.length>0&&
+                              <button onClick={function(e){e.stopPropagation();setExpandedScreenId(isExpanded?null:sid);}}
+                                style={{padding:"3px 7px",borderRadius:6,background:C.darkCard,border:`1px solid ${C.border}`,color:C.muted,fontSize:10,cursor:"pointer",flexShrink:0}}>{isExpanded?'▲':'▼'}</button>}
+                          </div>
+                          {isExpanded&&registry&&
+                            <div style={{padding:"10px 14px",marginTop:4,borderRadius:10,border:`1px solid ${C.borderLight}`,background:C.bg,display:"flex",flexDirection:"column",gap:8}}>
+                              {registry.map(function(t){
+                                var lvl = isFull ? (t.levels.indexOf('edit')>=0?'edit':'view') : ((customTabs||{})[t.key]||'none');
+                                return (
+                                  <div key={t.key} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+                                    <span style={{fontSize:12,color:C.text}}>{t.label}</span>
+                                    <div style={{display:"flex",gap:4}}>
+                                      {t.levels.length>1&&
+                                        <button onClick={function(){setTabLevel(t.key,null);}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='none'?C.border:C.borderLight}`,background:lvl==='none'?C.darkCard:"transparent",color:lvl==='none'?C.text:C.faint}}>{T2("No access")}</button>}
+                                      {t.levels.indexOf('view')>=0&&
+                                        <button onClick={function(){setTabLevel(t.key,'view');}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='view'?C.blueBorder||C.border:C.borderLight}`,background:lvl==='view'?(C.blueBg||C.darkCard):"transparent",color:lvl==='view'?(C.blue||C.text):C.faint}}>{T2("View")}</button>}
+                                      {t.levels.indexOf('edit')>=0&&
+                                        <button onClick={function(){setTabLevel(t.key,'edit');}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='edit'?C.green+"40":C.borderLight}`,background:lvl==='edit'?C.greenBg+"30":"transparent",color:lvl==='edit'?C.green:C.faint}}>{t.levels.length>1?T2("Edit"):T2("Access")}</button>}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              {!isFull&&
+                                <div style={{display:"flex",gap:8,marginTop:2,paddingTop:8,borderTop:`1px solid ${C.borderLight}`}}>
+                                  <button onClick={function(){setRoleForm(function(p){var sub={...(p.subAccess||{})};var screenSub={};registry.forEach(function(rt){screenSub[rt.key]=rt.levels.indexOf('view')>=0?'view':rt.levels[0];});sub[sid]=screenSub;return {...p,subAccess:sub};});}}
+                                    style={{fontSize:10,fontWeight:600,color:C.muted,background:"none",border:"none",cursor:"pointer",textDecoration:"underline"}}>{T2("All View")}</button>
+                                  <button onClick={function(){setRoleForm(function(p){var sub={...(p.subAccess||{})};delete sub[sid];return {...p,subAccess:sub};});}}
+                                    style={{fontSize:10,fontWeight:600,color:C.muted,background:"none",border:"none",cursor:"pointer",textDecoration:"underline"}}>{T2("Clear")}</button>
+                                </div>}
+                            </div>}
                         </div>
                       );
                     })}
@@ -1305,6 +1402,10 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                     const screen = SCREEN_PERMISSIONS[sid];
                     const isOn = enabledScreens.includes(sid);
                     const subTabs = (screen.subTabs||[]).map(pid=>(screen.perms||[]).find(p=>p.id===pid)).filter(Boolean);
+                    // A granular sub_access override (below) always wins over this
+                    // toggle for the same screen — flag it here so toggling this
+                    // off doesn't look like it revoked access when it didn't.
+                    const hasGranularOverride = !!(editSubAccess&&editSubAccess[sid]&&Object.keys(editSubAccess[sid]).length>0);
                     return(
                       <div key={sid} style={{display:"flex",flexDirection:"column",gap:5}}>
                         <div onClick={()=>toggleScreenAccess(sid)}
@@ -1313,7 +1414,8 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                             cursor:"pointer",transition:"all .15s"}}>
                           <PToggle on={isOn} onChange={()=>toggleScreenAccess(sid)}/>
                           <span style={{fontSize:16}}>{screen.icon}</span>
-                          <span style={{fontSize:12,fontWeight:isOn?600:400,color:isOn?C.green:C.faint}}>{screen.label}</span>
+                          <span style={{fontSize:12,fontWeight:isOn?600:400,color:isOn?C.green:C.faint,flex:1,minWidth:0}}>{screen.label}</span>
+                          {hasGranularOverride&&<span title={T2("A granular sub-tab override below takes priority over this toggle")} style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.amber+"25",color:C.amber,whiteSpace:"nowrap"}}>{T2("Override set")}</span>}
                         </div>
                         {/* Sub-tab perms — only meaningful once the screen itself is
                             on; a tablet with Kitchen Hub off has no tab bar to add
@@ -1338,6 +1440,84 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
                   })}
                 </div>
               </div>
+
+              {/* ── Granular sub-tab access (view/edit) — independent override,
+                  always wins for a screen regardless of the simple on/off
+                  toggles above. This is what lets one specific admin (or
+                  anyone else) be dialed down below whatever their role
+                  otherwise grants, without touching every other person in
+                  that role. ── */}
+              {isSuperAdmin(currentUser)&&
+              <div style={{padding:"16px 24px",borderTop:`1px solid ${C.borderLight}`}}>
+                <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:4,textTransform:"uppercase",letterSpacing:.6}}>{T2("Granular sub-tab access")}</div>
+                <div style={{fontSize:10.5,color:C.faint,marginBottom:10}}>{T2("Override specific sub-tabs for this person only — takes priority over their role and the toggles above.")}</div>
+                <div style={{display:"grid",gridTemplateColumns:isNarrowScreens?"1fr":"1fr 1fr",gap:6}}>
+                  {Object.keys(SCREEN_PERMISSIONS_DEFAULT).filter(function(sid){return SCREEN_PERMISSIONS_DEFAULT[sid].tabs&&SCREEN_PERMISSIONS_DEFAULT[sid].tabs.length>0;}).map(function(sid){
+                    var screen = SCREEN_PERMISSIONS[sid]||SCREEN_PERMISSIONS_DEFAULT[sid];
+                    var registry = SCREEN_PERMISSIONS_DEFAULT[sid].tabs;
+                    var customTabs = (editSubAccess||{})[sid];
+                    var isCustom = customTabs && Object.keys(customTabs).length>0;
+                    var isExpanded = expandedPermScreenId===sid;
+                    function setTabLevel(tabKey, level){
+                      setEditSubAccess(function(prev){
+                        var sub = {...(prev||{})};
+                        var hadOverride = !!(sub[sid]&&Object.keys(sub[sid]).length>0);
+                        var screenSub = {...(sub[sid]||{})};
+                        if(!hadOverride){
+                          // No granular override exists for this screen yet, so
+                          // today's access comes from the role/permissions/
+                          // custom_screens path — find out if that's "full" by
+                          // resolving access with this screen's sub_access
+                          // blanked out. If so, seed every tab at its safest
+                          // level first, then apply this one change — never
+                          // silently collapse "full" down to just the one tab
+                          // the admin clicked (that would revoke everything
+                          // else on the screen the moment Phase 3 enforcement
+                          // lands, with no warning given here).
+                          var probe = {...permStaff, permissions:editPerms, sub_access:{}};
+                          var wasFull = getScreenAccess(probe, sid).level==='full';
+                          if(wasFull){
+                            registry.forEach(function(rt){ screenSub[rt.key] = rt.levels.indexOf('view')>=0 ? 'view' : rt.levels[0]; });
+                          }
+                        }
+                        if(level) screenSub[tabKey] = level; else delete screenSub[tabKey];
+                        if(Object.keys(screenSub).length===0) delete sub[sid]; else sub[sid] = screenSub;
+                        return sub;
+                      });
+                    }
+                    return (
+                      <div key={sid} style={isExpanded?{gridColumn:"1 / -1"}:undefined}>
+                        <div onClick={function(){setExpandedPermScreenId(isExpanded?null:sid);}}
+                          style={{display:"flex",alignItems:"center",gap:10,padding:"8px 12px",borderRadius:10,border:`1px solid ${isCustom?C.amber+"50":C.borderLight}`,background:isCustom?C.amber+"15":"transparent",cursor:"pointer"}}>
+                          <span style={{fontSize:15}}>{screen.icon}</span>
+                          <span style={{fontSize:11.5,fontWeight:isCustom?600:400,color:isCustom?C.amber:C.faint,flex:1,minWidth:0}}>{screen.label}</span>
+                          {isCustom&&<span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:5,background:C.amber+"25",color:C.amber,whiteSpace:"nowrap"}}>{Object.keys(customTabs).length}/{registry.length}</span>}
+                          <span style={{fontSize:10,color:C.muted}}>{isExpanded?'▲':'▼'}</span>
+                        </div>
+                        {isExpanded&&
+                          <div style={{padding:"10px 14px",marginTop:4,borderRadius:10,border:`1px solid ${C.borderLight}`,background:C.bg,display:"flex",flexDirection:"column",gap:8}}>
+                            {registry.map(function(t){
+                              var lvl = (customTabs||{})[t.key]||'none';
+                              return (
+                                <div key={t.key} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+                                  <span style={{fontSize:12,color:C.text}}>{t.label}</span>
+                                  <div style={{display:"flex",gap:4}}>
+                                    {t.levels.length>1&&
+                                      <button onClick={function(){setTabLevel(t.key,null);}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='none'?C.border:C.borderLight}`,background:lvl==='none'?C.darkCard:"transparent",color:lvl==='none'?C.text:C.faint}}>{T2("No override")}</button>}
+                                    {t.levels.indexOf('view')>=0&&
+                                      <button onClick={function(){setTabLevel(t.key,'view');}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='view'?C.blueBorder:C.borderLight}`,background:lvl==='view'?C.blueBg:"transparent",color:lvl==='view'?C.blue:C.faint}}>{T2("View")}</button>}
+                                    {t.levels.indexOf('edit')>=0&&
+                                      <button onClick={function(){setTabLevel(t.key,'edit');}} style={{padding:"4px 10px",borderRadius:6,fontSize:10,fontWeight:600,cursor:"pointer",border:`1px solid ${lvl==='edit'?C.green+"40":C.borderLight}`,background:lvl==='edit'?C.greenBg+"30":"transparent",color:lvl==='edit'?C.green:C.faint}}>{t.levels.length>1?T2("Edit"):T2("Access")}</button>}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>}
 
               {/* ── Footer ── */}
               <div style={{padding:"16px 24px",borderTop:`1px solid ${C.border}`,position:"sticky",bottom:0,background:C.surface,display:"flex",gap:10,borderRadius:"0 0 16px 16px"}}>
