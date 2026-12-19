@@ -51,9 +51,11 @@ function DeptPriceInput({ value, onSave, saving }) {
   );
 }
 
-function PackageBudgetView({ lang = 'en', currentUser = null }) {
+function PackageBudgetView({ lang = 'en', currentUser = null, editOverride = undefined }) {
   var T2 = function(s) { return T(s, lang); };
-  var isAdmin = currentUser && (currentUser.role === 'admin' || currentUser.role === 'headchef');
+  // See DishLibrary.jsx's own editOverride comment — undefined (the
+  // default) means "no override, use the plain role check".
+  var isAdmin = editOverride!==undefined ? editOverride : (currentUser && (currentUser.role === 'admin' || currentUser.role === 'head_chef'));
 
   // Fetched directly from menu_packages rather than the in-memory
   // MENU_PACKAGE_META cache — that cache only gets its `id` field populated

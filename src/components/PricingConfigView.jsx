@@ -177,9 +177,11 @@ function Placeholder({ icon, title, body }) {
   );
 }
 
-function PricingConfigView({ lang = 'en', currentUser = null }) {
+function PricingConfigView({ lang = 'en', currentUser = null, editOverride = undefined }) {
   var T2 = function(s) { return T(s, lang); };
-  var isAdmin = currentUser && (currentUser.role === 'admin' || currentUser.role === 'headchef');
+  // See DishLibrary.jsx's own editOverride comment — undefined (the
+  // default) means "no override, use the plain role check".
+  var isAdmin = editOverride!==undefined ? editOverride : (currentUser && (currentUser.role === 'admin' || currentUser.role === 'head_chef'));
   var [mode, setMode] = useState('addons'); // 'addons' | 'budgets'
   var [activeDept, setActiveDept] = useState('kit');
   var [sections, setSections] = useState([]);
@@ -392,7 +394,7 @@ function PricingConfigView({ lang = 'en', currentUser = null }) {
       </div>
 
       {mode === 'budgets' ? (
-        <PackageBudgetView lang={lang} currentUser={currentUser} />
+        <PackageBudgetView lang={lang} currentUser={currentUser} editOverride={editOverride} />
       ) : (<>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {SALES_DEPTS.map(function(d){

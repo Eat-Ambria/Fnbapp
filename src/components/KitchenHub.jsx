@@ -23,7 +23,7 @@ import { K, type, tone } from '../utils/theme.js';
 import { ripple } from '../utils/ripple.js';
 import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark } from './KitchenUI.jsx';
 import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from './EventDayTab.jsx';
-import { hasPermission } from '../data/permissions.js';
+import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
 import { DayDishSheetPrint } from './DayDishSheetPrint.jsx';
@@ -2970,11 +2970,41 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // Closing used to be in this always-on set too — it's now its own
   // standalone screen/permission (production_closing), moved out in favour of
   // being independently grantable; see ClosingView.jsx.
+  // Access Manager's granular sub-tab override (role.sub_access or
+  // staff.sub_access — see permissions.js's getScreenAccess) always wins for
+  // a screen when one is actually set, REGARDLESS of a section tablet's
+  // legacy flat `permissions` array below. It resolves to 'partial' only
+  // when a real override exists; a plain full-access role or the legacy
+  // flat-array grant (most section tablets today) resolves to 'full', which
+  // carries no per-tab distinction — so 'full' here must NOT be read as
+  // "edit every tab", it just means "no override, fall through to the
+  // existing logic below unchanged". Today no section role or staff has a
+  // sub_access entry, so this is purely additive: zero behaviour change
+  // until an admin actually sets one via the new Access Manager UI.
+  const kitchenScreenAccess = getScreenAccess(currentUser, 'kitchen');
+  function kitchenTabOverride(tabKey) {
+    return kitchenScreenAccess.level === 'partial' ? (kitchenScreenAccess.tabs[tabKey] || 'none') : undefined;
+  }
   const TABS_FILTERED = isSectionUser
     ? TABS.filter(t => ['today','d1','sops'].includes(t.v)
-        || (t.v==='planning' && hasPermission(currentUser,'kitchen.planning_view'))
-        || (t.v==='analytics' && hasPermission(currentUser,'kitchen.analytics_view')))
-    : TABS;
+        || (t.v==='planning' && (hasPermission(currentUser,'kitchen.planning_view') || kitchenTabOverride('planning')==='view' || kitchenTabOverride('planning')==='edit'))
+        || (t.v==='analytics' && (hasPermission(currentUser,'kitchen.analytics_view') || kitchenTabOverride('analytics')==='view')))
+    : TABS.filter(t => { const ov = kitchenTabOverride(t.v); return ov===undefined || ov!=='none'; });
+  // Before this override system, TABS_FILTERED for a non-section user was
+  // always the full, unfiltered TABS list, so `tab` could never point at a
+  // hidden tab. Now that a live sub_access edit (this app has no reload —
+  // see CLAUDE.md rule 4) can hide the very tab a user currently has open,
+  // bounce them to a tab that's still visible rather than leaving a hidden
+  // tab's content rendering with no way to navigate off it. Depending on
+  // the precise "is the current tab still visible" boolean (not just
+  // kitchenScreenAccess.level) means this re-fires correctly even when a
+  // same-level edit (still 'partial' before and after) swaps which specific
+  // tabs are included.
+  const isCurrentKitchenTabVisible = TABS_FILTERED.some(function(t){ return t.v===tab; });
+  useEffect(function() {
+    if (!isCurrentKitchenTabVisible && TABS_FILTERED[0]) setTab(TABS_FILTERED[0].v);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCurrentKitchenTabVisible]);
 
   // Admin-only "Reset current" button. Built once here and placed in the JSX
   // below (tab strip on wider screens, header row on a phone).
@@ -4538,7 +4568,10 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // every other admin-only action in Kitchen Hub (menu-built flag,
         // destructive reset) stays admin-only, so this is scoped to just
         // the SOPs tab rather than widened everywhere currentUser.role is checked.
-        const canEditSops = currentUser?.role==='admin' || currentUser?.role==='head_chef';
+        // An explicit granular override (see kitchenTabOverride above) wins
+        // over this default when an admin has actually set one.
+        const sopsOverride = kitchenTabOverride('sops');
+        const canEditSops = sopsOverride!==undefined ? sopsOverride==='edit' : (currentUser?.role==='admin' || currentUser?.role==='head_chef');
         // Map section filter to relevant SOP category IDs
         const allowedCats = allowedCatIds;
         const filteredCats = allowedCats ? safeArr(RECIPE_DB.cats).filter(c=>allowedCats.includes(c.id)) : safeArr(RECIPE_DB.cats);
@@ -6167,8 +6200,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // only from here on — everyone else still sees the full tab (dates,
         // dishes, auto/pinned values, ingredients) but every control that
         // would change a number is disabled or hidden instead of removing
-        // the tab outright.
-        const canEditPlanning = currentUser?.role==='admin' || currentUser?.role==='head_chef';
+        // the tab outright. An explicit granular override (see
+        // kitchenTabOverride above) wins over this default when an admin has
+        // actually set one.
+        const planningOverride = kitchenTabOverride('planning');
+        const canEditPlanning = planningOverride!==undefined ? planningOverride==='edit' : (currentUser?.role==='admin' || currentUser?.role==='head_chef');
         // Despite the name (kept so every downstream reader below didn't need
         // a rename), this is no longer >=TODAY-only — the calendar's own
         // prev/next-month nav already let a chef browse to a past month, but

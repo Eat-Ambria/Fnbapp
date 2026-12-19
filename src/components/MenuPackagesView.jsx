@@ -18,6 +18,7 @@ import { TODAY, safeArr } from '../utils/helpers.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { SALES_DEPTS, SALES_DEPT_MAP } from '../data/salesConfig.js';
 import { K, type } from '../utils/theme.js';
+import { getScreenAccess } from '../data/permissions.js';
 import { Icon } from './KitchenUI.jsx';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
@@ -104,7 +105,7 @@ function SortableDish({ id, disabled, children }) {
 function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEvents, openFPEventId = null, onOpenedFP, kitchenTracking = null, setKitchenTracking = null }) {
   var T2 = function(s) { return T(s, lang); };
   var isMobile = useIsMobile();
-  var isAdmin = currentUser?.role === "admin" || currentUser?.role === "headchef";
+  var isAdmin = currentUser?.role === "admin" || currentUser?.role === "head_chef";
   // Kitchen shouldn't see a Function Plan until sales has actually marked it
   // Final and sent it to kitchen -- a merely-locked (frozen-for-editing-but-
   // not-dispatched) or never-locked draft is still sales' own working copy.
@@ -117,6 +118,25 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   var _uname = (currentUser && currentUser.name ? String(currentUser.name) : "").trim().toLowerCase();
   var _uid = String((currentUser && (currentUser.id || currentUser.staff_id || currentUser.staffListId)) || "").toLowerCase();
   var canEditPackages = _pkgEditors.indexOf(_uname) !== -1 || _pkgEditors.indexOf(_uid) !== -1;
+  // Access Manager's granular sub-tab override (role.sub_access or
+  // staff.sub_access) for the "menus" screen — see KitchenHub.jsx's own
+  // kitchenTabOverride for the identical pattern/reasoning. 'partial' only
+  // happens when an admin actually set one; a plain full-access role
+  // resolves to 'full', which carries no per-tab distinction, so it must
+  // NOT be read as "edit every tab" — deliberately scoped to Dish
+  // library/Pricing/Reports only; "packages" (canEditPackages above) stays
+  // name-locked to Kanishk/Pratik regardless, per this file's own header note.
+  var menusScreenAccess = getScreenAccess(currentUser, 'menus');
+  function menusTabOverride(tabKey) {
+    return menusScreenAccess.level === 'partial' ? (menusScreenAccess.tabs[tabKey] || 'none') : undefined;
+  }
+  var libraryOverride = menusTabOverride('library');
+  var canEditLibrary = libraryOverride !== undefined ? libraryOverride === 'edit' : isAdmin;
+  var pricingOverride = menusTabOverride('pricing');
+  var canViewPricing = pricingOverride !== undefined ? (pricingOverride === 'view' || pricingOverride === 'edit') : isAdmin;
+  var canEditPricing = pricingOverride !== undefined ? pricingOverride === 'edit' : isAdmin;
+  var reportsOverride = menusTabOverride('reports');
+  var canViewReports = reportsOverride !== undefined ? reportsOverride === 'view' : isAdmin;
   // "library" (Dish library) is the only tab every role gets — Packages is
   // Kanishk/Pratik-only, Pricing admin-only — so it's the safe universal
   // default and bounce target.
@@ -1438,8 +1458,8 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
   var TABS = [];
   if (canEditPackages) TABS.push({ v: "packages", icon: "box", l: T2("Packages") });
   TABS.push({ v: "library",  icon: "book",      l: T2("Dish library") });
-  if (isAdmin) TABS.push({ v: "pricing", icon: "sliders", l: T2("Pricing") });
-  if (isAdmin) TABS.push({ v: "reports", icon: "chart", l: T2("Reports and Analysis") });
+  if (canViewPricing) TABS.push({ v: "pricing", icon: "sliders", l: T2("Pricing") });
+  if (canViewReports) TABS.push({ v: "reports", icon: "chart", l: T2("Reports and Analysis") });
 
   return (
     <div>
@@ -2071,6 +2091,7 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
         <DishLibrary
           lang={lang}
           currentUser={currentUser}
+          editOverride={libraryOverride !== undefined ? canEditLibrary : undefined}
           onJumpToPackage={canEditPackages ? function(pkgName) { if (switchPkg(pkgName)) setMainTab("packages"); } : undefined}
         />
       )}
@@ -2078,14 +2099,14 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       {/* ════════════════════════════════════════════════════════ */}
       {/* PRICING TAB — admin-only add-on pricing backend (V90)    */}
       {/* ════════════════════════════════════════════════════════ */}
-      {mainTab === "pricing" && isAdmin && (
-        <PricingConfigView lang={lang} currentUser={currentUser} />
+      {mainTab === "pricing" && canViewPricing && (
+        <PricingConfigView lang={lang} currentUser={currentUser} editOverride={pricingOverride !== undefined ? canEditPricing : undefined} />
       )}
 
       {/* ════════════════════════════════════════════════════════ */}
       {/* REPORTS AND ANALYSIS TAB — admin-only                    */}
       {/* ════════════════════════════════════════════════════════ */}
-      {mainTab === "reports" && isAdmin && (
+      {mainTab === "reports" && canViewReports && (
         <MenuPackagesReportsView lang={lang} currentUser={currentUser} events={events} />
       )}
 

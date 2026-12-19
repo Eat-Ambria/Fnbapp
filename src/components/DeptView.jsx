@@ -7,7 +7,7 @@ import { kitchenDishState, isKitchenDishReady, kitchenTrackableDishes, isExclude
 import { GROOMING_CHECKS } from '../data/staffData.js';
 import { MENU_PACKAGES, describeEventMenu } from '../data/menuPackages.js';
 import { Avatar, DonutChart, Card, Btn, Chip, STag } from './SharedUI.jsx';
-import { canAccessScreen } from '../data/permissions.js';
+import { canAccessScreen, getScreenAccess } from '../data/permissions.js';
 import { dbUpsert } from '../lib/db.js';
 import { supabase } from '../lib/supabase.js';
 import { RECIPE_DB } from '../data/recipeData.js';
@@ -1383,7 +1383,20 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     transport:[{v:"live",l:`📍 ${T2("Live Transport")}`},{v:"pickup",l:`🔔 ${T2("Kitchen Pickup")}`},{v:"checklist",l:`📋 ${T2("Loading Checklist")}`}],
     odc:      [{v:"bookings",l:`🏕️ ${T2("ODC Bookings")}`},{v:"kitchen",l:`👨‍🍳 ${T2("Kitchen Tasks")}`},{v:"checklist",l:`📋 ${T2("Site Checklist")}`}],
   };
-  const tabs = DEPT_TABS[selDept]||DEPT_TABS.kitchen;
+  // Access Manager's granular sub-tab override — only dept_beverages/
+  // dept_fruits have a `tabs` registry (see permissions.js); every other
+  // dept here keeps its full, unfiltered tab set exactly as before. Only
+  // hides a tab when an admin has explicitly set an override that excludes
+  // it; a plain full-access role (today's default for everyone) leaves all
+  // tabs visible unchanged. Edit-vs-view enforcement inside each tab isn't
+  // wired up yet — visibility only, for now.
+  const DEPT_TAB_SCREEN = {beverages:"dept_beverages", fruits:"dept_fruits"};
+  const deptTabScreenKey = DEPT_TAB_SCREEN[selDept];
+  const deptTabScreenAccess = deptTabScreenKey ? getScreenAccess(currentUser, deptTabScreenKey) : null;
+  const tabs = (DEPT_TABS[selDept]||DEPT_TABS.kitchen).filter(function(t){
+    if (!deptTabScreenAccess || deptTabScreenAccess.level !== 'partial') return true;
+    return (deptTabScreenAccess.tabs[t.v] || 'none') !== 'none';
+  });
   const activeTab = (deptTab && tabs.some(t=>t.v===deptTab)) ? deptTab : (tabs[0]?.v || "kitchen");
   // Service on a desktop/tablet puts this card at the right end of its tab row
   // instead of a row of its own; everywhere else it sits in the dept header.

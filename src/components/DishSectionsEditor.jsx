@@ -148,7 +148,9 @@ function FloatingMenu({ anchorRect, onClose, width, minWidth, children }) {
 function DishSectionsEditor(props) {
   const lang = props.lang || 'en';
   const T2 = function(s) { return T(s, lang); };
-  const isAdmin = props.currentUser && (props.currentUser.role === 'admin' || props.currentUser.role === 'headchef');
+  // See DishLibrary.jsx's own editOverride comment — undefined (the
+  // default) means "no override, use the plain role check".
+  const isAdmin = props.editOverride!==undefined ? props.editOverride : (props.currentUser && (props.currentUser.role === 'admin' || props.currentUser.role === 'head_chef'));
 
   const [sections, setSections] = useState([]);
   const [dishAssignments, setDishAssignments] = useState({});

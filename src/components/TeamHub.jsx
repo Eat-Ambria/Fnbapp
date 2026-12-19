@@ -10,12 +10,30 @@ import { Avatar, Card, Btn, Chip, STag, DonutChart } from './SharedUI.jsx';
 import { K } from '../utils/theme.js';
 import { KTabs } from './KitchenUI.jsx';
 import { dbUpsert } from '../lib/db.js';
-import { hasPermission } from '../data/permissions.js';
+import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { RECIPE_DB } from '../data/recipeData.js';
 
 function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,syncToServer=null}) {
   const [tab,setTab]             = useState("chefs");
   const T2 = s => T(s, lang);
+
+  // Access Manager's granular sub-tab override for the "team" screen — see
+  // KitchenHub.jsx's kitchenTabOverride for the identical pattern. Only
+  // hides a tab when an admin has explicitly set an override that excludes
+  // it; a plain full-access role (today's default for everyone) leaves both
+  // tabs visible exactly as before. Edit-vs-view enforcement inside each tab
+  // isn't wired up yet — visibility only, for now.
+  const teamScreenAccess = getScreenAccess(currentUser, 'team');
+  const teamTabVisible = (tabKey) => teamScreenAccess.level !== 'partial' || (teamScreenAccess.tabs[tabKey] || 'none') !== 'none';
+  // Depend on the precise "is the current tab still visible" boolean, not
+  // just teamScreenAccess.level — a live edit that stays 'partial' before
+  // and after (e.g. swapping which specific tab is excluded) still needs to
+  // re-fire this, which a level-only dependency would miss.
+  const isCurrentTeamTabVisible = teamTabVisible(tab);
+  useEffect(function() {
+    if (!isCurrentTeamTabVisible) setTab(teamTabVisible('chefs') ? 'chefs' : 'directory');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCurrentTeamTabVisible]);
 
   // Department-to-section mapping for filtering
   const DEPT_SECTIONS_MAP = React.useMemo(function(){
@@ -257,7 +275,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
       {/* Tab bar — the shared ivory tray with a solid deep-green active pill,
           same as Kitchen Hub. */}
       <div className="kh-scope">
-        <KTabs items={TABS.map(t=>({v:t.id,l:T2(t.l),icon:t.icon}))} value={tab} onChange={setTab}/>
+        <KTabs items={TABS.filter(t=>teamTabVisible(t.id)).map(t=>({v:t.id,l:T2(t.l),icon:t.icon}))} value={tab} onChange={setTab}/>
       </div>
 
 
@@ -666,7 +684,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
               <option value="All">{T2("All Sections")}</option>
               {ALL_DEPARTMENTS.map(s=><option key={s}>{s}</option>)}
               <option value="admin">Admin</option>
-              <option value="headchef">{T2("Head Chefs")}</option>
+              <option value="head_chef">{T2("Head Chefs")}</option>
             </select>
             {(currentUser?.role==='admin')&&<Btn onClick={()=>{ if(showAddEmp){setShowAddEmp(false);} else {openAddForm();} }} color={showAddEmp?"transparent":C.wine} textColor={showAddEmp?C.muted:"#fff"} border={showAddEmp?`1px solid ${C.border}`:"none"} style={{fontSize:12,padding:"7px 14px"}}>{showAddEmp?"× Cancel":"+ Add Employee"}</Btn>}
                 {(()=>{
@@ -685,7 +703,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
                   {l:"Name (Hindi)",k:"name_hi",ph:"नाम",hint:"auto"},
                   {l:"Section",k:"section",type:"sel",opts:(deptSections&&deptSections.length>0)?deptSections:ALL_DEPARTMENTS,placeholder:"— Pick section —"},
                   {l:"Section (Hindi)",k:"section_hi",ph:"विभाग",hint:"auto"},
-                  {l:"Role",k:"role",type:"sel",opts:["staff","headchef","admin"]},
+                  {l:"Role",k:"role",type:"sel",opts:["staff","head_chef","admin"]},
                   {l:"PIN (4 digits)",k:"pin",max:4,ph:"0000"},
                   {l:"Joining Date",k:"joining",dt:"date"}
                 ].map(f=>(
@@ -777,7 +795,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
                         <div>
                           <div style={{fontSize:11,color:C.muted,marginBottom:2}}>Role</div>
                           <select value={editEmpForm.role} onChange={e=>setEditEmpForm(p=>({...p,role:e.target.value}))} style={{width:"100%",padding:"5px 7px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:11,color:C.text,background:C.surface}}>
-                            {[{v:"staff",l:"Staff"},{v:"headchef",l:"HC"},{v:"admin",l:"Admin"}].map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
+                            {[{v:"staff",l:"Staff"},{v:"head_chef",l:"HC"},{v:"admin",l:"Admin"}].map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
                           </select>
                         </div>
                       </div>
@@ -814,7 +832,7 @@ function TeamHub({empDb,setEmpDb,events,lang="en",activeDept,currentUser=null,sy
                             <div style={{fontSize:10,color:C.gold,fontWeight:600}}>{emp.id}</div>
                             <div style={{display:"flex",gap:6,marginTop:3,flexWrap:"wrap"}}>
                               <STag name={emp.section}/>
-                              <Chip label={emp.role==="admin"?"Admin":emp.role==="headchef"?"HC":"Staff"} color={emp.role!=="staff"?C.wine:C.muted} bg={emp.role!=="staff"?C.wineBg:"#F2F1EE"} size={9}/>
+                              <Chip label={emp.role==="admin"?"Admin":emp.role==="head_chef"?"HC":"Staff"} color={emp.role!=="staff"?C.wine:C.muted} bg={emp.role!=="staff"?C.wineBg:"#F2F1EE"} size={9}/>
                             </div>
                           </div>
                         </div>

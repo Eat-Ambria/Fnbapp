@@ -185,7 +185,14 @@ function DishLibrary(props) {
   var currentUser    = props.currentUser || null;
   var onJumpToPackage= props.onJumpToPackage || function() {};
   var T2             = function(s) { return T(s, lang); };
-  var isAdmin        = currentUser && (currentUser.role === 'admin' || currentUser.role === 'headchef');
+  // editOverride comes from MenuPackagesView's "library" sub-tab granular
+  // access check (Access Manager's role/staff sub_access) — when it's
+  // actually set (true or false), it wins over the plain admin/head_chef
+  // role check below, in both directions (it can grant edit to someone
+  // who isn't admin/head_chef, or demote an admin/head_chef to view-only).
+  // Undefined (the default, and the only value any OTHER caller of this
+  // component passes) means "no override" — fall back to the role check.
+  var isAdmin        = props.editOverride!==undefined ? props.editOverride : (currentUser && (currentUser.role === 'admin' || currentUser.role === 'head_chef'));
 
   // In-app confirm dialog (KModal) instead of window.confirm(), which does not
   // reliably pause for input in this app's runtime (see MEMORY.md). askConfirm()
@@ -1230,7 +1237,7 @@ function DishLibrary(props) {
       </div>
 
       {view === 'sections' && (
-        <DishSectionsEditor lang={lang} currentUser={currentUser} onMergeDishes={performMergeCore} />
+        <DishSectionsEditor lang={lang} currentUser={currentUser} editOverride={props.editOverride} onMergeDishes={performMergeCore} />
       )}
 
       {view === 'library' && <>
@@ -1842,6 +1849,7 @@ function DishLibrary(props) {
         dishName={detailFor}
         lang={lang}
         currentUser={currentUser}
+        editOverride={props.editOverride}
         onClose={function() { setDetailFor(''); }}
         onChange={function() { setLocalBump(function(n) { return n + 1; }); }}
         onJumpToPackage={onJumpToPackage}

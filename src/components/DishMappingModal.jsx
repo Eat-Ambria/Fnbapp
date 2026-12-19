@@ -44,7 +44,10 @@ function DishMappingModal(props) {
   // of only ever being able to change it everywhere at once.
   var pkgName          = props.pkgName || '';
   var T2              = function(s) { return T(s, lang); };
-  var isAdmin         = currentUser && (currentUser.role === 'admin' || currentUser.role === 'headchef');
+  // See DishLibrary.jsx's own editOverride comment — undefined (the default,
+  // and what every caller other than the Dish library tab passes) means
+  // "no override, use the plain role check".
+  var isAdmin         = props.editOverride!==undefined ? props.editOverride : (currentUser && (currentUser.role === 'admin' || currentUser.role === 'head_chef'));
 
   // ── State (all modal-scoped) ───────────────────────────────────────
   var [hindiBuf, setHindiBuf]           = useState('');

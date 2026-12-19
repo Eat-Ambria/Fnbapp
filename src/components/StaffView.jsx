@@ -64,7 +64,7 @@ function StaffView({user, onLogout, lang="en"}) {
                 <div>
                   <div style={{fontSize:20,fontWeight:700,color:C.text,fontFamily:"var(--font-display)"}}>{user.name}</div>
                   <div style={{fontSize:12,color:C.muted,marginTop:3}}>{user.section} · {user.dept}</div>
-                  <Chip label={user.role==="headchef"?"Head Chef":user.role==="admin"?"Admin":"Kitchen Staff"} color={C.wine} bg={C.wineBg} size={11}/>
+                  <Chip label={user.role==="head_chef"?"Head Chef":user.role==="admin"?"Admin":"Kitchen Staff"} color={C.wine} bg={C.wineBg} size={11}/>
                 </div>
               </div>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>

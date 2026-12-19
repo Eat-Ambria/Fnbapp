@@ -12,6 +12,7 @@ import { describeEventMenu } from '../data/menuPackages.js';
 import { logActivity } from './ActivityLog.jsx';
 import { K, type } from '../utils/theme.js';
 import { Icon } from './Icons.jsx';
+import { getScreenAccess } from '../data/permissions.js';
 
 // A plain controlled <input> shows whatever `value` the parent passes on
 // every render — fine normally, but once a realtime echo (another device's
@@ -284,6 +285,23 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
   },[]);
   const [tdSecOpen, setTdSecOpen] = useState({});
   const [activeTab,  setActiveTab]  = useState("todayplan");
+  // Access Manager's granular sub-tab override for the "transport" screen —
+  // see KitchenHub.jsx's kitchenTabOverride for the identical pattern. Only
+  // hides a tab when an admin has explicitly set an override that excludes
+  // it; a plain full-access role (today's default for everyone) leaves both
+  // tabs visible exactly as before. Edit-vs-view enforcement inside each tab
+  // isn't wired up yet — visibility only, for now.
+  const transportScreenAccess = getScreenAccess(currentUser, 'transport');
+  const transportTabVisible = (tabKey) => transportScreenAccess.level !== 'partial' || (transportScreenAccess.tabs[tabKey] || 'none') !== 'none';
+  // Depend on the precise "is the current tab still visible" boolean, not
+  // just transportScreenAccess.level — a live edit that stays 'partial'
+  // before and after (e.g. swapping which specific tab is excluded) still
+  // needs to re-fire this, which a level-only dependency would miss.
+  const isActiveTransportTabVisible = transportTabVisible(activeTab);
+  useEffect(function() {
+    if (!isActiveTransportTabVisible) setActiveTab(transportTabVisible('todayplan') ? 'todayplan' : 'fleet');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActiveTransportTabVisible]);
   const [showAddVeh,  setShowAddVeh]  = useState(false);
   const [editVehId,   setEditVehId]   = useState(null);
   const [vehForm,     setVehForm]     = useState({id:"",name:"",icon:"🚛",type:"dry",note:"",base_location:"AP Kitchen"});
@@ -480,7 +498,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
 
       {/* ── Tabs ── */}
       <div style={{display:"flex",gap:10,marginBottom:16,paddingBottom:14,borderBottom:`1px solid ${K.cardWarmLine}`}}>
-        {[{v:"todayplan",l:T2("Today's Plan"),i:"calendarDays"},{v:"fleet",l:T2("Fleet"),i:"truck"}].map(t=>{const on=activeTab===t.v;return(
+        {[{v:"todayplan",l:T2("Today's Plan"),i:"calendarDays"},{v:"fleet",l:T2("Fleet"),i:"truck"}].filter(t=>transportTabVisible(t.v)).map(t=>{const on=activeTab===t.v;return(
           <button key={t.v} onClick={()=>setActiveTab(t.v)} className={on?undefined:"kh-calnav"}
             style={{display:"inline-flex",alignItems:"center",gap:10,padding:"11px 30px",borderRadius:12,fontSize:14,fontWeight:on?700:600,cursor:"pointer",fontFamily:K.fontBody,
               background:on?K.brand:K.cardWarm,color:on?"#FFFFFF":K.hdrTitle,border:`1px solid ${on?K.brand:K.cardWarmLine}`,boxShadow:K.shadowCard}}>
