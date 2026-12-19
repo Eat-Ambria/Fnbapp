@@ -149,17 +149,30 @@ async function deliverPdf(doc, filename, previewWindow) {
       if (e && e.name === 'AbortError') { if (previewWindow && !previewWindow.closed) previewWindow.close(); return; }
     }
   }
-  // Prefer showing the PDF in a new tab over silently downloading it — most
-  // browsers render a PDF inline with their own Print/zoom/save controls,
-  // which is the closest thing to a real print-preview dialog once
-  // window.print() itself can't be trusted (see DayDishSheetPrint.jsx's own
-  // comment on why). `previewWindow` was opened SYNCHRONOUSLY back in
-  // exportPrintNodesToPdf, before any await — reused here rather than a
-  // fresh window.open(), which popup blockers would swallow this late
-  // (after several awaits already let the event loop turn over).
+  // Load the PDF into the tab opened SYNCHRONOUSLY back in
+  // exportPrintNodesToPdf (reused rather than a fresh window.open(), which
+  // popup blockers would swallow this late — several awaits have already
+  // let the event loop turn over), then call .print() on it once it's
+  // loaded: the browser's own PDF viewer hooks window.print() to pop the
+  // real system print dialog (with its print-preview pane) straight away,
+  // instead of leaving the user to find/click the Print icon inside the
+  // PDF viewer's own UI themselves.
   if (previewWindow && !previewWindow.closed) {
     try {
-      previewWindow.location.href = URL.createObjectURL(blob);
+      var blobUrl = URL.createObjectURL(blob);
+      var printed = false;
+      var doPrint = function () {
+        if (printed || previewWindow.closed) return;
+        printed = true;
+        try { previewWindow.focus(); } catch (e) {}
+        try { previewWindow.print(); } catch (e) {}
+      };
+      try { previewWindow.addEventListener('load', doPrint, { once: true }); } catch (e) {}
+      // Fallback in case 'load' never fires for a PDF navigation in some
+      // browsers — still pops the dialog, just slightly later, rather than
+      // leaving the user stuck looking at a bare PDF with no prompt.
+      setTimeout(doPrint, 1200);
+      previewWindow.location.href = blobUrl;
       return;
     } catch (e) {
       // fall through to the forced-download fallback below
