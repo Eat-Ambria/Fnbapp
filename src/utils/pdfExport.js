@@ -169,15 +169,39 @@ async function deliverPdf(doc, filename, previewWindow) {
   // real system print dialog (with its print-preview pane) straight away,
   // instead of leaving the user to find/click the Print icon inside the
   // PDF viewer's own UI themselves.
+  //
+  // A hidden <iframe> (print the PDF inline, no tab at all) was tried and
+  // reverted: live-tested in both headless AND a real headed Chromium,
+  // iframe.contentWindow.print() against a PDF loaded in an <iframe>
+  // returns without throwing but never actually invokes Chrome's embedded
+  // PDF-viewer print — no dialog ever appears. A full top-level tab
+  // navigation (this path) is the only delivery mechanism actually
+  // confirmed (live, across Chromium/Firefox/WebKit) to reliably pop the
+  // real print dialog for a jsPDF-built, mixed-orientation document. The
+  // tab is closed again automatically once the dialog is dismissed
+  // ('afterprint'), so it doesn't linger as an extra open tab.
   if (previewWindow && !previewWindow.closed) {
     try {
       var blobUrl = URL.createObjectURL(blob);
       var printed = false;
+      var closeTab = function () {
+        try { if (!previewWindow.closed) previewWindow.close(); } catch (e) {}
+      };
       var doPrint = function () {
         if (printed || previewWindow.closed) return;
         printed = true;
         try { previewWindow.focus(); } catch (e) {}
+        try { previewWindow.addEventListener('afterprint', closeTab, { once: true }); } catch (e) {}
         try { previewWindow.print(); } catch (e) {}
+        // Fallback close in case 'afterprint' never fires on some browser
+        // (observed: it's reliable in Chromium, less consistently so
+        // elsewhere) — kept deliberately long (minutes, not seconds): a
+        // user picking a slow/network printer or just stepping away from
+        // an open native dialog is a completely normal interaction, and an
+        // earlier version of this timeout (60s) risked yanking the tab out
+        // from under them mid-dialog. This is a last-resort safety net
+        // only, not the primary close path (afterprint is).
+        setTimeout(closeTab, 10 * 60 * 1000);
       };
       try { previewWindow.addEventListener('load', doPrint, { once: true }); } catch (e) {}
       // Fallback in case 'load' never fires for a PDF navigation in some
