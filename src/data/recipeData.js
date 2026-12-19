@@ -375,7 +375,7 @@ function hydrateRecipeData(cfg) {
   // Hydrate categories
   if (cfg.recipeCategories && cfg.recipeCategories.length) {
     RECIPE_DB.cats = cfg.recipeCategories.map(c => ({
-      id: c.id, name: c.name, icon: c.icon || '📋', color: c.color || '#61708C', count: 0
+      id: c.id, name: c.name, icon: c.icon || '📋', color: c.color || '#61708C', count: 0, manpowerCounter: c.manpower_counter || null
     }));
   }
   // Hydrate recipes by category

@@ -70,20 +70,35 @@ function sliceCanvas(canvas, maxPxHeight) {
   return slices;
 }
 
-// pageNodes: DOM elements, each ALREADY laid out as one physical page's
-// worth of content (e.g. Day Sheet's own per-chunk divs) — or a single
-// element whose content may run longer than one page, sliced automatically
-// (unless `fitToOnePage` says otherwise — see its own comment below).
-async function buildPdf(pageNodes, orientation, pageSize, marginMm, fitToOnePage) {
-  var dims = PAGE_MM[pageSize][orientation];
-  var pageWmm = dims[0], pageHmm = dims[1];
-  var printableWmm = pageWmm - 2 * marginMm;
-  var printableHmm = pageHmm - 2 * marginMm;
-  var windowWidthPx = mmToPx(printableWmm);
-  var doc = new jsPDF({ orientation: orientation, unit: 'mm', format: pageSize });
+// pageItems: either a bare DOM element (ALREADY laid out as one physical
+// page's worth of content — e.g. Day Sheet's own per-chunk divs — or a
+// single element whose content may run longer than one page, sliced
+// automatically unless `fitToOnePage` says otherwise), or
+// {node, orientation} to give THAT one page its own orientation, different
+// from defaultOrientation — e.g. Day Sheet's own appended landscape
+// Manpower Summary page(s) mixed in after its portrait ones (see
+// DayDishSheetPrint.jsx). jsPDF's own addPage(format, orientation) already
+// supports a per-page orientation; this just threads a per-item one through
+// instead of assuming the same orientation for the whole document.
+async function buildPdf(pageItems, defaultOrientation, pageSize, marginMm, fitToOnePage) {
+  var doc = null;
   var first = true;
-  for (var i = 0; i < pageNodes.length; i++) {
-    var canvas = await nodeToCanvas(pageNodes[i], windowWidthPx);
+  for (var i = 0; i < pageItems.length; i++) {
+    var item = pageItems[i];
+    var node = (item && item.node) ? item.node : item;
+    var orientation = (item && item.orientation) || defaultOrientation;
+    var dims = PAGE_MM[pageSize][orientation];
+    var pageWmm = dims[0], pageHmm = dims[1];
+    var printableWmm = pageWmm - 2 * marginMm;
+    var printableHmm = pageHmm - 2 * marginMm;
+    var windowWidthPx = mmToPx(printableWmm);
+    if (!doc) {
+      // The FIRST page's own orientation sets the document's initial one —
+      // every later page (including a later page back in this SAME
+      // orientation) goes through addPage below instead.
+      doc = new jsPDF({ orientation: orientation, unit: 'mm', format: pageSize });
+    }
+    var canvas = await nodeToCanvas(node, windowWidthPx);
     // scale:2 above, so 2 canvas px == 1 CSS px == 1/CSS_PX_PER_MM mm.
     var mmPerPx = 1 / (CSS_PX_PER_MM * 2);
     var maxPagePxHeight = Math.floor(printableHmm / mmPerPx);
@@ -149,9 +164,17 @@ async function exportPrintNodesToPdf(pageNodes, opts) {
   var pageSize = opts.pageSize || 'a4';
   var marginMm = opts.marginMm != null ? opts.marginMm : 10;
   var filename = opts.filename || 'print.pdf';
-  var nodes = (pageNodes || []).filter(Boolean);
-  if (nodes.length === 0) throw new Error('Nothing to export — no content node found.');
-  var doc = await buildPdf(nodes, orientation, pageSize, marginMm, !!opts.fitToOnePage);
+  // Each item is either a bare node (uses `orientation` above) or
+  // {node, orientation} for a page that needs a different one — filter on
+  // the actual node either way, not the wrapper object itself (a
+  // {node:null} would otherwise pass as "truthy" since the wrapper object
+  // itself is truthy).
+  var items = (pageNodes || []).filter(function (item) {
+    var n = (item && typeof item === 'object' && 'node' in item) ? item.node : item;
+    return !!n;
+  });
+  if (items.length === 0) throw new Error('Nothing to export — no content node found.');
+  var doc = await buildPdf(items, orientation, pageSize, marginMm, !!opts.fitToOnePage);
   await deliverPdf(doc, filename);
 }
 

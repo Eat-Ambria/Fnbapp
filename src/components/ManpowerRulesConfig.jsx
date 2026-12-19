@@ -18,6 +18,7 @@ import { T } from "../data/translations.js";
 import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
 import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { RECIPE_DB } from "../data/recipeData.js";
 
 var MATCH_TYPES = [
   { value: "dish", label: "Exact dish" },
@@ -46,6 +47,9 @@ export function ManpowerRulesConfig({ open, onClose, lang, embedded = false }) {
   var [triggerRules, setTriggerRules] = React.useState([]);
   var [sectionNames, setSectionNames] = React.useState([]);
   var [dishNames, setDishNames] = React.useState([]);
+  var [dayDishCats, setDayDishCats] = React.useState([]); // recipe_categories rows — drives the Day Sheet's own section pages
+  var [catCounterSaving, setCatCounterSaving] = React.useState(null); // catId currently being saved, or null
+  var catCounterTokensRef = React.useRef({}); // catId -> latest request's own sequence number, see saveCatCounter
   var [editBase, setEditBase] = React.useState(null); // {counter_key,label,ref,per100,per50}
   var [baseSaving, setBaseSaving] = React.useState(false);
   var [editTrigger, setEditTrigger] = React.useState(null); // full row form, id null for new
@@ -64,6 +68,7 @@ export function ManpowerRulesConfig({ open, onClose, lang, embedded = false }) {
       // failure here shouldn't make the two actual rule editors unusable.
       fetchAllRows(function () { return supabase.from("dish_catalogue_sections").select("name").order("name"); }).catch(function (e) { console.error("[ManpowerRulesConfig] section-name suggestions failed to load", e); return []; }),
       fetchAllRows(function () { return supabase.from("dishes_master").select("dish_name").eq("is_active", true).order("dish_name"); }).catch(function (e) { console.error("[ManpowerRulesConfig] dish-name suggestions failed to load", e); return []; }),
+      fetchAllRows(function () { return supabase.from("recipe_categories").select("id, name, icon, sort_order, manpower_counter").order("sort_order"); }).catch(function (e) { console.error("[ManpowerRulesConfig] recipe_categories load failed", e); return []; }),
     ]).then(function (res) {
       if (cancelled) return;
       var firstError = [res[0], res[1]].map(function (r) { return r && r.error; }).filter(Boolean)[0];
@@ -72,6 +77,7 @@ export function ManpowerRulesConfig({ open, onClose, lang, embedded = false }) {
       setTriggerRules(res[1].data || []);
       setSectionNames((res[2] || []).map(function (s) { return s.name; }));
       setDishNames((res[3] || []).map(function (d) { return d.dish_name; }));
+      setDayDishCats(res[4] || []);
       setLoading(false);
     }).catch(function (e) {
       if (cancelled) return;
@@ -188,6 +194,45 @@ export function ManpowerRulesConfig({ open, onClose, lang, embedded = false }) {
       setTriggerRules(function (rows) { return rows.filter(function (r) { return r.id !== row.id; }); });
     } catch (e) { alert(PT("Delete failed: ") + e.message); }
   }
+  // A Day Sheet section page (recipe_categories row) -> which Manpower Plan
+  // counter its functions' headcount should be read from, shown above each
+  // function on that section's own printed page. NOT guessable from the
+  // section's own name (confirmed against the real production category list:
+  // "Main Course", "Add-On Counters", "APC", "Salads", "European Desserts"
+  // have no obvious counter) — same "admin maps it, or it shows nothing"
+  // philosophy as section_timing_map. Auto-saves on change (a plain select
+  // per fixed row, not an add/edit/delete list like the rules above) since
+  // every recipe_categories row already exists and is managed elsewhere.
+  async function saveCatCounter(catId, counterKey) {
+    // Guards against an out-of-order response: the select is disabled while
+    // ITS OWN save is in flight, but nothing stops a second edit landing in
+    // the tiny window before that disable actually paints — if the earlier
+    // request's response then arrives after the later one's, it must not
+    // clobber the later (already-successful) value back to the stale one,
+    // in either the DB row or the in-memory RECIPE_DB.cats mirror. Caught by
+    // adversarial review.
+    var myToken = (catCounterTokensRef.current[catId] || 0) + 1;
+    catCounterTokensRef.current[catId] = myToken;
+    setCatCounterSaving(catId);
+    var prev = dayDishCats;
+    setDayDishCats(function (rows) { return rows.map(function (r) { return r.id === catId ? Object.assign({}, r, { manpower_counter: counterKey || null }) : r; }); });
+    try {
+      var res = await supabase.from("recipe_categories").update({ manpower_counter: counterKey || null }).eq("id", catId);
+      if (res.error) throw res.error;
+      if (catCounterTokensRef.current[catId] !== myToken) return; // superseded by a later edit — leave its own result alone
+      // Also patch the in-memory copy Day Sheet pages actually read from
+      // (RECIPE_DB.cats, hydrated once at boot — see recipeData.js) so this
+      // same open session's next Day Sheet print reflects the change with no
+      // reload, same as KitchenHub.jsx's own rename/icon edits do.
+      var liveCat = RECIPE_DB.cats.find(function (c) { return c.id === catId; });
+      if (liveCat) liveCat.manpowerCounter = counterKey || null;
+    } catch (e) {
+      if (catCounterTokensRef.current[catId] !== myToken) return;
+      setDayDishCats(prev);
+      alert(PT("Save failed: ") + e.message);
+    }
+    if (catCounterTokensRef.current[catId] === myToken) setCatCounterSaving(null);
+  }
   async function toggleTriggerActive(row) {
     var next = row.is_active === false;
     try {
@@ -264,6 +309,25 @@ export function ManpowerRulesConfig({ open, onClose, lang, embedded = false }) {
                   );
                 })}
                 {triggerRules.length === 0 && <div style={{ fontSize: 11, color: C.faint, fontStyle: "italic" }}>{PT("No trigger rules yet.")}</div>}
+              </div>
+
+              <div style={{ fontSize: 12, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: .4, marginTop: 22, marginBottom: 2 }}>{PT("Day Sheet Section → Counter")}</div>
+              <div style={{ fontSize: 11, color: C.muted, marginBottom: 8 }}>{PT("Which counter's headcount shows above each function on that Day Sheet section's own page. Leave as \"— None —\" to show nothing for that section.")}</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {dayDishCats.map(function (cat) {
+                  return (
+                    <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 8, border: "1px solid " + C.border, background: C.surface }}>
+                      <div style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 600, color: C.text }}>{cat.icon} {cat.name}</div>
+                      <select value={cat.manpower_counter || ""} disabled={catCounterSaving === cat.id}
+                        onChange={function (e) { saveCatCounter(cat.id, e.target.value); }}
+                        style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid " + C.border, fontSize: 11, color: C.text, background: C.bg }}>
+                        <option value="">{PT("— None —")}</option>
+                        {MANPOWER_COUNTERS.map(function (c) { return <option key={c.key} value={c.key}>{c.label}</option>; })}
+                      </select>
+                    </div>
+                  );
+                })}
+                {dayDishCats.length === 0 && <div style={{ fontSize: 11, color: C.faint, fontStyle: "italic" }}>{PT("No Day Sheet sections found.")}</div>}
               </div>
             </div>
           )}

@@ -16,6 +16,9 @@ import { dishLabel, resolveDishDiet } from "../data/recipeData.js";
 import { isIOSPrintBlocked } from "../utils/helpers.js";
 import { exportPrintNodesToPdf } from "../utils/pdfExport.js";
 import { formatSectionTiming, resolveTimingField } from "../lib/sectionTimingMap.js";
+import { MANPOWER_COUNTERS } from "../lib/manpowerPlan.js";
+import { useManpowerPlanData, breakdownText } from "../utils/useManpowerPlanData.js";
+import { ManpowerSummaryTable } from "./ManpowerSummaryTable.jsx";
 
 // Veg first, then egg, then unclassified, then non-veg — same convention
 // FunctionPlanPrintView.jsx's own dietRank already uses. resolveDishDiet
@@ -74,17 +77,51 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // be set to) — defaults to English, chef picks Hindi per print.
   var [printLang, setPrintLang] = React.useState("en");
   var PT = function (s) { return T(s, printLang); };
+  // Self-contained, like ManpowerPlanPrint.jsx itself — none of this is
+  // already loaded anywhere in Kitchen Hub's own Planning-tab state, same
+  // reasoning that file's own header comment gives. Drives the per-function
+  // manpower badge below: a section page only ever shows one IF its own
+  // recipe_categories row has been admin-mapped to a counter (see
+  // ManpowerRulesConfig.jsx's "Day Sheet Section → Counter" list) — an
+  // unmapped section shows nothing, never a guessed number.
+  var mp = useManpowerPlanData({ dateEvs: dateEvs, date: date, rangeEnd: rangeEnd, isRange: isRange });
+  var mpLoading = mp.loading;
+  // A real fetch failure (not just "still loading") leaves rowsByEvent at
+  // {} forever — without this, every mapped section's badge would fall back
+  // to a silent, fabricated "0" (computeManpowerRow pre-fills every counter
+  // at {total:0,...}) with nothing on screen or on a real printout to say
+  // the number is wrong, not just zero. Caught by adversarial review: block
+  // printing on this exactly like on mpLoading, not just mpLoading alone.
+  var mpLoadError = mp.loadError;
+  var mpRowsByEvent = mp.rowsByEvent;
   // iOS running the app as an installed Home Screen app can't use
   // window.print() at all (see isIOSPrintBlocked's own comment) — falls back
   // to generating a PDF client-side and handing it to the user instead.
   var [pdfBusy, setPdfBusy] = React.useState(false);
   function handlePrintClick() {
-    if (loading) return;
-    if (!isIOSPrintBlocked()) { window.print(); return; }
-    var pages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page'));
-    if (pages.length === 0) { alert(T2("Nothing to print yet.")); return; }
+    if (loading || mpLoading || mpLoadError) return;
+    var landscapePages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page-landscape'));
+    // Live-tested: a named @page + the `page` CSS property (switching just
+    // the appended Manpower Summary page to landscape — see the
+    // dds-landscape-page comment above) does NOT reliably flip orientation
+    // through window.print() in this app's actual print context, even
+    // outside the already-documented isLandscapePrintUnreliable() device
+    // class (an installed Android PWA — see that function's own comment).
+    // Rather than ship a document whose one landscape page can silently
+    // print portrait-squeezed with no warning, route through the
+    // fully jsPDF-controlled PDF-export path (verified to mix per-page
+    // orientation correctly) on EVERY device whenever this document
+    // actually has a landscape page — not only the previously-flagged
+    // ones. A day with no landscape page at all (no functions that day, so
+    // no summary renders) still goes through the plain window.print() path,
+    // unaffected.
+    if (landscapePages.length === 0 && !isIOSPrintBlocked()) { window.print(); return; }
+    var portraitPages = Array.prototype.slice.call(document.querySelectorAll('.dds-print-root .dds-pdf-page'));
+    if (portraitPages.length === 0 && landscapePages.length === 0) { alert(T2("Nothing to print yet.")); return; }
+    var items = portraitPages.map(function (n) { return { node: n, orientation: 'portrait' }; })
+      .concat(landscapePages.map(function (n) { return { node: n, orientation: 'landscape' }; }));
     setPdfBusy(true);
-    exportPrintNodesToPdf(pages, { filename: 'day-sheet-' + date + '.pdf', orientation: 'portrait' })
+    exportPrintNodesToPdf(items, { filename: 'day-sheet-' + date + '.pdf', orientation: 'portrait' })
       .catch(function () { alert(T2("Couldn't generate the PDF. Please try again.")); })
       .then(function () { setPdfBusy(false); });
   }
@@ -144,7 +181,24 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // doesn't paginate correctly for print without this).
   return createPortal(
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      {/* dds-landscape-page: the one appended Manpower Summary page below.
+          The @page dds-landscape / `page` property pair is a best-effort
+          hint only — a named-page CSS switch works in an isolated test
+          page, but live-tested against this exact view it did NOT reliably
+          flip orientation through window.print() (print-to-PDF still came
+          back all-portrait). Combined with isLandscapePrintUnreliable's own
+          already-documented live failure (an installed Android PWA's print
+          hand-off ignoring a landscape @page rule entirely — this project's
+          own kitchen tablets, ManpowerPlanPrint.jsx hit it first), the
+          app's own Print button below deliberately NEVER calls window.print()
+          while this page exists — it always routes through the fully
+          jsPDF-controlled PDF-export path instead (verified to mix per-page
+          orientation correctly), on every device, not only the flagged
+          ones. This CSS is left in only as an inert fallback for someone
+          who prints via the browser's own Ctrl+P instead of this view's
+          Print button — harmless if ignored, a bonus if some browser
+          happens to honor it. */}
+      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @page dds-landscape { size: A4 landscape; margin: 8mm; } .dds-landscape-page { page: dds-landscape; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
           <button onClick={function () { setPrintLang("en"); }}
@@ -160,14 +214,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>
           {T2("Close")}
         </button>
-        <button onClick={handlePrintClick} disabled={!!loading || !!pdfBusy}
-          title={loading ? T2("Still loading this day's dish list") : undefined}
-          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || pdfBusy) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || pdfBusy) ? "not-allowed" : "pointer" }}>
+        <button onClick={handlePrintClick} disabled={!!loading || !!mpLoading || !!mpLoadError || !!pdfBusy}
+          title={mpLoadError ? T2("Could not load manpower data — try closing and reopening this sheet") : (loading || mpLoading) ? T2("Still loading this day's dish list") : undefined}
+          style={{ padding: "8px 16px", borderRadius: 8, background: (loading || mpLoading || mpLoadError || pdfBusy) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || mpLoading || mpLoadError || pdfBusy) ? "not-allowed" : "pointer" }}>
           {pdfBusy ? T2("Generating PDF…") : "🖨 " + T2("Print")}
         </button>
       </div>
 
       <div style={{ maxWidth: 880, margin: "0 auto", padding: "30px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
+        {!!mpLoadError && (
+          <div className="dds-no-print" style={{ fontSize: 11.5, color: "#8A1F1F", background: "#FDECEC", border: "1px solid #F3C2C2", borderRadius: 8, padding: "10px 14px", marginBottom: 14 }}>
+            {PT("Could not load manpower data — any section mapped to a counter will show no number until this is retried (close and reopen this sheet). ")}{mpLoadError}
+          </div>
+        )}
         {/* loading and "genuinely nothing to show" render identically except
             for this one line — without it, a slow event_items/bread-section
             fetch (both real network round trips, see KitchenHub.jsx's own
@@ -272,6 +331,19 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           var GROUP_HEADER_PX = isHindiPrint ? 38 : 25; // group title div: fontSize 14 (hi) / 12 (en) + timing badge, "4px 0 1px" margin, 1px border
           var FN_FIXED_PX = isHindiPrint ? 60 : 41; // one function's own name+pax row (16.5 hi / 14.5 en) + meta row (14 hi / 12 en)
           var ROW_GAP_PX = 14; // the grid's own row gap (gap: "14px 20px") — a layout gap, not text, so language-independent
+          // The optional manpower badge above a function's own name row (see
+          // its inline render below) — English-only content (the manpower
+          // engine has no Hindi labels, same as ManpowerPlanPrint.jsx), so
+          // this one cost applies regardless of printLang. Only paid by a
+          // group whose own recipe_categories row has an admin-mapped
+          // counter (see ManpowerRulesConfig.jsx) — an unmapped group costs
+          // nothing extra, same as it renders nothing extra. Measured live
+          // (Playwright, real browser box): the badge itself is 30.25px tall
+          // + its own 5px marginBottom = 35.25px real cost — this carries a
+          // few spare px above that, same headroom-over-exact philosophy as
+          // every other per-unit constant in this file's own budget (a
+          // missing-font fallback runs a line or two taller than Georgia).
+          var MANPOWER_BADGE_PX = 39;
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
           // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
@@ -401,21 +473,23 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             for (var i = 0; i < entries.length; i += cols) rows.push(entries.slice(i, i + cols));
             return rows;
           }
-          function rowCost(row) {
-            return row.reduce(function (max, entry) { return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX); }, 0);
+          function rowCost(row, extraFixedPx) {
+            return row.reduce(function (max, entry) { return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX + extraFixedPx); }, 0);
           }
           // isDocFirstGroup: true only for orderedGroups[0] — its own first
           // chunk is the only one that's actually the document's very first
           // physical page (see FUNCTIONS_PER_PAGE_BUDGET_FIRST's own comment
           // above); every other chunk, in this group or any later one, uses
-          // the LATER budget instead.
-          function chunkFnEntries(entries, isDocFirstGroup) {
+          // the LATER budget instead. extraFixedPx: this group's own
+          // manpower-badge cost (0 for an unmapped group, MANPOWER_BADGE_PX
+          // otherwise) — see MANPOWER_BADGE_PX's own comment above.
+          function chunkFnEntries(entries, isDocFirstGroup, extraFixedPx) {
             var rows = rowsOf(entries, GRID_COLUMNS);
             var chunks = [];
             var cur = [];
             var curCost = 0;
             rows.forEach(function (row) {
-              var cost = rowCost(row);
+              var cost = rowCost(row, extraFixedPx);
               var budget = (isDocFirstGroup && chunks.length === 0) ? FUNCTIONS_PER_PAGE_BUDGET_FIRST : FUNCTIONS_PER_PAGE_BUDGET_LATER;
               // The grid's own row gap only applies BETWEEN rows already
               // sharing a chunk — not charged for a row that starts a
@@ -440,7 +514,9 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           return (
             <React.Fragment>
               {(orderedGroups || []).map(function (g, gi) {
-                var chunks = chunkFnEntries(fnEntriesFor(g), gi === 0);
+                var counterKey = g.cat.manpowerCounter;
+                var counterMeta = counterKey ? MANPOWER_COUNTERS.filter(function (c) { return c.key === counterKey; })[0] : null;
+                var chunks = chunkFnEntries(fnEntriesFor(g), gi === 0, counterMeta ? MANPOWER_BADGE_PX : 0);
                 return chunks.map(function (chunk, ci) {
                   // Always just gi===0 && ci===0 — every group is guaranteed
                   // at least one chunk (every group in orderedGroups has at
@@ -468,6 +544,28 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                         // function's list from a browser-chosen break if the
                         // estimate ever runs a little over.
                         <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
+                          {counterMeta && !mpLoading && !mpLoadError && (function () {
+                            // Echoes the page's own FCell header language
+                            // (bordered box, bold number + small uppercase
+                            // label) rather than inventing a new shape — see
+                            // ManpowerRulesConfig.jsx's "Day Sheet Section →
+                            // Counter" mapping for where counterKey comes
+                            // from, and MANPOWER_BADGE_PX's own comment for
+                            // why this never shows for an unmapped section.
+                            var cell = (mpRowsByEvent[ev.id] && mpRowsByEvent[ev.id][counterKey]) || { total: 0, breakdown: [] };
+                            var bd = (cell.breakdown || []).map(breakdownText).join(", ");
+                            return (
+                              <div style={{ display: "flex", border: "1px solid #000", marginBottom: 5 }}>
+                                <div style={{ padding: "2px 8px", borderRight: bd ? "1px solid #000" : "none", textAlign: "center", flexShrink: 0 }}>
+                                  <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.15 }}>{cell.total}</div>
+                                  <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".3px", color: "#555", textTransform: "uppercase", whiteSpace: "nowrap" }}>{PT(counterMeta.label)}</div>
+                                </div>
+                                {bd && (
+                                  <div style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center" }}>{bd}</div>
+                                )}
+                              </div>
+                            );
+                          })()}
                           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: isHindiPrint ? 16.5 : 14.5, fontWeight: 700, marginBottom: meta ? 1 : 5 }}>
                             <span style={{ width: 7, height: 7, borderRadius: 2, background: vc.c, flexShrink: 0 }} />
                             {vc.code} — {ev.guest || PT("Function")}
@@ -529,6 +627,25 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           );
         })()}
       </div>
+
+      {/* Appended Manpower Summary — the full per-counter breakdown + footer
+          totals (Total/Others/Salaried/Casual Needed), as its own LANDSCAPE
+          page(s) at the end of this SAME print job, so the kitchen gets
+          both documents' data from one print/PDF instead of two. Kept as a
+          sibling of the maxWidth:880 portrait wrapper above (not nested
+          inside it) — a wide table constrained to portrait-page width would
+          defeat the point of printing it landscape in the first place. Not
+          gated on `loading` (the dish-grouping data) since this table needs
+          none of that — only on the manpower hook's own readiness, same
+          invariant as the per-function badges above: never show it assembled
+          from incomplete or errored data. */}
+      {!mpLoading && !mpLoadError && (dateEvs || []).length > 0 && (
+        <div className="dds-pdf-page-landscape dds-landscape-page" style={{ breakBefore: "page", maxWidth: 1050, margin: "20px auto 0" }}>
+          <ManpowerSummaryTable dateEvs={dateEvs} dateLabel={dateLabel} rowsByEvent={mpRowsByEvent}
+            dayTotal={mp.dayTotal} columnTotals={mp.columnTotals} casualNeeded={mp.casualNeeded}
+            totalCasualNeeded={mp.totalCasualNeeded} dayAdjustments={mp.dayAdjustments} T2={T2} />
+        </div>
+      )}
     </div>,
     document.body
   );

@@ -27,7 +27,7 @@ import {
 // "Multi Cuisine Non Veg" -> "MCNV" -- first letter of each word, so the
 // package name rides on the pax/session line instead of its own line, per
 // explicit instruction to save vertical space in the Outlet column.
-function pkgInitials(pkgName) {
+export function pkgInitials(pkgName) {
   return (pkgName || "").split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase(); }).join("");
 }
 
@@ -44,7 +44,7 @@ function pkgInitials(pkgName) {
 // equal split instead -- its fields are boxed one-per-line, not a wrapping
 // paragraph, so an even split was the right call there; this report's
 // comma-joined cells are a different shape and need this instead.
-function computeColumnWidthPercents(dateEvs, rowsByEvent, PT) {
+export function computeColumnWidthPercents(dateEvs, rowsByEvent, PT) {
   function outletLineLens(ev) {
     var subVenue = subVenueFor(ev);
     var pkgName = pkgNameFor(ev);
