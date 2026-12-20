@@ -151,10 +151,26 @@ export function computeManpowerRow(opts) {
   var result = {};
   MANPOWER_COUNTERS.forEach(function (c) { result[c.key] = { total: 0, breakdown: [] }; });
 
+  // Fruit dishes actually on THIS function's menu — computed up front so
+  // step 1 can gate fruit_base on it. Unlike tandoor_base/snacks_base/
+  // chinese_conti_base (near-universal stations every function needs
+  // regardless of its exact menu), a Fruit Counter is genuinely optional
+  // per package — confirmed via a real mismatch: a Sapphire Non-Veg
+  // function with ZERO dishes tagged to the Fruit Counter section still
+  // got "Fruit 2" added purely from its pax tier, while the Day Sheet (which
+  // only ever shows dishes actually on the menu) correctly listed no fruit
+  // section for it at all. Chaat avoids this same trap already (step 3
+  // below is dish-count-driven, not pax-tier) — fruit_base gets the same
+  // treatment here instead of inventing a new mechanism.
+  var fruitDishes = dishNames.filter(function (d) {
+    return (sectionsForDish(d) || []).some(function (s) { return norm(s) === norm(fruitSection); });
+  });
+
   // 1. Pax-tier bases.
   Object.keys(BASE_RULE_TO_COUNTER).forEach(function (ruleKey) {
     var rule = baseRules[ruleKey];
     if (!rule) return;
+    if (ruleKey === 'fruit_base' && fruitDishes.length === 0) return;
     var staff = calcTierStaff(rule, pax).staff;
     if (!staff) return;
     var counterKey = BASE_RULE_TO_COUNTER[ruleKey];
@@ -192,9 +208,6 @@ export function computeManpowerRow(opts) {
   result.chaat.breakdown.push({ key: 'chaat_count', label: chaatDishes.length + ' chaat dish(es)', headcount: chaatDishes.length, kind: 'count' });
 
   // 4. Fruit variety — informational only, never added to "other"'s total.
-  var fruitDishes = dishNames.filter(function (d) {
-    return (sectionsForDish(d) || []).some(function (s) { return norm(s) === norm(fruitSection); });
-  });
   result.other.variety = fruitDishes;
 
   return result;

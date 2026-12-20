@@ -38,7 +38,18 @@ describe('computeManpowerRow', () => {
     expect(r.indian_curry.total).toBe(0);
     expect(r.indian_sweet.total).toBe(0);
     expect(r.chaat.total).toBe(0);
-    expect(r.other.total).toBe(3); // fruit_base(325->3)
+    expect(r.other.total).toBe(0); // fruit_base gated on an actual fruit dish being present -- none here
+    expect(r.other.variety).toEqual([]);
+  });
+
+  it('does not apply fruit_base at all when the function has no fruit dishes on its menu, even within a staffed pax tier', () => {
+    // Regression test for a real Day Sheet/Manpower Plan mismatch: a
+    // function with zero dishes tagged to the Fruit Counter section still
+    // got "Fruit 2" added purely from its pax tier, while the Day Sheet
+    // (driven by actual dish assignment) correctly showed no fruit section
+    // for it at all.
+    const r = computeManpowerRow({ dishNames: ['Something Unrelated'], sectionsForDish, baseRules: BASE_RULES, triggerRules: [], pax: 150 });
+    expect(r.other.total).toBe(0);
     expect(r.other.variety).toEqual([]);
   });
 
@@ -193,7 +204,7 @@ describe('computeManpowerRow', () => {
     expect(r.conti.total).toBe(5); // pizza+pasta+shawarma+salad+maggi, no base of its own
     expect(r.indian_sweet.total).toBe(1 + 1 + 2 + 2 + 2); // jalebi+halwa+ghewar+tillakulfi+doodhkikadhai
     expect(r.chaat.total).toBe(11); // 11 named chaat dishes above
-    expect(r.other.total).toBe(3); // fruit_base(325) -- no fruit dish listed in this fixture, variety stays empty
+    expect(r.other.total).toBe(0); // no fruit dish listed in this fixture -- fruit_base does not apply
   });
 });
 
