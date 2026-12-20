@@ -429,6 +429,43 @@ const EVENT_CHILD_TABLES: Array<[string, string]> = [
   ["event_manpower_plan", "event_id"],
 ];
 
+// ── Write a human-actionable flag instead of only a console.warn/error ──
+// console.* inside this Edge Function only ever reaches Supabase's own
+// function logs, which nobody on the team watches day to day -- exactly why
+// the 2026-11-15 double-tombstone incident (see migrateEventId's own
+// comment below, and supabase/migrations/20261220000000_lms_sync_review.sql)
+// sat completely unnoticed for over a month despite already being logged
+// the whole time. Upserts on dedupeKey so a recurring issue bumps
+// last_seen_at instead of spamming a fresh row every sync run, and never
+// reopens a row a human already resolved/dismissed (e.g. "yes, this really
+// is cancelled, stop asking"). Wrapped so a queue write can never itself
+// break the sync.
+async function flagReview(sb: any, kind: string, dedupeKey: string, opts: {
+  lmsSource?: string | null; lmsContract?: string | null; eventIds?: string[]; details?: any;
+}): Promise<void> {
+  try {
+    const { data: existing } = await sb
+      .from("lms_sync_review")
+      .select("id, status")
+      .eq("dedupe_key", dedupeKey)
+      .maybeSingle();
+    if (existing && existing.status !== "open") return; // resolved/dismissed -- don't reopen
+    const row = {
+      kind,
+      dedupe_key: dedupeKey,
+      lms_source: opts.lmsSource || null,
+      lms_contract: opts.lmsContract || null,
+      event_ids: opts.eventIds || [],
+      details: opts.details || {},
+      last_seen_at: new Date().toISOString(),
+    };
+    const { error } = await sb.from("lms_sync_review").upsert(row, { onConflict: "dedupe_key" });
+    if (error) console.error(`flagReview upsert failed (${dedupeKey}):`, error);
+  } catch (e) {
+    console.error(`flagReview threw (${dedupeKey}):`, e);
+  }
+}
+
 // ── Rename an event id in place, carrying all of its work over ──
 // 2026-10-29: contract 00785's Exotica function had its LMS-reported date
 // corrupted by an LMS UI bug (2026-11-15 -> 0202-11-15) while the user was
@@ -443,16 +480,34 @@ const EVENT_CHILD_TABLES: Array<[string, string]> = [
 // table that references the old id onto the new one, carry over the old
 // row's own customization fields (the new row was just inserted fresh from
 // LMS — blank menu, no flags), and only then remove the old row.
-async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void> {
+// Returns whether the migration fully succeeded. The 2026-11-15 incident's
+// guard (see the tombstoned-target check this function's caller performs)
+// stops THAT shape of data loss, but every step below already only ever
+// logged a failure and carried on regardless -- meaning the unconditional
+// tombstone of oldRow a few lines down could still fire after a PARTIAL
+// migration (e.g. event_items re-pointed, but the kitchen_tracking copy
+// failed), stranding real rows under an id the app now treats as deleted,
+// with nothing to show for it but a console.error. ok tracks every step;
+// the final tombstone (and deleted_by stamp) only fires when every one
+// of them actually succeeded -- otherwise the old row is deliberately left
+// active and flagged for a human instead.
+async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<boolean> {
   const { data: newRow } = await sb.from("events").select("id").eq("id", newId).maybeSingle();
   if (!newRow) {
     console.error(`migrateEventId: target ${newId} does not exist yet, skipping migration for ${oldRow.id}`);
-    return;
+    await flagReview(sb, "migration_incomplete", `migrate_incomplete:${oldRow.id}->${newId}`, {
+      lmsSource: oldRow.lms_source, lmsContract: oldRow.lms_contract,
+      eventIds: [oldRow.id, newId],
+      details: { oldId: oldRow.id, newId, note: "target row does not exist yet (its own insert may have failed this run); old row left active, not migrated" },
+    });
+    return false;
   }
+
+  let ok = true;
 
   for (const [table, col] of EVENT_CHILD_TABLES) {
     const { error } = await sb.from(table).update({ [col]: newId }).eq(col, oldRow.id);
-    if (error) console.error(`migrateEventId: ${table}.${col} ${oldRow.id} -> ${newId} failed:`, error);
+    if (error) { console.error(`migrateEventId: ${table}.${col} ${oldRow.id} -> ${newId} failed:`, error); ok = false; }
   }
 
   // kitchen_tracking: rewrite dish_key's embedded event-id prefix alongside
@@ -500,9 +555,10 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
     // exactly the data loss this function exists to prevent.
     if (ktOk) {
       const { error: ktDelErr } = await sb.from("kitchen_tracking").delete().eq("ev_id", oldRow.id);
-      if (ktDelErr) console.error(`migrateEventId: kitchen_tracking cleanup ${oldRow.id} failed:`, ktDelErr);
+      if (ktDelErr) { console.error(`migrateEventId: kitchen_tracking cleanup ${oldRow.id} failed:`, ktDelErr); ok = false; }
     } else {
       console.error(`migrateEventId: kitchen_tracking migration incomplete for ${oldRow.id} -> ${newId}, leaving old rows in place for retry`);
+      ok = false;
     }
   }
 
@@ -522,6 +578,7 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
       .from("dept_checks").select("event_id,dept,item_key").eq("event_id", newId).in("dept", ["beverages", "fruits"]);
     if (dcSelErr) {
       console.error(`migrateEventId: dept_checks select ${newId} failed:`, dcSelErr);
+      ok = false;
     } else {
       for (const r of dcRows || []) {
         const isBev = typeof r.item_key === "string" && r.item_key.startsWith(bevPrefix);
@@ -532,7 +589,7 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
         const { error: dcUpErr } = await sb.from("dept_checks")
           .update({ item_key: newItemKey })
           .eq("event_id", newId).eq("dept", r.dept).eq("item_key", r.item_key);
-        if (dcUpErr) console.error(`migrateEventId: dept_checks item_key rewrite ${r.item_key} -> ${newItemKey} failed:`, dcUpErr);
+        if (dcUpErr) { console.error(`migrateEventId: dept_checks item_key rewrite ${r.item_key} -> ${newItemKey} failed:`, dcUpErr); ok = false; }
       }
     }
   }
@@ -546,10 +603,10 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
       return { ...rest, id: `${newId}::${vehiclePart}`, event_id: newId };
     });
     const { error: insErr } = await sb.from("transport_dispatch_assignments").upsert(renamed);
-    if (insErr) console.error(`migrateEventId: transport_dispatch_assignments insert ${oldRow.id} -> ${newId} failed:`, insErr);
+    if (insErr) { console.error(`migrateEventId: transport_dispatch_assignments insert ${oldRow.id} -> ${newId} failed:`, insErr); ok = false; }
     else {
       const { error: delErr } = await sb.from("transport_dispatch_assignments").delete().eq("event_id", oldRow.id);
-      if (delErr) console.error(`migrateEventId: transport_dispatch_assignments cleanup ${oldRow.id} failed:`, delErr);
+      if (delErr) { console.error(`migrateEventId: transport_dispatch_assignments cleanup ${oldRow.id} failed:`, delErr); ok = false; }
     }
   }
 
@@ -576,7 +633,21 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
   }
   if (Object.keys(carryOver).length > 0) {
     const { error } = await sb.from("events").update(carryOver).eq("id", newId);
-    if (error) console.error(`migrateEventId: carry-over update ${newId} failed:`, error);
+    if (error) { console.error(`migrateEventId: carry-over update ${newId} failed:`, error); ok = false; }
+  }
+
+  // Any step above failing means oldRow isn't safely drained yet -- leave it
+  // active (NOT tombstoned) and flag it for a human instead of risking the
+  // exact "data stranded under a now-invisible id" failure this whole
+  // function exists to prevent. See this function's own header comment.
+  if (!ok) {
+    await flagReview(sb, "migration_incomplete", `migrate_incomplete:${oldRow.id}->${newId}`, {
+      lmsSource: oldRow.lms_source, lmsContract: oldRow.lms_contract,
+      eventIds: [oldRow.id, newId],
+      details: { oldId: oldRow.id, newId, note: "one or more child-table re-points failed mid-migration; old row left active (not tombstoned) -- check function logs for the specific table/error." },
+    });
+    console.error(`migrateEventId: incomplete for ${oldRow.id} -> ${newId} -- leaving ${oldRow.id} active, flagged for review`);
+    return false;
   }
 
   // 2026-11-14: tombstone the old row instead of hard-deleting it -- no
@@ -588,8 +659,25 @@ async function migrateEventId(sb: any, oldRow: any, newId: string): Promise<void
   // letting a sync process be the one holding the delete trigger. A real,
   // permanent removal (if ever wanted) is an admin-only action from the
   // app's own UI, same as any other delete.
-  const { error: delErr } = await sb.from("events").update({ is_deleted: true }).eq("id", oldRow.id);
-  if (delErr) console.error(`migrateEventId: tombstone old row ${oldRow.id} failed:`, delErr);
+  // deleted_by stamped explicitly here (see 20261220000000_lms_sync_review.sql's
+  // trigger for the general safety-net case covering every OTHER writer,
+  // including manual SQL) -- this is the one place lms-sync itself tombstones
+  // a row, so it's the one place it can attribute the tombstone accurately.
+  const { error: delErr } = await sb.from("events").update({ is_deleted: true, deleted_by: "lms-sync:migrate" }).eq("id", oldRow.id);
+  if (delErr) {
+    console.error(`migrateEventId: tombstone old row ${oldRow.id} failed:`, delErr);
+    // Every child table above already succeeded (ok was true) -- oldRow's
+    // real data is safely on newId now, this is just a leftover empty shell
+    // still marked active. Different from the !ok case above: nothing to
+    // restore, just an admin needing to finish tombstoning oldRow by hand.
+    await flagReview(sb, "migration_incomplete", `migrate_incomplete:${oldRow.id}->${newId}`, {
+      lmsSource: oldRow.lms_source, lmsContract: oldRow.lms_contract,
+      eventIds: [oldRow.id, newId],
+      details: { oldId: oldRow.id, newId, note: "data fully migrated to newId, but tombstoning the now-empty old row failed -- safe to delete oldRow by hand" },
+    });
+    return false;
+  }
+  return true;
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -766,6 +854,57 @@ Deno.serve(async (req) => {
 
     const finalEvents = Array.from(deduped.values()).filter((ev) => !deletedIds.has(ev.id));
 
+    // Populated below by the tombstoned-target guard (a migration target
+    // that already exists as a tombstone) — those ids are deliberately left
+    // active rather than migrated onto, but without this they'd otherwise
+    // fall straight into "missing from this fetch" a few hundred lines down
+    // and get lms_missing_since-flagged (hidden from Booked Functions/
+    // Dashboard/Reports per 8046a91) anyway, undoing the whole point of
+    // leaving them active. This is exactly what happened to this incident's
+    // own recovered rows before today's fix (see LmsReviewPanel.jsx / the
+    // 2026-12-20 incident notes in MEMORY.md).
+    const heldFromMissingFlag = new Set<string>();
+
+    // General form of the 2026-11-15 incident: LMS still reports an id that
+    // is tombstoned here, with no active sibling for the same contract (an
+    // active sibling means Section A of scripts/audit/lms-tombstone-audit.sql
+    // already covers it as "one function of several wrongly deleted" — a
+    // different, lower-urgency shape than "this contract is now entirely
+    // invisible"). Whatever caused the tombstone (this bug, a different one,
+    // or even a correct admin delete of a function LMS hasn't caught up to
+    // cancelling) is exactly what a human should look at, not what the sync
+    // should guess about.
+    {
+      const tombstonedButFetched = Array.from(deduped.values()).filter((ev) => deletedIds.has(ev.id));
+      if (tombstonedButFetched.length > 0) {
+        const contractNosForFlag = Array.from(new Set(tombstonedButFetched.map((ev: any) => ev.lms_contract).filter(Boolean)));
+        const { data: activeSiblingsRows } = contractNosForFlag.length > 0 ? await sb
+          .from("events")
+          .select("id, lms_source, lms_contract")
+          .in("lms_contract", contractNosForFlag)
+          .like("id", "LMS-%")
+          .or("is_deleted.is.null,is_deleted.eq.false") : { data: [] };
+        const activeSiblingKeys = new Set((activeSiblingsRows || []).map((r: any) => `${r.lms_source}|${r.lms_contract}`));
+        for (const ev of tombstonedButFetched) {
+          const key = `${ev.lms_source}|${ev.lms_contract}`;
+          if (activeSiblingKeys.has(key)) continue;
+          // dedupe_key MUST include the event id, not just the contract key
+          // -- a contract can have 2+ distinct tombstoned functions with no
+          // active sibling (multi-function-per-contract contracts are a
+          // real, already-handled shape elsewhere in this file), and the
+          // upsert below would otherwise let the second one silently
+          // overwrite the first's event_ids/details under the same
+          // dedupe_key -- exactly the "one function quietly disappears"
+          // failure this whole mechanism exists to prevent.
+          await flagReview(sb, "live_in_lms_but_deleted", `live_deleted:${key}:${ev.id}`, {
+            lmsSource: ev.lms_source, lmsContract: ev.lms_contract,
+            eventIds: [ev.id],
+            details: { id: ev.id, guest: ev.guest, date: ev.date, venue: ev.venue, pax: ev.pax },
+          });
+        }
+      }
+    }
+
     // Every event in this run's fetch is, by definition, confirmed present in
     // LMS right now -- clear any earlier "missing from a fetch" flag (see the
     // cleanup pass below) so a transient truncation/visibility blip doesn't
@@ -869,9 +1008,18 @@ Deno.serve(async (req) => {
       for (const ev of safeExistingRows) {
         const ex = existingById.get(ev.id);
         const { id, ...patch } = ev;
-        const { error, count } = await sb.from("events")
-          .update(patch, { count: "exact" })
-          .eq("id", id).eq("menu_package", ex.menu_package);
+        // PostgREST's .eq(col, null) compiles to `col = null`, which SQL
+        // never matches (even for a row that genuinely has NULL there) --
+        // .is(col, null) is the only way to match it. Any row whose
+        // menu_package was null at read time (confirmed live, 2026-12-20:
+        // 4 such rows) silently never matched this guard and so never
+        // actually got this write, including the lms_missing_since=null
+        // clear this same patch carries -- a function LMS re-reported after
+        // being flagged missing would stay hidden forever even once live
+        // again, with no error anywhere to say so.
+        let q = sb.from("events").update(patch, { count: "exact" }).eq("id", id);
+        q = ex.menu_package == null ? q.is("menu_package", null) : q.eq("menu_package", ex.menu_package);
+        const { error, count } = await q;
         if (error) console.error(`Conditional update ${id} error:`, error);
         else if (count && count > 0) upserted++;
       }
@@ -927,6 +1075,23 @@ Deno.serve(async (req) => {
         if (disappearing.length !== 1 || appearing.length !== 1) {
           if (disappearing.length > 0 && appearing.length > 0) {
             console.log(`Ambiguous id change for ${key}: [${disappearing.map((r: any) => r.id).join(", ")}] -> [${appearing.join(", ")}] — leaving to normal insert/delete`);
+            // Only flag when a disappearing row actually owns real child
+            // data -- an ambiguous swap with nothing built on it yet is low
+            // stakes and would otherwise spam the review queue on every
+            // multi-function-per-contract sync.
+            for (const r of disappearing) {
+              const [{ count: itemsCount }, { count: fpCount }] = await Promise.all([
+                sb.from("event_items").select("*", { count: "exact", head: true }).eq("event_id", r.id),
+                sb.from("event_function_plans").select("*", { count: "exact", head: true }).eq("event_id", r.id),
+              ]);
+              if ((itemsCount || 0) > 0 || (fpCount || 0) > 0) {
+                await flagReview(sb, "id_change_unmigrated", `id_change_unmigrated:${key}:${r.id}`, {
+                  lmsSource: r.lms_source, lmsContract: r.lms_contract,
+                  eventIds: [r.id, ...appearing],
+                  details: { disappearing: disappearing.map((d: any) => d.id), appearing, itemsCount, fpCount },
+                });
+              }
+            }
           }
           continue;
         }
@@ -959,14 +1124,34 @@ Deno.serve(async (req) => {
         const { data: targetRow } = await sb.from("events").select("id, is_deleted").eq("id", newId).maybeSingle();
         if (targetRow?.is_deleted) {
           console.warn(`Id change for ${key} (${oldRow.id} -> ${newId}): target ${newId} already exists but is tombstoned -- skipping migration, leaving ${oldRow.id} active. Review manually.`);
+          // 2026-12-20: this guard alone wasn't enough -- oldRow stays
+          // active here, but it's also missing from THIS fetch (newId is
+          // what LMS reports now), so without heldFromMissingFlag the
+          // cleanup pass below flags it lms_missing_since anyway and
+          // 8046a91 (2026-12-15) hides it from Booked Functions/Dashboard/
+          // Reports regardless -- exactly the shape that left contract
+          // 00589's 127-item function invisible after it was already
+          // "fixed" by this very guard. flagReview surfaces it in
+          // LmsReviewPanel instead of only Edge Function logs.
+          heldFromMissingFlag.add(oldRow.id);
+          await flagReview(sb, "tombstoned_target", `tombstoned_target:${key}`, {
+            lmsSource: oldRow.lms_source, lmsContract: oldRow.lms_contract,
+            eventIds: [oldRow.id, newId],
+            details: { oldId: oldRow.id, newId, note: "migration target already exists as a tombstone; old row left active pending human review" },
+          });
           continue;
         }
         try {
-          await migrateEventId(sb, oldRow, newId);
-          renamedCount++;
-          console.log(`Migrated ${oldRow.id} -> ${newId} (contract ${oldRow.lms_contract})`);
+          const migrated = await migrateEventId(sb, oldRow, newId);
+          if (migrated) {
+            renamedCount++;
+            console.log(`Migrated ${oldRow.id} -> ${newId} (contract ${oldRow.lms_contract})`);
+          } else {
+            heldFromMissingFlag.add(oldRow.id);
+          }
         } catch (e) {
           console.error(`Failed to migrate ${oldRow.id} -> ${newId}:`, e);
+          heldFromMissingFlag.add(oldRow.id);
         }
       }
     }
@@ -1028,7 +1213,14 @@ Deno.serve(async (req) => {
           .in("id", toDelete)
           .not("lms_missing_since", "is", null);
         const alreadyFlaggedIds = new Set((alreadyFlagged || []).map((r: any) => r.id));
-        const toFlag = toDelete.filter((id) => !alreadyFlaggedIds.has(id));
+        // heldFromMissingFlag: ids the id-swap/migration logic above
+        // deliberately kept active pending human review (tombstoned-target
+        // guard, or an incomplete migration) -- flagging lms_missing_since
+        // on top of that would hide them (8046a91) right back into the
+        // exact invisible state this whole fix exists to prevent, even
+        // though they're correctly NOT tombstoned. See heldFromMissingFlag's
+        // own declaration above for the 2026-12-20 incident this closes.
+        const toFlag = toDelete.filter((id) => !alreadyFlaggedIds.has(id) && !heldFromMissingFlag.has(id));
         if (toFlag.length > 0) {
           const { error: flagErr } = await sb.from("events").update({ lms_missing_since: new Date().toISOString() }).in("id", toFlag);
           if (flagErr) console.error("Flag missing-from-LMS error:", flagErr);

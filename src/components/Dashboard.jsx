@@ -21,6 +21,8 @@ import { filterAutoSeedable, computePackageSwitchDiff } from '../lib/menuItemOps
 import { overridesWithoutOldPackageLocalIds } from '../lib/menuSectionOverrides.js';
 import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
 import { VENUE_PALETTE, venueTone } from '../data/venuePalette.js';
+import { dbSubscribe } from '../lib/db.js';
+import { LmsReviewPanel } from './LmsReviewPanel.jsx';
 
 const FIELD_LABEL = {...type.label,fontSize:10.5,letterSpacing:.7,color:K.hdrMeta,marginBottom:5};
 // A stable empty-array reference for "no events on this date" — returning a
@@ -140,6 +142,29 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
   const [lmsSyncing, setLmsSyncing] = useState(false);
   const [lmsResult, setLmsResult] = useState(null); // {status,events_upserted,...} or {status:'error',message}
   const [lmsLastSync, setLmsLastSync] = useState(null); // timestamp string
+
+  // Admin-only "needs review" count — see LmsReviewPanel.jsx for the full
+  // story (2026-11-15 incident: 26 real functions silently hidden by a
+  // lms-sync bug, sat unnoticed for over a month with nothing but an Edge
+  // Function log line). missingCount comes straight off the live `events`
+  // prop (already realtime-synced by App.jsx); lms_sync_review has no other
+  // subscriber in the app, so it gets its own here.
+  const [lmsReviewOpenCount, setLmsReviewOpenCount] = useState(0);
+  const [showLmsReview, setShowLmsReview] = useState(false);
+  const isAdminUser = currentUser?.role === 'admin';
+  React.useEffect(() => {
+    if (!isAdminUser || !supabase) return undefined;
+    function loadCount() {
+      supabase.from('lms_sync_review').select('id', { count: 'exact', head: true }).eq('status', 'open')
+        .then(({ count }) => setLmsReviewOpenCount(count || 0))
+        .catch((e) => console.error('[Dashboard] lms_sync_review count failed:', e));
+    }
+    loadCount();
+    const unsub = dbSubscribe('lms_sync_review', loadCount);
+    return () => { unsub(); };
+  }, [isAdminUser]);
+  const lmsMissingCount = useMemo(() => (Array.isArray(events) ? events.filter((e) => e && !e.is_deleted && e.lms_missing_since).length : 0), [events]);
+  const lmsReviewCount = lmsReviewOpenCount + lmsMissingCount;
 
   // Check last sync time on mount
   React.useEffect(()=>{
@@ -1057,16 +1082,26 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
             </div>
           </div>
           {currentUser?.role==='admin'&&(
-            <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?"kh-tapmin":"kh-calnav kh-tapmin"}
-              title={lmsSyncing?T2("Syncing…"):T2("Sync LMS")} aria-label={lmsSyncing?T2("Syncing…"):T2("Sync LMS")}
-              style={{width:40,height:40,flexShrink:0,display:"inline-flex",alignItems:"center",justifyContent:"center",
-                padding:0,boxSizing:"border-box",borderRadius:12,
-                backgroundColor:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
-                color:lmsSyncing?K.textFaint:K.hdrTitle,cursor:lmsSyncing?"wait":"pointer"}}>
-              {lmsSyncing
-                ? <span style={{display:"inline-block",width:15,height:15,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
-                : <Icon name="refresh" size={17} strokeWidth={1.9}/>}
-            </button>
+            <div style={{position:"relative",flexShrink:0}}>
+              <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?"kh-tapmin":"kh-calnav kh-tapmin"}
+                title={lmsSyncing?T2("Syncing…"):T2("Sync LMS")} aria-label={lmsSyncing?T2("Syncing…"):T2("Sync LMS")}
+                style={{width:40,height:40,display:"inline-flex",alignItems:"center",justifyContent:"center",
+                  padding:0,boxSizing:"border-box",borderRadius:12,
+                  backgroundColor:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
+                  color:lmsSyncing?K.textFaint:K.hdrTitle,cursor:lmsSyncing?"wait":"pointer"}}>
+                {lmsSyncing
+                  ? <span style={{display:"inline-block",width:15,height:15,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
+                  : <Icon name="refresh" size={17} strokeWidth={1.9}/>}
+              </button>
+              {lmsReviewCount>0&&(
+                <button onClick={(e)=>{e.stopPropagation();setShowLmsReview(true);}} title={T2("LMS sync needs review")}
+                  style={{position:"absolute",top:-4,right:-4,minWidth:16,height:16,padding:"0 4px",borderRadius:999,
+                    background:"#C4790C",border:"2px solid #FFFFFF",color:"#fff",fontSize:9.5,fontWeight:800,
+                    display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
+                  {lmsReviewCount>9?"9+":lmsReviewCount}
+                </button>
+              )}
+            </div>
           )}
           <button onClick={()=>openAdd(todayStr)} className="kh-rip" onPointerDown={ripple}
             style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,padding:"0 14px",height:40,flexShrink:0,
@@ -1139,17 +1174,27 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         ))}
         <style>{`@keyframes lms-spin{to{transform:rotate(360deg)}}`}</style>
         {currentUser?.role==='admin'&&(
-          <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?undefined:"kh-calnav"}
-            style={{display:"inline-flex",alignItems:"center",gap:10,padding:"0 16px",minHeight:42,boxSizing:"border-box",borderRadius:13,
-              backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
-              color:lmsSyncing?K.textFaint:K.textBody,fontFamily:K.fontBody,fontSize:13,fontWeight:600,
-              cursor:lmsSyncing?"wait":"pointer",whiteSpace:"nowrap"}}>
-            {lmsSyncing
-              ? <span style={{display:"inline-block",width:15,height:15,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
-              : <Icon name="refresh" size={16} strokeWidth={1.9}/>}
-            {lmsSyncing?T2("Syncing…"):T2("Sync LMS")}
-            {lmsLastSync&&<span style={{fontSize:11.5,fontWeight:500,color:K.hdrMeta}}>{lmsLastSync}</span>}
-          </button>
+          <div style={{position:"relative",flexShrink:0}}>
+            <button onClick={syncLms} disabled={lmsSyncing} className={lmsSyncing?undefined:"kh-calnav"}
+              style={{display:"inline-flex",alignItems:"center",gap:10,padding:"0 16px",minHeight:42,boxSizing:"border-box",borderRadius:13,
+                backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,
+                color:lmsSyncing?K.textFaint:K.textBody,fontFamily:K.fontBody,fontSize:13,fontWeight:600,
+                cursor:lmsSyncing?"wait":"pointer",whiteSpace:"nowrap"}}>
+              {lmsSyncing
+                ? <span style={{display:"inline-block",width:15,height:15,border:`2px solid ${K.textFaint}`,borderTopColor:"transparent",borderRadius:"50%",animation:"lms-spin .8s linear infinite"}}/>
+                : <Icon name="refresh" size={16} strokeWidth={1.9}/>}
+              {lmsSyncing?T2("Syncing…"):T2("Sync LMS")}
+              {lmsLastSync&&<span style={{fontSize:11.5,fontWeight:500,color:K.hdrMeta}}>{lmsLastSync}</span>}
+            </button>
+            {lmsReviewCount>0&&(
+              <button onClick={(e)=>{e.stopPropagation();setShowLmsReview(true);}} title={T2("LMS sync needs review")}
+                style={{position:"absolute",top:-6,right:-6,minWidth:18,height:18,padding:"0 5px",borderRadius:999,
+                  background:"#C4790C",border:"2px solid #FFFFFF",color:"#fff",fontSize:10.5,fontWeight:800,
+                  display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
+                {lmsReviewCount>9?"9+":lmsReviewCount}
+              </button>
+            )}
+          </div>
         )}
         <button onClick={()=>openAdd(todayStr)} className="kh-rip" onPointerDown={ripple}
           style={{display:"inline-flex",alignItems:"center",gap:9,padding:"0 20px",minHeight:42,boxSizing:"border-box",borderRadius:13,
@@ -2444,6 +2489,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           : (lmsResult&&lmsResult.message)||T2("Unknown error")}
         onClose={()=>setLmsResult(null)}
       />
+      {showLmsReview && <LmsReviewPanel lang={lang} currentUser={currentUser} onClose={()=>setShowLmsReview(false)} />}
     </div>
   );
 }

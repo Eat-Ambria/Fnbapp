@@ -261,7 +261,7 @@ export default function App() {
             alert('Could not delete "'+(deletedEv?.guest||id)+'": '+(e?.message||e)+'\nIt has been restored.');
             setEvents_raw(p => p.some(ev=>ev.id===id) ? p : [...p, deletedEv]);
           };
-          supabase.from("events").update({is_deleted:true}).eq("id",id)
+          supabase.from("events").update({is_deleted:true,deleted_by:(currentUser&&(currentUser.staff_id||currentUser.id))||null}).eq("id",id)
             .then(({error})=>{ if(error) restoreAndWarn(error); })
             .catch(restoreAndWarn);
         }

@@ -13,6 +13,7 @@ import { useIsMobile } from '../utils/useIsMobile.js';
 import EventMenuBuilderView from './EventMenuBuilderView.jsx';
 import { MENU_PACKAGE_NAMES } from '../data/menuPackages.js';
 import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
+import { LmsReviewPanel } from './LmsReviewPanel.jsx';
 
 // events.date isn't always stored as ISO "YYYY-MM-DD" (LMS sync / manual entry
 // sometimes leaves "17-Oct-2025"-style strings), so a plain string sort/ORDER BY
@@ -117,6 +118,33 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
   }
 
   useEffect(function(){ loadEvents(); loadFpStatuses(); }, []);
+
+  // Admin-only "needs review" count — lms-sync's own flags (see
+  // supabase/migrations/20261220000000_lms_sync_review.sql) plus the
+  // pre-existing lms_missing_since signal, surfaced here instead of only in
+  // Supabase Edge Function logs. This is exactly the gap that let the
+  // 2026-11-15 incident (26 real functions hidden) sit unnoticed for over a
+  // month — see LmsReviewPanel.jsx for the full story.
+  var [lmsReviewCount, setLmsReviewCount] = useState(0);
+  var [showLmsReview, setShowLmsReview] = useState(false);
+  var loadLmsReviewCount = function(){
+    if (!isAdmin) return;
+    Promise.all([
+      supabase.from('lms_sync_review').select('id', { count: 'exact', head: true }).eq('status', 'open'),
+      supabase.from('events').select('id', { count: 'exact', head: true }).or('is_deleted.is.null,is_deleted.eq.false').not('lms_missing_since', 'is', null),
+    ]).then(function(results){
+      var a = results[0].count || 0, b = results[1].count || 0;
+      setLmsReviewCount(a + b);
+    }).catch(function(e){ console.error('[BookedFunctions] lms review count failed:', e); });
+  };
+  useEffect(function(){ loadLmsReviewCount(); }, [isAdmin]);
+  useEffect(function(){
+    if (!isAdmin) return undefined;
+    var u1 = dbSubscribe('lms_sync_review', loadLmsReviewCount);
+    var u2 = dbSubscribe('events', loadLmsReviewCount);
+    return function(){ u1(); u2(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   // This screen used to fetch `events`/`event_function_plans` once on mount
   // with no realtime at all — unlike App.jsx's own `events` state, which does
@@ -332,6 +360,15 @@ export function BookedFunctionsView({ lang = "en", currentUser = null, kitchenTr
           </button>
         </div>
       )}
+
+      {isAdmin && lmsReviewCount > 0 && (
+        <div onClick={function(){ setShowLmsReview(true); }}
+          style={{ display: "flex", alignItems: "center", gap: 10, background: C.amberBg, border: "1px solid " + C.amberBorder, borderRadius: 10, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, color: C.amber, cursor: "pointer" }}>
+          <span style={{ flex: 1 }}>⚠ {lmsReviewCount} {lmsReviewCount === 1 ? T2("LMS function needs review") : T2("LMS functions need review")}</span>
+          <span style={{ fontWeight: 700 }}>{T2("Review")} →</span>
+        </div>
+      )}
+      {showLmsReview && <LmsReviewPanel lang={lang} currentUser={currentUser} onClose={function(){ setShowLmsReview(false); }} />}
 
       {/* Filter bar */}
       <div style={{ display: "flex", gap: 10, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
