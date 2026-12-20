@@ -2029,16 +2029,16 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
           </div>
             );
           })()}
-          {/* Phone: the Event Types key lives here, under the grid whose dots
+          {/* Phone: the Venues key lives here, under the grid whose dots
               it explains - same counts (the month on show), same tap-to-filter.
               Label on its own line, then one equal-width tile per venue (count
               over dot + code) so all five sit on one row instead of wrapping
-              chips. The separate Event Types card in the side column is
+              chips. The separate Venues card in the side column is
               skipped on a phone; it was a whole tall card, below Today's
               events, far from the calendar. */}
           {isMobile&&(
             <div style={{padding:"10px 12px 12px",borderTop:`1px solid ${K.cardWarmLine}`}}>
-              <div style={{...type.label,fontSize:10,color:K.hdrMeta,marginBottom:8}}>{T2("Event Types")}</div>
+              <div style={{...type.label,fontSize:10,color:K.hdrMeta,marginBottom:8}}>{T2("Venues")}</div>
               <div style={{display:"grid",gridTemplateColumns:`repeat(${VENUES.length},minmax(0,1fr))`,gap:6}}>
               {VENUES.map(v=>{
                 const on=venFil===v;
@@ -2378,7 +2378,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
         {!isMobile&&(
         <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
           boxShadow:K.shadowCard,padding:"20px 22px"}}>
-          <div style={{...type.sectionHead,fontSize:22,fontWeight:700,color:K.hdrTitle,marginBottom:8}}>{T2("Event Types")}</div>
+          <div style={{...type.sectionHead,fontSize:22,fontWeight:700,color:K.hdrTitle,marginBottom:8}}>{T2("Venues")}</div>
           <div style={{display:"flex",flexDirection:"column"}}>
             {VENUES.map(v=>{
               const on=venFil===v;

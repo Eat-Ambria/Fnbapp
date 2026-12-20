@@ -2707,37 +2707,45 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     }
     return perEv;
   }
-  // Prep Day's station header — the same anatomy as Event Day's "Kitchen
-  // Stations" rows: icon tile, name with a one-line summary, progress bar with
-  // %, status pill, chevron. The station colour only goes on the bar.
-  function renderPrepSecHeader(sec, name, icon, color, totalCount, doneCount, prepTotal, secOpen, large, eventOnlyCount){
+  // Prep Day's station row — reuses Event Day's own "Kitchen Stations" row
+  // anatomy exactly (the shared .kh-strow grid from theme.js: # / name /
+  // dishes / ready / progress / status / chevron), not a hand-rolled flex
+  // row of its own, so the two tabs are visually one product and Prep Day
+  // gets Event Day's existing responsive column-dropping for free.
+  function renderPrepSecHeader(secIdx, sec, name, icon, color, totalCount, doneCount, prepTotal, secOpen, large, eventOnlyCount){
     const pct = prepTotal>0 ? Math.round(doneCount/prepTotal*100) : 100;
-    const st = prepTotal>0 && doneCount>=prepTotal ? {l:T2("Done"),t:"ok"} : doneCount>0 ? {l:T2("In progress"),t:"warn"} : {l:T2("Pending"),t:"idle"};
-    const tn = tone(st.t);
+    const allDone = prepTotal>0 && doneCount>=prepTotal;
+    const st = allDone ? {l:T2("Done"),t:"ok"} : doneCount>0 ? {l:T2("In progress"),t:"warn"} : {l:T2("Pending"),t:"idle"};
     return (
-      <div className="kh-psec" onClick={()=>toggleSec("d1sec_"+sec)} role="button" tabIndex={0} aria-expanded={secOpen}
+      <div className="kh-row kh-strow kh-rip" onPointerDown={ripple} onClick={()=>toggleSec("d1sec_"+sec)}
+        role="button" tabIndex={0} aria-expanded={secOpen}
         onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggleSec("d1sec_"+sec);}}}
-        style={{padding:large?"16px 22px":"13px 18px",cursor:"pointer",borderBottom:secOpen?`1px solid ${K.cardWarmLine}`:"none",
-          display:"flex",alignItems:"center",gap:large?16:14,flexWrap:"wrap",fontFamily:K.fontBody}}>
-        <span className="kh-psec-ico" style={{width:large?48:40,height:large?48:40,borderRadius:large?15:12,flexShrink:0,background:K.sageBg,border:`1px solid ${K.sageBorder}`,
-          fontSize:large?23:19,lineHeight:1,display:"flex",alignItems:"center",justifyContent:"center"}}>{icon}</span>
-        <div style={{flex:"1 1 200px",minWidth:0}}>
-          <div className="kh-psec-t" style={{fontSize:large?18:15,fontWeight:700,color:K.hdrTitle}}>{T2(name)}</div>
-          <div style={{fontSize:large?13.5:12,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
-            {doneCount} {T2("of")} {prepTotal} {T2("dishes prepped")} · {totalCount} {T2("dishes")}{eventOnlyCount>0?` · ${eventOnlyCount} ${T2("event-day only")}`:""}
+        style={{
+          padding: large?"16px 18px 16px 15px":"13px 18px 13px 15px",
+          borderLeft:`3px solid ${allDone?K.ok:doneCount>0?K.warn:"transparent"}`,
+          background: secOpen?K.surfaceAlt:K.surface,
+          cursor:"pointer",
+        }}>
+        <div style={{fontSize:large?16:15,color:K.hdrMeta,fontWeight:700,fontVariantNumeric:"tabular-nums"}}>{secIdx+1}</div>
+        <div style={{display:"flex",alignItems:"center",gap:11,minWidth:0}}>
+          <span style={{width:large?38:32,height:large?38:32,borderRadius:K.rSm,background:color+"16",display:"flex",alignItems:"center",justifyContent:"center",fontSize:large?19:16,flexShrink:0}}>{icon}</span>
+          <div style={{minWidth:0}}>
+            <div className="kh-stname" style={{fontSize:large?16:13.5,fontWeight:600,color:K.text,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{T2(name)}</div>
+            <div style={{fontSize:large?12.5:11.5,color:K.textMuted,marginTop:2}}>
+              {doneCount} {T2("of")} {prepTotal} {T2("dishes prepped")}{eventOnlyCount>0?` · ${eventOnlyCount} ${T2("event-day only")}`:""}
+            </div>
           </div>
         </div>
-        <div style={{display:"flex",alignItems:"center",gap:10,flex:"1 1 180px",maxWidth:340}}>
-          <div style={{flex:1,height:7,background:K.lineSoft,borderRadius:999,overflow:"hidden"}}>
-            <div style={{height:"100%",width:pct+"%",background:color,borderRadius:999,transition:"width .3s"}}/>
-          </div>
-          <span style={{fontSize:12.5,fontWeight:700,color:K.hdrMeta,fontVariantNumeric:"tabular-nums",minWidth:36,textAlign:"right"}}>{pct}%</span>
+        <div className="kh-col-dishes" style={{fontSize:13.5,fontWeight:600,color:K.textBody,textAlign:"center"}}>{totalCount}</div>
+        <div className="kh-col-ready" style={{fontSize:13.5,fontWeight:600,color:doneCount>0?K.ok:K.textFaint,textAlign:"center"}}>{doneCount}</div>
+        <div className="kh-col-progress" style={{display:"flex",alignItems:"center",gap:9,minWidth:0}}>
+          <div style={{flex:1,minWidth:40}}><KProgress pct={pct} toneName={st.t} h={6}/></div>
+          <span style={{fontSize:12,fontWeight:600,color:K.textMuted,minWidth:32,textAlign:"right"}}>{pct}%</span>
         </div>
-        <span style={{padding:"4px 12px",borderRadius:999,fontSize:12,fontWeight:700,whiteSpace:"nowrap",
-          background:st.t==="idle"?"#FFFFFF":tn.bg,color:st.t==="idle"?K.textMuted:tn.fg,border:`1px solid ${st.t==="idle"?K.cardWarmLine:tn.border}`}}>{st.l}</span>
-        <span style={{color:K.textFaint,display:"flex",transform:secOpen?"rotate(90deg)":"none",transition:"transform .15s"}}>
-          <Icon name="chevronR" size={16} strokeWidth={2.2}/>
-        </span>
+        <div><KPill toneName={st.t}>{st.l}</KPill></div>
+        <div style={{color:K.textFaint,display:"flex",justifyContent:"flex-end",transform:secOpen?"rotate(90deg)":"none",transition:"transform .2s"}}>
+          <Icon name="chevronR" size={16}/>
+        </div>
       </div>
     );
   }
@@ -4353,6 +4361,21 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               );
             })();
 
+        // Same "Overall Progress" gauge Event Day puts in its "Kitchen
+        // Stations" panel header — one combined number for the whole list,
+        // not just each row's own %.
+        const d1OverallPct = totalD1>0?Math.round(totalD1Done/totalD1*100):0;
+        const prepOverallProgress = (
+          <div className="kh-ovprog" style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 250 }}>
+            <span style={{ ...type.label, fontSize: 11, color: K.hdrMeta, whiteSpace: "nowrap" }}>{T2("Overall Progress")}</span>
+            <div className="kh-ovprog-bar" style={{ width: 150 }}>
+              <KProgress pct={d1OverallPct} toneName={d1OverallPct === 100 ? "ok" : d1OverallPct > 0 ? "warn" : "idle"} h={9} />
+            </div>
+            <span style={{ fontSize: 18, fontWeight: 700, color: d1OverallPct === 100 ? K.ok : K.hdrTitle, minWidth: 46,
+              textAlign: "right", fontVariantNumeric: "tabular-nums", letterSpacing: -.3 }}>{d1OverallPct}%</span>
+          </div>
+        );
+
         return(
           <div>
             {isPhone&&prepStats}
@@ -4472,10 +4495,24 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
 
             {/* -- Section-wise view -- */}
             {isSectionUser ? (
-            /* --- TABLET VIEW — large, chef-friendly --- */
+            /* --- TABLET VIEW — large, chef-friendly ---
+               Same unified-panel anatomy as Event Day's "Kitchen Stations":
+               one KPanel, column headers once, an Overall Progress gauge in
+               the header, rows divided by hairlines only instead of each
+               station being its own floating card. */
             allSecs.length===0
               ? <div style={{padding:"40px 20px",textAlign:"center",borderRadius:14,border:`1.5px solid ${C.border}`,background:C.surface}}><div style={{fontSize:18,color:C.muted}}>🍳 {T2("No dishes to prep")}</div></div>
-              : allSecs.map(sec=>{
+              : <KPanel icon="layers" title={T2("Prep Stations")} bodyPad={0} right={prepOverallProgress}>
+                <div className="kh-strow" style={{padding:"10px 18px 10px 21px",background:K.surfaceAlt,borderBottom:`1px solid ${K.lineSoft}`}}>
+                  <KColHead>#</KColHead>
+                  <KColHead>{T2("Prep Station")}</KColHead>
+                  <KColHead align="center" className="kh-col-dishes">{T2("Dishes")}</KColHead>
+                  <KColHead align="center" className="kh-col-ready">{T2("Prepped")}</KColHead>
+                  <KColHead className="kh-col-progress">{T2("Progress")}</KColHead>
+                  <KColHead>{T2("Status")}</KColHead>
+                  <KColHead />
+                </div>
+                {allSecs.map((sec,secIdx)=>{
                 const secItems = bySecD1[sec]||[];
                 const catObj2 = RECIPE_DB.cats.find(c=>c.id===sec);
                 const m2 = {color:catObj2?.color||C.muted,icon:catObj2?.icon||"🍽"};
@@ -4487,10 +4524,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 const totalCount = secItems.length;
                 const prepTotal = prepItems.length;
                 const secPct = prepTotal>0?Math.round(doneCount/prepTotal*100):100;
+                const isLastSec = secIdx===allSecs.length-1;
                 return(
-                  <div key={sec} style={{marginBottom:14,borderRadius:16,border:`1px solid ${K.cardWarmLine}`,background:K.cardWarm,boxShadow:K.shadowCard,overflow:"hidden"}}>
-                    {renderPrepSecHeader(sec,catObj2?.name||sec,m2.icon,m2.color,totalCount,doneCount,prepTotal,secOpen,true,eventOnlyCount)}
-                    {secOpen&&<div style={{padding:"10px 14px 14px"}}>
+                  <div key={sec} style={{borderBottom:(isLastSec&&!secOpen)?"none":`1px solid ${K.lineSoft}`}}>
+                    {renderPrepSecHeader(secIdx,sec,catObj2?.name||sec,m2.icon,m2.color,totalCount,doneCount,prepTotal,secOpen,true,eventOnlyCount)}
+                    {secOpen&&<div style={{padding:"10px 14px 14px",background:K.surfaceAlt,borderTop:`1px solid ${K.lineSoft}`}}>
                       {renderSecStoreCardD1(sec, secItems, catObj2?.name || sec, true)}
                       {[...secItems].sort((a,b)=>{const ab=findRecipeForDish(a.name)?.bg?1:0;const bb=findRecipeForDish(b.name)?.bg?1:0;return bb-ab;}).map((dish,di)=>{
                         const isDone = !!ds(dish.fEvId,dish.fIdx,dish.name,dish.fns).mesaDone;
@@ -4546,10 +4584,23 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           </div>);
                       })}
                     </div>}
-                  </div>);})
+                  </div>);})}
+              </KPanel>
             ) : (
-            /* --- ADMIN VIEW — compact --- */
-            allSecs.map(sec=>{
+            /* --- ADMIN VIEW — compact — same unified panel, smaller sizing --- */
+            allSecs.length===0
+              ? null
+              : <KPanel icon="layers" title={T2("Prep Stations")} bodyPad={0} right={prepOverallProgress}>
+                <div className="kh-strow" style={{padding:"8px 14px 8px 17px",background:K.surfaceAlt,borderBottom:`1px solid ${K.lineSoft}`}}>
+                  <KColHead>#</KColHead>
+                  <KColHead>{T2("Prep Station")}</KColHead>
+                  <KColHead align="center" className="kh-col-dishes">{T2("Dishes")}</KColHead>
+                  <KColHead align="center" className="kh-col-ready">{T2("Prepped")}</KColHead>
+                  <KColHead className="kh-col-progress">{T2("Progress")}</KColHead>
+                  <KColHead>{T2("Status")}</KColHead>
+                  <KColHead />
+                </div>
+                {allSecs.map((sec,secIdx)=>{
               const secItems = bySecD1[sec]||[];
               const catObj = RECIPE_DB.cats.find(c=>c.id===sec);
               const secDisplayName = catObj ? catObj.name : sec;
@@ -4562,10 +4613,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               const totalCount = secItems.length;
               const prepTotal = prepItemsA.length;
               const secPct = prepTotal>0?Math.round(doneCount/prepTotal*100):100;
+              const isLastSec = secIdx===allSecs.length-1;
               return(
-                <div key={sec} style={{marginBottom:12,borderRadius:16,border:`1px solid ${K.cardWarmLine}`,background:K.cardWarm,boxShadow:K.shadowCard,overflow:"hidden"}}>
-                  {renderPrepSecHeader(sec,secDisplayName,displayIcon,m2.color,totalCount,doneCount,prepTotal,secOpen,false,0)}
-                  {secOpen&&<div style={{padding:"8px 12px"}}>
+                <div key={sec} style={{borderBottom:(isLastSec&&!secOpen)?"none":`1px solid ${K.lineSoft}`}}>
+                  {renderPrepSecHeader(secIdx,sec,secDisplayName,displayIcon,m2.color,totalCount,doneCount,prepTotal,secOpen,false,0)}
+                  {secOpen&&<div style={{padding:"8px 12px",background:K.surfaceAlt,borderTop:`1px solid ${K.lineSoft}`}}>
                     {renderSecStoreCardD1(sec, secItems, catObj?.name || sec, false)}
                     {/* Phone: dishes as a 3-up grid of small tiles (.kh-pdgrid in
                         theme.js); elsewhere this wrapper is a plain block. */}
@@ -4663,7 +4715,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   </div>}
                 </div>
               );
-            })
+            })}
+              </KPanel>
             )}
             {allSecs.length===0&&!isSectionUser&&<div style={{padding:"24px",textAlign:"center",borderRadius:10,border:`1px solid ${C.border}`,background:C.surface}}><div style={{fontSize:12,color:C.muted}}>{T2("No dishes to prep")}</div></div>}
           </div>
