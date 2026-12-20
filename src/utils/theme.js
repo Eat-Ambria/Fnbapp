@@ -530,6 +530,20 @@ const KITCHEN_CSS = `
   justify-content: center;
 }
 
+/* A typeable count field (Vendor Requirement's Planned/Actual inputs) keeps
+   its +/- buttons for a quick single-step nudge, but is a real <input
+   type="number"> the rest of the time -- the native up/down spinner this
+   browser default adds would just duplicate those buttons. */
+.kh-numinput::-webkit-outer-spin-button,
+.kh-numinput::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.kh-numinput {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Production planning: the column heads and the dish rows under them share one
    grid template, so a column cannot drift away from the heading that names it.
    Below 720px the heads go and the row stacks - four columns in a phone's

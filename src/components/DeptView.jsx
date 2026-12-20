@@ -611,6 +611,58 @@ function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual
   );
 }
 
+// A typeable count field for the Vendor Requirement panel below — a real
+// <input type="number"> at all times (no click-to-edit step first, unlike
+// ManpowerActualStepper's own number field) so a larger headcount can just
+// be typed instead of tapped out one "+" at a time, with the +/- buttons
+// kept alongside for a quick single-step nudge. `toneColor`/`toneBorder`
+// tint the input to match whichever Planned/Actual block it sits in.
+function VendorCountInput({label, value, onCommit, onReset, toneColor, toneBorder}) {
+  const hasValue = value!==undefined && value!==null;
+  const syncedStr = hasValue ? String(value) : "";
+  const [draft, setDraft] = useState(syncedStr);
+  const [focused, setFocused] = useState(false);
+  // Tracks the string `draft` was last synced from, so a blur with no real
+  // edit is a no-op instead of a round-trip write -- otherwise focusing the
+  // field, waiting (while a concurrent tablet commits a different value via
+  // realtime, which this skips resyncing into `draft` while focused so it
+  // doesn't clobber live typing), then blurring untouched would silently
+  // commit the stale pre-focus number over whatever just landed. Caught by
+  // adversarial review.
+  const lastSyncedRef = useRef(syncedStr);
+  useEffect(()=>{ if(!focused){ setDraft(syncedStr); lastSyncedRef.current = syncedStr; } }, [syncedStr, focused]);
+  const n = hasValue ? value : 0;
+  function commitDraft(raw){
+    const trimmed = raw.trim();
+    if (trimmed===lastSyncedRef.current) return;
+    if (trimmed==="") { onReset(); return; }
+    const parsed = Math.max(0, Math.round(+trimmed) || 0);
+    onCommit(parsed);
+    setDraft(String(parsed));
+  }
+  return (
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+      <span style={{fontFamily:K.fontBody,fontSize:9,fontWeight:700,color:K.textMuted,textTransform:"uppercase",letterSpacing:0.3}}>{label}</span>
+      <div style={{display:"flex",alignItems:"center",gap:5}}>
+        <button type="button" onClick={()=>{ if(!hasValue||n<=0) return; if(n<=1) onReset(); else onCommit(n-1); }}
+          disabled={!hasValue||n<=0} aria-label={`Decrease ${label}`}
+          style={{width:22,height:22,borderRadius:6,border:`1px solid ${K.line}`,background:K.surface,
+            color:hasValue&&n>0?K.textBody:K.textFaint,fontSize:13,fontWeight:700,cursor:hasValue&&n>0?"pointer":"default",flexShrink:0}}>−</button>
+        <input type="number" inputMode="numeric" min={0} className="kh-numinput" value={draft} placeholder="0" aria-label={label}
+          onFocus={()=>setFocused(true)}
+          onChange={e=>setDraft(e.target.value)}
+          onBlur={e=>{ setFocused(false); commitDraft(e.target.value); }}
+          onKeyDown={e=>{ if(e.key==="Enter") e.currentTarget.blur(); }}
+          style={{width:36,height:26,textAlign:"center",fontFamily:K.fontBody,fontSize:13.5,fontWeight:700,
+            color:toneColor,border:`1px solid ${toneBorder}`,borderRadius:6,background:K.surface,outline:"none"}} />
+        <button type="button" onClick={()=>onCommit(n+1)} aria-label={`Increase ${label}`}
+          style={{width:22,height:22,borderRadius:6,border:`1px solid ${K.line}`,background:K.surface,
+            color:K.textBody,fontSize:13,fontWeight:700,cursor:"pointer",flexShrink:0}}>+</button>
+      </div>
+    </div>
+  );
+}
+
 // Service Manpower Plan's "Vendor Requirement" — every outside vendor in
 // the master list (service_vendors, see Access Manager → Masters →
 // Service Manpower Baselines → Vendors) shown as a standing row, Planned
@@ -618,10 +670,10 @@ function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual
 // event just reads as zero/blank — committing any field for it upserts a
 // new row on the fly (see useVendorRequirementsTable's updateField), so
 // there's no separate "add vendor" step: every vendor is always here,
-// ready to fill in. Reuses ManpowerActualStepper for every number (Planned
-// included) — there's no computed baseline to fall back to for a vendor
-// pick the way the particular-level plan has, so Planned is exactly as
-// "pure manual, dash until set" as Actual already is.
+// ready to fill in. Uses VendorCountInput (above) for every number
+// (Planned included) — there's no computed baseline to fall back to for a
+// vendor pick the way the particular-level plan has, so Planned is exactly
+// as "pure manual, dash until set" as Actual already is.
 //
 // `onRemove` still matters even though every vendor is always shown: it's
 // the only way to delete the underlying event_vendor_requirements row once
@@ -631,61 +683,82 @@ function ManpowerChecklist({rows, actuals, totals, onCommitActual, onResetActual
 // deleted from the master list again). Only rendered once a row actually
 // exists, so an untouched vendor (nothing to clear) doesn't show it.
 function VendorRequirementPanel({vendors, reqsForEvent, onCommitField, onRemove, T2}) {
-  const rows = (vendors||[]).slice().sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(v=>({
+  const [search, setSearch] = useState("");
+  const allRows = (vendors||[]).slice().sort((a,b)=>(a.name||"").localeCompare(b.name||"")).map(v=>({
     vendor: v,
     hasRow: !!((reqsForEvent||{})[v.id]),
     ...( (reqsForEvent||{})[v.id] || {planned_waiter:0, planned_captain:0, actual_waiter:null, actual_captain:null} ),
   }));
-  const totals = rows.reduce((acc,r)=>{
+  const totals = allRows.reduce((acc,r)=>{
     acc.plannedWaiter += (+r.planned_waiter)||0;
     acc.plannedCaptain += (+r.planned_captain)||0;
     acc.actualWaiter += (+r.actual_waiter)||0;
     acc.actualCaptain += (+r.actual_captain)||0;
     return acc;
   }, {plannedWaiter:0, plannedCaptain:0, actualWaiter:0, actualCaptain:0});
+  const term = search.trim().toLowerCase();
+  const rows = term ? allRows.filter(r=>(r.vendor.name||"").toLowerCase().includes(term)) : allRows;
 
   return (
     <div style={{border:`1px solid ${K.line}`,borderRadius:K.rLg,background:K.surface,overflow:"hidden"}}>
-      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"7px 12px",borderBottom:`1px solid ${K.lineSoft}`,background:K.surfaceAlt,flexWrap:"wrap"}}>
-        <span style={{fontFamily:K.fontBody,fontSize:10,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.4}}>{T2("Vendor")}</span>
-        <span style={{fontFamily:K.fontBody,fontSize:10.5,color:K.textMuted}}>
-          {T2("Planned")} {totals.plannedWaiter}W · {totals.plannedCaptain}C &nbsp;·&nbsp; {T2("Actual")} {totals.actualWaiter}W · {totals.actualCaptain}C
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"10px 14px",borderBottom:`1px solid ${K.lineSoft}`,background:K.surfaceAlt,flexWrap:"wrap"}}>
+        <span style={{fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.4}}>{T2("Vendor")}</span>
+        <span style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted}}>
+          {T2("Planned")} <b style={{color:K.text,fontWeight:700}}>{totals.plannedWaiter}W · {totals.plannedCaptain}C</b> &nbsp;·&nbsp; {T2("Actual")} <b style={{color:K.text,fontWeight:700}}>{totals.actualWaiter}W · {totals.actualCaptain}C</b>
         </span>
       </div>
-      <div>
-        {rows.map((row,ri)=>{
+      <div style={{padding:"12px 12px 0"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,background:K.surface,border:`1px solid ${K.line}`,borderRadius:K.rSm,padding:"8px 12px",marginBottom:12}}>
+          <Icon name="search" size={15} color={K.textFaint}/>
+          <input type="text" value={search} onChange={e=>setSearch(e.target.value)} placeholder={T2("Search vendor…")}
+            style={{flex:1,minWidth:0,border:"none",outline:"none",background:"transparent",fontFamily:K.fontBody,fontSize:13,color:K.text}} />
+        </div>
+      </div>
+      <div style={{padding:"0 12px 12px"}}>
+        {rows.length===0&&(
+          <div style={{padding:"20px 12px",textAlign:"center",fontFamily:K.fontBody,fontSize:12.5,color:K.textFaint,fontStyle:"italic"}}>
+            {T2("No vendor matches")} “{search}”.
+          </div>
+        )}
+        {rows.map((row)=>{
           const vendor = row.vendor;
+          const initial = (vendor.name||"?").trim().charAt(0).toUpperCase();
           return (
-            <div key={vendor.id} style={{padding:"10px 12px",borderTop:ri?`1px solid ${K.lineSoft}`:"none",background:ri%2===1?K.surfaceAlt+"80":"transparent"}}>
-              <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:8,marginBottom:8}}>
-                <div style={{minWidth:0}}>
-                  <div style={{fontFamily:K.fontBody,fontSize:12.5,fontWeight:700,color:K.text}}>{vendor.name}</div>
-                  {vendor.contact_number&&<div style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted}}>📞 {vendor.contact_number}</div>}
+            <div key={vendor.id} style={{border:`1px solid ${K.line}`,borderRadius:K.rMd,background:K.surface,padding:"12px 14px",marginBottom:10,boxShadow:"0 1px 2px rgba(17,28,51,.05)"}}>
+              <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
+                <span style={{width:32,height:32,borderRadius:K.rSm,background:K.accentSoft,color:K.accent,display:"flex",alignItems:"center",justifyContent:"center",fontFamily:K.fontBody,fontWeight:700,fontSize:13.5,flexShrink:0}}>{initial}</span>
+                <div style={{minWidth:0,flex:1}}>
+                  <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.text}}>{vendor.name}</div>
+                  {vendor.contact_number&&<div style={{fontFamily:K.fontBody,fontSize:11,color:K.textMuted,marginTop:1}}>📞 {vendor.contact_number}</div>}
                 </div>
                 {row.hasRow&&(
                   <button type="button" onClick={()=>onRemove(vendor.id)} title={T2("Clear this vendor's counts for this function")} className="kh-tapmin"
                     style={{border:`1px solid ${K.line}`,borderRadius:999,background:K.surfaceAlt,color:K.textMuted,fontSize:11,padding:"4px 9px",flexShrink:0,whiteSpace:"nowrap"}}>{T2("Clear")}</button>
                 )}
               </div>
-              <div style={{display:"flex",gap:18,flexWrap:"wrap"}}>
-                <div>
-                  <div style={{fontFamily:K.fontBody,fontSize:9.5,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.3,marginBottom:4}}>{T2("Planned")}</div>
-                  <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
-                    <ManpowerActualStepper label={T2("Waiter")} value={row.planned_waiter}
+              <div style={{display:"flex",gap:0}}>
+                <div style={{flex:1,borderRadius:K.rSm,background:K.accentSoft,padding:"9px 12px"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:5,fontFamily:K.fontBody,fontSize:10,fontWeight:700,color:K.accent,textTransform:"uppercase",letterSpacing:0.4,marginBottom:8}}>
+                    <span style={{width:6,height:6,borderRadius:999,background:K.accent}}/>{T2("Planned")}
+                  </div>
+                  <div style={{display:"flex",gap:16}}>
+                    <VendorCountInput label={T2("Waiter")} value={row.planned_waiter} toneColor={K.accent} toneBorder={K.accentBorder}
                       onCommit={(n)=>onCommitField(vendor.id,'planned_waiter',n)}
                       onReset={()=>onCommitField(vendor.id,'planned_waiter',0)} />
-                    <ManpowerActualStepper label={T2("Captain")} value={row.planned_captain}
+                    <VendorCountInput label={T2("Captain")} value={row.planned_captain} toneColor={K.accent} toneBorder={K.accentBorder}
                       onCommit={(n)=>onCommitField(vendor.id,'planned_captain',n)}
                       onReset={()=>onCommitField(vendor.id,'planned_captain',0)} />
                   </div>
                 </div>
-                <div>
-                  <div style={{fontFamily:K.fontBody,fontSize:9.5,fontWeight:700,color:K.textFaint,textTransform:"uppercase",letterSpacing:0.3,marginBottom:4}}>{T2("Actual")}</div>
-                  <div style={{display:"flex",gap:14,flexWrap:"wrap"}}>
-                    <ManpowerActualStepper label={T2("Waiter")} value={row.actual_waiter}
+                <div style={{flex:1,borderRadius:K.rSm,background:K.tealBg,padding:"9px 12px",marginLeft:12}}>
+                  <div style={{display:"flex",alignItems:"center",gap:5,fontFamily:K.fontBody,fontSize:10,fontWeight:700,color:K.teal,textTransform:"uppercase",letterSpacing:0.4,marginBottom:8}}>
+                    <span style={{width:6,height:6,borderRadius:999,background:K.teal}}/>{T2("Actual")}
+                  </div>
+                  <div style={{display:"flex",gap:16}}>
+                    <VendorCountInput label={T2("Waiter")} value={row.actual_waiter} toneColor={K.teal} toneBorder={K.tealBorder}
                       onCommit={(n)=>onCommitField(vendor.id,'actual_waiter',n)}
                       onReset={()=>onCommitField(vendor.id,'actual_waiter',null)} />
-                    <ManpowerActualStepper label={T2("Captain")} value={row.actual_captain}
+                    <VendorCountInput label={T2("Captain")} value={row.actual_captain} toneColor={K.teal} toneBorder={K.tealBorder}
                       onCommit={(n)=>onCommitField(vendor.id,'actual_captain',n)}
                       onReset={()=>onCommitField(vendor.id,'actual_captain',null)} />
                   </div>
