@@ -65,6 +65,7 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = 
   var [vendorsErr, setVendorsErr] = React.useState("");
   var [newVendorName, setNewVendorName] = React.useState("");
   var [newVendorContact, setNewVendorContact] = React.useState("");
+  var [editingVendorId, setEditingVendorId] = React.useState(null);
 
   React.useEffect(function () {
     if (!open) return;
@@ -143,14 +144,18 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = 
     });
   }
 
+  // Returns whether the user actually confirmed the delete (not whether it
+  // succeeded — that part is async) so callers can tell a real delete apart
+  // from a cancelled confirm, e.g. to avoid exiting edit mode on cancel.
   function deleteVendor(id) {
     var v = vendors.filter(function (x) { return x.id === id; })[0];
-    if (!v) return;
-    if (!window.confirm(PT("Delete vendor \"") + v.name + "\"?")) return;
+    if (!v) return false;
+    if (!window.confirm(PT("Delete vendor \"") + v.name + "\"?")) return false;
     supabase.from("service_vendors").delete().eq("id", id).then(function (res) {
       if (res.error) { alert(PT("Could not delete: ") + res.error.message); return; }
       setVendors(function (cur) { return cur.filter(function (x) { return x.id !== id; }); });
     });
+    return true;
   }
 
   var active = rowsByProfile[activeProfile];
@@ -309,19 +314,35 @@ export function ServiceManpowerBaselineConfig({ open, onClose, lang, embedded = 
                 <div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 14 }}>
                     {vendors.map(function (v) {
+                      var isEditing = editingVendorId === v.id;
                       return (
                         <div key={v.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, background: C.bg, border: "1px solid " + C.border, borderRadius: 10, padding: "8px 10px" }}>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 1, flex: 1, minWidth: 160 }}>
-                            <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Vendor name")}</span>
-                            <input value={v.name || ""} onChange={function (e) { setVendorField(v.id, "name", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
-                              style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
-                          </div>
-                          <div style={{ display: "flex", flexDirection: "column", gap: 1, width: 170 }}>
-                            <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Contact number")}</span>
-                            <input value={v.contact_number || ""} onChange={function (e) { setVendorField(v.id, "contact_number", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
-                              style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
-                          </div>
-                          <button onClick={function () { deleteVendor(v.id); }} title={PT("Delete vendor")} style={{ marginLeft: "auto", border: "none", background: "transparent", color: C.faint, cursor: "pointer", fontSize: 13, padding: "6px 8px" }}>✕</button>
+                          {isEditing ? (
+                            <React.Fragment>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 1, flex: 1, minWidth: 160 }}>
+                                <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Vendor name")}</span>
+                                <input value={v.name || ""} autoFocus onChange={function (e) { setVendorField(v.id, "name", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
+                                  style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
+                              </div>
+                              <div style={{ display: "flex", flexDirection: "column", gap: 1, width: 170 }}>
+                                <span style={{ fontSize: 9, color: C.faint, textTransform: "uppercase", letterSpacing: .3 }}>{PT("Contact number")}</span>
+                                <input value={v.contact_number || ""} onChange={function (e) { setVendorField(v.id, "contact_number", e.target.value); }} onBlur={function () { commitVendor(v.id); }}
+                                  style={{ border: "1px solid " + C.border, borderRadius: 6, background: C.surface, fontSize: 12, color: C.text, padding: "5px 6px", width: "100%", boxSizing: "border-box" }} />
+                              </div>
+                              <button onClick={function () { setEditingVendorId(null); }}
+                                style={{ marginLeft: "auto", padding: "6px 12px", borderRadius: 8, background: C.goldBg, border: "1px solid " + C.goldBorder, color: C.gold, fontSize: 11, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>✓ {PT("Done")}</button>
+                            </React.Fragment>
+                          ) : (
+                            <React.Fragment>
+                              <div style={{ flex: 1, minWidth: 160 }}>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, color: C.text }}>{v.name || PT("(unnamed vendor)")}</div>
+                                {v.contact_number && <div style={{ fontSize: 11, color: C.muted }}>📞 {v.contact_number}</div>}
+                              </div>
+                              <button onClick={function () { setEditingVendorId(v.id); }}
+                                style={{ marginLeft: "auto", padding: "6px 12px", borderRadius: 8, background: C.goldBg, border: "1px solid " + C.goldBorder, color: C.gold, fontSize: 11, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>✏️ {PT("Edit")}</button>
+                            </React.Fragment>
+                          )}
+                          <button onClick={function () { if (deleteVendor(v.id) && isEditing) setEditingVendorId(null); }} title={PT("Delete vendor")} style={{ border: "none", background: "transparent", color: C.faint, cursor: "pointer", fontSize: 13, padding: "6px 8px" }}>✕</button>
                         </div>
                       );
                     })}
