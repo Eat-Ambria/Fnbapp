@@ -766,6 +766,17 @@ Deno.serve(async (req) => {
     );
     console.log(`Catering contracts fetched: ${cateringRows.length} rows${cateringTruncated ? " (TRUNCATED -- hit MAX_PAGES)" : ""}`);
     const fetchTruncated = venueTruncated || cateringTruncated;
+    // 2026-12-20 incident: LMS went into a degraded state where it returned
+    // HTTP 200 with an empty body (0 venue rows, 0 catering rows) instead of
+    // an error -- lmsPost only throws on a non-2xx response, so this sailed
+    // straight through as a normal, successful, non-truncated run. With
+    // finalEvents effectively empty, the cleanup pass further down saw every
+    // currently-active LMS event as "missing from this fetch" and flagged 72
+    // real, live functions as possibly-cancelled in one run, which 8046a91
+    // then hid from Booked Functions/Dashboard entirely. fetchedTotal feeds
+    // the suspiciouslyLowFetch guard below, which blocks that same cleanup
+    // pass the same way fetchTruncated already does.
+    const fetchedTotal = venueRows.length + cateringRows.length;
 
     // ── Transform all rows to FnB events ──
     const allEvents: any[] = [];
@@ -1175,6 +1186,17 @@ Deno.serve(async (req) => {
       .like("id", "LMS-%")
       .or("is_deleted.is.null,is_deleted.eq.false");
 
+    // MIN_SANE_FETCH_ROWS is well below a normal run's combined row count
+    // (~1000) -- an absolute floor catches the 2026-12-20 empty-body case
+    // outright; the relative check catches a smaller-but-still-degraded
+    // response when there's a large existing base of active events to
+    // compare against (so a genuinely quiet period with few existing events
+    // doesn't trip it).
+    const MIN_SANE_FETCH_ROWS = 20;
+    const existingLmsCount = (existingLms || []).length;
+    const suspiciouslyLowFetch = fetchedTotal < MIN_SANE_FETCH_ROWS ||
+      (existingLmsCount > MIN_SANE_FETCH_ROWS && fetchedTotal < existingLmsCount * 0.25);
+
     // 2026-11-14: this auto-delete pass is PERMANENTLY DISABLED after today's
     // incident. "Missing from this one fetch" has now been proven unsafe to
     // treat as "cancelled in LMS" THREE separate times in the same day, for
@@ -1206,7 +1228,7 @@ Deno.serve(async (req) => {
       // deleting live data. First-detected time is preserved across runs
       // (only rows not already flagged get written) so the badge says how
       // long this has actually been missing, not just "as of the last run".
-      if (!fetchTruncated) {
+      if (!fetchTruncated && !suspiciouslyLowFetch) {
         const { data: alreadyFlagged } = await sb
           .from("events")
           .select("id")
@@ -1226,8 +1248,10 @@ Deno.serve(async (req) => {
           if (flagErr) console.error("Flag missing-from-LMS error:", flagErr);
           else console.log(`Flagged ${toFlag.length} event(s) as missing-from-LMS (possibly cancelled): ${toFlag.join(", ")}`);
         }
-      } else {
+      } else if (fetchTruncated) {
         console.warn("Fetch was truncated this run -- skipping missing-from-LMS flagging entirely (see comment above).");
+      } else {
+        console.warn(`Fetch returned suspiciously few rows this run (${fetchedTotal} total vs ${existingLmsCount} currently active in this window) -- treating LMS as down/degraded and skipping missing-from-LMS flagging entirely (see 2026-12-20 incident comment above).`);
       }
     }
 
@@ -1238,6 +1262,8 @@ Deno.serve(async (req) => {
     // for something that, with MAX_PAGES raised, should be rare.
     const truncationWarning = fetchTruncated
       ? `WARNING: LMS fetch hit MAX_PAGES (${MAX_PAGES} pages / ${MAX_PAGES * PAGE_SIZE} rows) -- some contracts may not have been seen this run.`
+      : suspiciouslyLowFetch
+      ? `WARNING: LMS fetch returned suspiciously few rows (${fetchedTotal} total vs ${existingLmsCount} currently active) -- treated as LMS down/degraded, missing-from-LMS flagging skipped this run.`
       : (toDelete.length > 0 ? `${toDelete.length} event(s) missing from this fetch -- NOT auto-deleted (disabled). Review: ${toDelete.join(", ")}` : null);
     if (logId) {
       await sb.from("lms_sync_log").update({
@@ -1261,6 +1287,7 @@ Deno.serve(async (req) => {
       events_deleted: deleted,
       events_renamed: renamedCount,
       truncated: fetchTruncated,
+      suspiciously_low_fetch: suspiciouslyLowFetch,
       sync_window: `${fromDate} → ${uptoDate}`,
     };
     console.log("LMS Sync complete:", result);
