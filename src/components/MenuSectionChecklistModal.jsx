@@ -45,7 +45,7 @@ export function MenuSectionChecklistModal({ open, onClose, event, onPrint, lang 
           {loading && <div style={{ fontSize: 12, color: K.textMuted, fontStyle: "italic" }}>{PT("Loading…")}</div>}
           {!loading && err && <div style={{ fontSize: 12, color: "#B42318", background: "#FEF3F2", border: "1px solid #FDA29B", borderRadius: 8, padding: "10px 12px" }}>{PT("Could not load: ")}{err}</div>}
           {!loading && !err && MENU_CATEGORIES.map(function (cat) {
-            var dishes = byCategory[cat.key] || [];
+            var groups = byCategory[cat.key] || [];
             var rem = reminders[cat.key] || [];
             return (
               // flexShrink:0 — the parent column (below) is flex +
@@ -62,10 +62,19 @@ export function MenuSectionChecklistModal({ open, onClose, event, onPrint, lang 
                 <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
                   <div>
                     <div style={{ fontSize: 10, fontWeight: 700, color: K.textFaint, textTransform: "uppercase", letterSpacing: .4, marginBottom: 4 }}>{PT("On the menu")}</div>
-                    {dishes.length === 0 ? (
+                    {groups.length === 0 ? (
                       <div style={{ fontSize: 11.5, color: K.textFaint, fontStyle: "italic" }}>{PT("Nothing on this function's menu for this section.")}</div>
                     ) : (
-                      <div style={{ fontSize: 12, color: K.text, lineHeight: 1.6 }}>{dishes.join(" · ")}</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        {groups.map(function (g) {
+                          return (
+                            <div key={g.sectionId}>
+                              <div style={{ fontSize: 10, fontWeight: 700, color: K.textMuted, textTransform: "uppercase", letterSpacing: .3, marginBottom: 2 }}>{PT(g.label)}</div>
+                              <div style={{ fontSize: 12, color: K.text, lineHeight: 1.6 }}>{g.dishes.join(" · ")}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                   <div>

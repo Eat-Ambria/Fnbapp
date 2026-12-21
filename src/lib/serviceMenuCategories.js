@@ -32,29 +32,50 @@ export function topSectionIdFor(sectionId, sectionsById) {
   return cur;
 }
 
-// { [categoryKey]: [dishName, ...] }, every entry's dish list deduped and
-// alphabetical. A dish shows up under every category any of its sections
-// maps to (matching this codebase's established ANY-membership philosophy
-// — see dishSections.js's sectionIdsFor — rather than picking just one).
+// { [categoryKey]: [{sectionId, label, sortOrder, dishes:[dishName,...]}, ...] }
+// — each category's menu sub-grouped by the dish's own (real, possibly-sub)
+// catalogue section, the same "group the function's dishes by their menu
+// section" presentation Day Sheet uses (src/components/DayDishSheetPrint.jsx),
+// rather than one flat alphabetical list. A dish shows up under every
+// section (and, transitively, every category) any of its sections maps to
+// (matching this codebase's established ANY-membership philosophy — see
+// dishSections.js's sectionIdsFor — rather than picking just one). Groups
+// are sorted by the section's own sort_order (ties broken by label); each
+// group's own dish list stays deduped and alphabetical.
+// `sectionsById` is { [id]: {id, name, sort_order, parent_section_id} }.
 // `categoryMapBySection` is { [sectionId]: categoryKey }, keyed by
-// TOP-level section id (subsections are resolved via topSectionIdFor
-// before the lookup, so the map itself never needs a subsection's id).
+// TOP-level section id (subsections are resolved via topSectionIdFor before
+// the category lookup, so the map itself never needs a subsection's id —
+// but the GROUP a dish lands in is still its own, real section, not the
+// rolled-up top one, so e.g. "Hyderabadi Cuisine" and "Oriental" stay
+// distinct groups under a shared "Main Course" category).
 export function computeMenuByCategory(dishNames, dishSectionsMap, sectionsById, categoryMapBySection) {
   var byCat = {};
-  MENU_CATEGORIES.forEach(function (c) { byCat[c.key] = {}; });
+  MENU_CATEGORIES.forEach(function (c) { byCat[c.key] = {}; }); // byCat[catKey][sectionId] = {dishName: true, ...}
   (dishNames || []).forEach(function (name) {
     var rows = (dishSectionsMap && dishSectionsMap[name]) || [];
-    var catsForDish = {};
     rows.forEach(function (r) {
       var topId = topSectionIdFor(r.section_id, sectionsById || {});
       var cat = categoryMapBySection && categoryMapBySection[topId];
-      if (cat && byCat[cat]) catsForDish[cat] = true;
+      if (!cat || !byCat[cat]) return;
+      var bucket = byCat[cat];
+      bucket[r.section_id] = bucket[r.section_id] || {};
+      bucket[r.section_id][name] = true;
     });
-    Object.keys(catsForDish).forEach(function (cat) { byCat[cat][name] = true; });
   });
   var out = {};
   Object.keys(byCat).forEach(function (cat) {
-    out[cat] = Object.keys(byCat[cat]).sort(function (a, b) { return a.localeCompare(b); });
+    var groups = Object.keys(byCat[cat]).map(function (sectionId) {
+      var sec = (sectionsById && sectionsById[sectionId]) || {};
+      return {
+        sectionId: sectionId,
+        label: sec.name || 'Other',
+        sortOrder: sec.sort_order == null ? 9999 : sec.sort_order,
+        dishes: Object.keys(byCat[cat][sectionId]).sort(function (a, b) { return a.localeCompare(b); }),
+      };
+    });
+    groups.sort(function (a, b) { return a.sortOrder - b.sortOrder || a.label.localeCompare(b.label); });
+    out[cat] = groups;
   });
   return out;
 }

@@ -45,7 +45,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
           return <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#777", fontStyle: "italic" }}>{PT("Nothing to print yet — no menu items or reminders for any section.")}</div>;
         }
         return printable.map(function (cat) {
-          var dishes = byCategory[cat.key] || [];
+          var groups = byCategory[cat.key] || [];
           var rem = reminders[cat.key] || [];
           return (
           <div key={cat.key} className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
@@ -59,12 +59,21 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
 
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 6 }}>{PT("On the menu")}</div>
-              {dishes.length === 0 ? (
+              {groups.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("Nothing on this function's menu for this section.")}</div>
               ) : (
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.5, columnCount: 3, columnGap: 20, WebkitColumnCount: 3, WebkitColumnGap: 20 }}>
-                  {dishes.map(function (d) { return <li key={d} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid" }}>{d}</li>; })}
-                </ul>
+                <div style={{ columnCount: 2, columnGap: 24, WebkitColumnCount: 2, WebkitColumnGap: 24 }}>
+                  {groups.map(function (g) {
+                    return (
+                      <div key={g.sectionId} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", marginBottom: 12 }}>
+                        <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .4, color: "#333", borderBottom: "1px solid #999", paddingBottom: 2, marginBottom: 4 }}>{PT(g.label)}</div>
+                        <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.5 }}>
+                          {g.dishes.map(function (d) { return <li key={d}>{d}</li>; })}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
 

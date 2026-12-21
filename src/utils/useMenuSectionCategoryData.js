@@ -30,7 +30,7 @@ export function useMenuSectionCategoryData(event) {
     setErr("");
     Promise.all([
       supabase.from("event_items").select("dish_name").eq("event_id", event.id),
-      supabase.from("dish_catalogue_sections").select("id, parent_section_id"),
+      supabase.from("dish_catalogue_sections").select("id, name, parent_section_id, sort_order"),
       supabase.from("service_menu_category_map").select("section_id, category_key"),
       supabase.from("service_menu_category_checklist").select("category_key, label, sort_order").order("sort_order"),
     ]).then(function (res) {
