@@ -464,6 +464,7 @@ const HI = {
   "Pre-Dining Live":"प्री-डाइनिंग लाइव",
   "Beverages (Hot & Cold)":"बेवरेजेस (गरम और ठंडे)",
   "Main Course":"मुख्य भोजन",
+  "Rotation":"राउंड",
   "Special":"विशेष",
   "Yesterday":"कल",
   "This Week":"इस सप्ताह",

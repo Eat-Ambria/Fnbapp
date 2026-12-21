@@ -12,6 +12,14 @@ import { dishLabel } from "../data/recipeData.js";
 import { MENU_CATEGORIES } from "../lib/serviceMenuCategories.js";
 import { useMenuSectionCategoryData, buildHeaderInfo } from "../utils/useMenuSectionCategoryData.js";
 
+// Pass Around Snacks is the one category whose own print page is a hand-
+// filled paper form, not a read-only list — see PassAroundRotationTable's
+// own comment for why. ROTATION_COUNT is a fixed print-form width (not an
+// admin setting): 10 columns is the most that still leaves real room for
+// both long dish names and a pen-sized tick box on an A4 portrait page.
+var PASS_AROUND_KEY = 'pass_around_snacks';
+var ROTATION_COUNT = 10;
+
 // events.date is a plain "YYYY-MM-DD" string — formatted the same way
 // DayDishSheetPrint.jsx's own prettyDate does, minus the weekday (this is a
 // small header subtitle, not a full day-sheet date line).
@@ -61,6 +69,64 @@ function HeaderInfoBox({ info, PT }) {
   );
 }
 
+// Pass Around Snacks' own print page: NOT a read-only summary like every
+// other category — a blank hand-filled tally sheet a service captain
+// carries on the floor and ticks (in pen) as each tray does another lap of
+// the guests, so Ambria can later see how many rounds of each snack a real
+// event actually used. Rows are the SAME section-grouped dishes the normal
+// "On the menu" list already shows (byCategory[cat.key]'s own groups/order —
+// not re-derived here); the only new content is a fixed grid of blank,
+// bordered cells, one column per rotation number. Never a checkbox input or
+// a ☐ glyph — there is no on-screen interaction here, only a printed box
+// meant for a pen.
+function PassAroundRotationTable({ groups, PT, printLang }) {
+  var rots = [];
+  for (var i = 1; i <= ROTATION_COUNT; i++) rots.push(i);
+  var cellStyle = { border: "1px solid #000" };
+  var thStyle = { border: "1px solid #000", padding: "5px 6px", background: "#F0EEE7", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3 };
+  return (
+    <table className="mscp-rot-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
+      <colgroup>
+        <col style={{ width: "38%" }} />
+        {rots.map(function (n) { return <col key={n} style={{ width: (62 / ROTATION_COUNT) + "%" }} />; })}
+      </colgroup>
+      <thead>
+        <tr>
+          <th rowSpan={2} style={Object.assign({}, thStyle, { textAlign: "left", verticalAlign: "bottom", padding: "5px 10px" })}>{PT("Item")}</th>
+          <th colSpan={ROTATION_COUNT} style={Object.assign({}, thStyle, { textAlign: "left", padding: "5px 10px" })}>{PT("Rotation")} →</th>
+        </tr>
+        <tr>
+          {rots.map(function (n) { return <th key={n} style={Object.assign({}, thStyle, { textAlign: "center", fontSize: 12 })}>{n}</th>; })}
+        </tr>
+      </thead>
+      {groups.map(function (g) {
+        return (
+          <tbody key={g.sectionId}>
+            <tr>
+              <td colSpan={ROTATION_COUNT + 1} style={Object.assign({}, cellStyle, { borderTop: "1.5px solid #000", background: "#F0EEE7", padding: "5px 10px" })}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3 }}>
+                    {PT(g.label)} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {g.dishes.length}</span>
+                  </span>
+                  {g.hasTime && <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {g.time}</span>}
+                </div>
+              </td>
+            </tr>
+            {g.dishes.map(function (d) {
+              return (
+                <tr key={d}>
+                  <td style={Object.assign({}, cellStyle, { height: 32, padding: "4px 10px", fontSize: 14, lineHeight: 1.3, wordBreak: "break-word" })}>{dishLabel(d, printLang)}</td>
+                  {rots.map(function (n) { return <td key={n} style={cellStyle} />; })}
+                </tr>
+              );
+            })}
+          </tbody>
+        );
+      })}
+    </table>
+  );
+}
+
 export function MenuSectionChecklistPrint({ event, onClose, lang }) {
   // The app chrome (Close/Print, the title bar) follows whichever language
   // the screen that opened this is already in; the PRINTED page content is a
@@ -77,7 +143,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
 
   return createPortal(
     <div className="mscp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .mscp-print-root, .mscp-print-root * { visibility: visible !important; } .mscp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mscp-no-print { display: none !important; } .mscp-page + .mscp-page { page-break-before: always; } }"}</style>
+      <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .mscp-print-root, .mscp-print-root * { visibility: visible !important; } .mscp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mscp-no-print { display: none !important; } .mscp-page + .mscp-page { page-break-before: always; } table.mscp-rot-table { page-break-inside: auto; } table.mscp-rot-table thead { display: table-header-group; } table.mscp-rot-table tr { page-break-inside: avoid; break-inside: avoid; } table.mscp-rot-table tbody { break-inside: avoid; } }"}</style>
       <div className="mscp-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{T2("Menu by Section")} — {event.guest || event.name}</div>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden" }}>
@@ -132,6 +198,8 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("On the menu")}</div>
               {groups.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("Nothing on this function's menu for this section.")}</div>
+              ) : cat.key === PASS_AROUND_KEY ? (
+                <PassAroundRotationTable groups={groups} PT={PT} printLang={printLang} />
               ) : (
                 <div style={{ columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
                   {groups.map(function (g) {
