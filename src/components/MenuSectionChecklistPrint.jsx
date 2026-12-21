@@ -38,19 +38,21 @@ function prettyDate(d) {
 // thing for a server to get wrong. Any cell whose value is empty (no
 // sub-venue on record, no session on this contract, ...) is dropped rather
 // than printed as "—"/"N/A".
-function HeaderInfoBox({ info, PT }) {
+function HeaderInfoBox({ info, PT, date }) {
   // Sub-Venue/Venue/Session are real admin-entered names/labels, not just
   // translator-chrome strings — translations.js already carries Hindi forms
   // for every real venue, sub-venue and session value this app uses
   // (same PT(venue)/PT(session) convention DayDishSheetPrint.jsx's own
   // sessionLabelFor call site uses), so these go through PT() too, not just
-  // the cell LABELS. Pax is a plain number and the Live By/Function time is
-  // a clock string ("7:00 PM") — neither is ever translated anywhere in this
-  // app, so both stay as-is.
+  // the cell LABELS. Pax is a plain number, `date` is already a formatted
+  // "21 Dec 2026"-style string (see prettyDate's own call site), and the
+  // Live By/Function time is a clock string ("7:00 PM") — none of these
+  // three are ever translated anywhere in this app, so all stay as-is.
   var cellsRaw = [
     { label: "Sub-Venue", value: PT(info.subVenue), wide: true },
     { label: "Venue", value: PT(info.venue) },
     { label: "Session", value: PT(info.session) },
+    { label: "Date", value: date },
     { label: "Pax", value: info.pax },
     { label: info.liveByLabel, value: info.liveByValue },
   ].filter(function (c) { return c.value; });
@@ -186,13 +188,15 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
           <div key={cat.key} className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 14 }}>
               <div style={{ fontSize: 30, fontWeight: 700 }}>{PT(cat.label)}</div>
-              <div style={{ textAlign: "right", fontSize: 11.5, color: "#444" }}>
-                <div style={{ fontWeight: 700 }}>{event.guest || event.name}</div>
-                <div style={{ marginTop: 2 }}>{PT(event.venue)}{event.date ? " · " + prettyDate(event.date) : ""}</div>
-              </div>
+              {/* Venue + date now live as their own cells in the info grid
+                  below (Venue already did; Date is new) — repeating them
+                  here was pure duplication. Dropping that line frees this
+                  corner for just the guest name, enlarged so a service
+                  captain recognizes the function at a glance. */}
+              <div style={{ textAlign: "right", fontSize: 20, fontWeight: 700, color: "#000" }}>{event.guest || event.name}</div>
             </div>
 
-            <HeaderInfoBox info={info} PT={PT} />
+            <HeaderInfoBox info={info} PT={PT} date={event.date ? prettyDate(event.date) : ''} />
 
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("On the menu")}</div>
