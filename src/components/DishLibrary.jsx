@@ -8,7 +8,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { C } from '../data/constants.js';
 import { K, TONES, type as KT } from '../utils/theme.js';
-import { Icon, KModal } from './KitchenUI.jsx';
+import { Icon, KModal, KSheet } from './KitchenUI.jsx';
+import { useIsMobile } from '../utils/useIsMobile.js';
 import { T } from '../data/translations.js';
 import DishSectionsEditor from './DishSectionsEditor.jsx';
 import {
@@ -1128,7 +1129,7 @@ function DishLibrary(props) {
   function segItem(key, active, label, count, toneKey, tip, onClick, isLast) {
     var t = DL_TONE[toneKey] || DL_TONE.idle;
     return (
-      <button key={key} onClick={onClick} title={tip} className={active ? '' : 'dl-seg-idle'}
+      <button key={key} onClick={onClick} title={tip} className={active ? ('dl-seg-on' + (toneKey === 'all' ? ' dl-seg-all' : '')) : 'dl-seg-idle'}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, height: 38, padding: '0 13px',
           fontFamily: K.fontBody, fontSize: 12.5, fontWeight: active ? 800 : 600, lineHeight: 1,
@@ -1141,9 +1142,10 @@ function DishLibrary(props) {
       </button>
     );
   }
-  function segGroup(key, items) {
+  // label: shown above the group on a phone only (data-label + ::before).
+  function segGroup(key, items, label) {
     return (
-      <div key={key} className="dl-seg-group" style={{ display: 'inline-flex', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: '#FFFFFF', overflow: 'hidden', boxShadow: '0 1px 2px rgba(17,28,51,.05)', flexShrink: 0 }}>
+      <div key={key} className="dl-seg-group" data-label={label} style={{ display: 'inline-flex', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: '#FFFFFF', overflow: 'hidden', boxShadow: '0 1px 2px rgba(17,28,51,.05)', flexShrink: 0 }}>
         {items}
       </div>
     );
@@ -1160,7 +1162,7 @@ function DishLibrary(props) {
   function summaryTile(icon, toneKey, label, value, pct, hint) {
     var t = TONES[toneKey];
     return (
-      <div className="kh-lift" style={{ display: 'flex', alignItems: 'center', gap: 14, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, padding: '16px 18px', boxShadow: K.shadowCard, minWidth: 0 }}>
+      <div className="kh-lift dl-sumtile" style={{ display: 'flex', alignItems: 'center', gap: 14, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, padding: '16px 18px', boxShadow: K.shadowCard, minWidth: 0 }}>
         <span style={{ width: 40, height: 40, borderRadius: K.rMd, background: t.bg, color: t.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
           <Icon name={icon} size={19} strokeWidth={1.9} />
         </span>
@@ -1182,7 +1184,14 @@ function DishLibrary(props) {
   // How many of the 5 filter groups (behind the "Filters" toggle) are off
   // their default — drives the toggle button's badge/highlight so a closed
   // panel doesn't silently hide an active filter from view.
+  // Phone (<=640px): the filter panel opens as a bottom sheet (KSheet) instead
+  // of pushing the list down; KSheet renders it inline, unchanged, above that.
+  var isPhone = useIsMobile(640);
+  // On a phone the "show retired dishes" eye lives inside the filter sheet, so
+  // the Filters button's badge/highlight counts it too. Laptop: isPhone is
+  // false, so this equals activeFilterCount and nothing there changes.
   var activeFilterCount = (filter !== 'all' ? 1 : 0) + (usageFilter !== 'all' ? 1 : 0) + (sectionFilter !== 'all' ? 1 : 0) + (sopTagFilter !== 'all' ? 1 : 0) + (dietFilter !== 'all' ? 1 : 0);
+  var filterBadgeCount = activeFilterCount + (isPhone && showRetired ? 1 : 0);
 
   // ── RENDER ───────────────────────────────────────────────────────
 
@@ -1192,7 +1201,7 @@ function DishLibrary(props) {
           state (selected, retired) stay inline; plain rows hover via class. */}
       <style>{
         '.dl-row{transition:background .12s ease}' +
-        '.dl-row:hover{background:' + K.brandBg + ' !important}' +
+        '@media (hover:hover){.dl-row:hover{background:' + K.brandBg + ' !important}}' +
         '.dl-chip{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
         '.dl-chip:hover{filter:brightness(.93);transform:translateY(-1px);box-shadow:0 5px 14px rgba(17,28,51,.16) !important}' +
         '.dl-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
@@ -1211,11 +1220,114 @@ function DishLibrary(props) {
         '.dl-menu-item.dl-menu-danger:hover,.dl-menu-item.dl-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
         '.dl-menu-item.dl-menu-ok:hover,.dl-menu-item.dl-menu-ok:focus-visible{background:' + K.okBorder + ' !important;color:' + K.ok + ' !important}' +
         '.dl-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
-        '.dl-scroll::-webkit-scrollbar{width:8px}.dl-scroll::-webkit-scrollbar-thumb{background:' + K.lineStrong + ';border-radius:8px}'
+        '.dl-scroll::-webkit-scrollbar{width:8px}.dl-scroll::-webkit-scrollbar-thumb{background:' + K.lineStrong + ';border-radius:8px}' +
+        // PHONE (<=640px) - layout only. The 7-column table squeezed the Dish
+        //    column to zero width on a phone (names vanished, Hindi broke one letter
+        //    per line), so each row becomes a card: name on top, Hindi under it, then
+        //    status, sections and packages each on their own labelled line. Every
+        //    control is the same element as on desktop; nothing is hidden except the
+        //    column headings, which the per-line labels replace. Inline styles are
+        //    overridden, hence !important.
+        '@media (max-width:640px){' +
+        '.dl-intro{display:none !important}' +
+        // All dishes / Sections toggle sits on the right (asked for).
+        '.dl-viewtabs{display:flex !important;width:max-content;margin-left:auto}' +
+        // Summary: the four tiles become one card - "Total dishes" as a header
+        //    line, then a bar showing the SOP / Inventory / Unmapped share, then
+        //    those three as a stat strip (number + % on top, label under it,
+        //    hairline dividers). Grid `order` puts the bar (last in the DOM)
+        //    between them. Icons and the one-line hints are hidden here only;
+        //    the laptop tiles keep both.
+        '.dl-sum{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:0 !important;margin-bottom:14px !important;padding:14px 2px;background:' + K.surface + ';border:1px solid ' + K.line + ';border-radius:16px;box-shadow:' + K.shadowCard + '}' +
+        '.dl-sumtile{order:2;display:block !important;padding:0 12px !important;background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}' +
+        '.dl-sumtile:nth-child(n+3){border-left:1px solid ' + K.line + ' !important}' +
+        '.dl-sumtile > span:first-child{display:none !important}' +
+        '.dl-sumtile > div{display:flex;flex-direction:column}' +
+        '.dl-sumtile > div > div:nth-child(1){order:2;margin-top:6px;font-size:10px !important;line-height:1.25 !important;letter-spacing:.04em !important}' +
+        '.dl-sumtile > div > div:nth-child(2){order:1;margin-top:0 !important;gap:4px !important;white-space:nowrap}' +
+        '.dl-sumtile > div > div:nth-child(2) > span:first-child{font-size:22px !important;line-height:1 !important;letter-spacing:-.02em}' +
+        '.dl-sumtile > div > div:nth-child(2) > span:nth-child(2){font-size:11px !important}' +
+        '.dl-sumtile > div > div:nth-child(3){display:none !important}' +
+        '.dl-sumtile:first-child{order:0;grid-column:1/-1}' +
+        '.dl-sumtile:first-child > div{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px}' +
+        '.dl-sumtile:first-child > div > div:nth-child(1){order:0;margin-top:0;font-size:11px !important}' +
+        '.dl-sumtile:first-child > div > div:nth-child(2) > span:first-child{font-size:24px !important}' +
+        '.dl-sumbar{order:1;display:flex !important;grid-column:1/-1;gap:2px;height:6px;margin:11px 12px 14px;border-radius:99px;overflow:hidden;background:' + K.tabBarBg + '}' +
+        '.dl-sumbar > span{display:block;height:100%}' +
+        '.dl-tb{gap:8px !important;margin-bottom:16px !important}' +
+        // Search, Filters and the retired-dishes eye share one line: Filters is a
+        // round icon button here (label + chevron hidden, aria-label kept), with
+        // the active-filter count as a corner badge.
+        '.dl-tb-search{flex:1 1 0 !important;min-width:0 !important}' +
+        '.dl-tb-filter{flex:0 0 42px !important;width:42px;padding:0 !important;justify-content:center !important;border-radius:50% !important;position:relative;overflow:visible}' +
+        '.dl-tb-filter-l,.dl-tb-filter-chev{display:none !important}' +
+        '.dl-tb-filter-n{position:absolute;top:-5px;right:-5px;box-shadow:0 0 0 2px #FFFFFF}' +
+        '.dl-tb-actions{flex:1 1 100% !important;margin-left:0 !important;display:grid !important;grid-template-columns:1fr 1fr;gap:8px !important}' +
+        '.dl-tb-actions > button{justify-content:center !important;padding:0 10px !important;min-width:0 !important}' +
+        // Filter panel on a phone: a bottom sheet (KSheet, .kh-sheet). Inside it every
+        // group is a name over a few small wrapping chips; Clear + Show N dishes sit
+        // in a sticky footer (the in-panel Clear link would only repeat it).
+        '.kh-sheet .dl-fpanel{border:0 !important;box-shadow:none !important;border-radius:0 !important;margin:0 !important;padding:12px 16px 0 !important;gap:12px !important;background:transparent !important}' +
+        '.dl-fgroups{flex-direction:column !important;align-items:stretch !important;gap:12px !important}' +
+        '.dl-fgroups > .dl-seg-group{position:relative;display:flex !important;flex-wrap:wrap;gap:6px;padding-top:19px;width:100%;flex-shrink:1 !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;overflow:visible !important}' +
+        '.dl-fgroups > .dl-seg-group::before{content:attr(data-label);position:absolute;left:0;top:0;font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:' + K.textMuted + '}' +
+        '.dl-fgroups > .dl-seg-group > button{height:32px !important;padding:0 10px !important;gap:4px !important;border:1px solid ' + K.line + ' !important;border-radius:999px;font-size:12px !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-idle{background:#FFFFFF !important;color:' + K.textBody + ' !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-idle > span{color:' + K.textFaint + '}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-on{border-color:currentColor !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-all{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important}' +
+        '.kh-sheet .dl-fgroups > button{display:none !important}' +
+        '.dl-fdiet{display:flex !important;flex-wrap:wrap;gap:6px !important;padding-top:12px !important;font-size:12px !important}' +
+        '.dl-fdiet > span:first-child{flex-basis:100%;font-size:10.5px;font-weight:800 !important;letter-spacing:.6px;text-transform:uppercase;color:' + K.textMuted + ' !important;margin-bottom:0}' +
+        '.dl-fdiet > span:not(:first-child){margin:0 !important;height:32px;box-sizing:border-box;padding:0 10px 0 7px !important;border:1px solid ' + K.line + ';border-radius:999px !important;gap:6px !important}' +
+        '.dl-fdiet > span:not(:first-child) > span{width:11px !important;height:11px !important}' +
+        '.dl-tb-retired{display:none !important}' +
+        '.kh-sheet .dl-fretired{display:flex !important;align-items:center;gap:11px;width:100%;margin-top:2px;padding:11px 12px;border:1px solid ' + K.line + ';border-radius:14px;background:#FFFFFF;text-align:left;cursor:pointer;font-family:' + K.fontBody + ';color:' + K.text + '}' +
+        '.dl-fretired-ico{width:32px;height:32px;border-radius:10px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:' + K.idleBg + ';color:' + K.textMuted + '}' +
+        '.dl-fretired[aria-checked="true"]{border-color:' + K.brandBorder + ';background:' + K.brandSoft + '}' +
+        '.dl-fretired[aria-checked="true"] .dl-fretired-ico{background:' + K.brandBg + ';color:' + K.brand + '}' +
+        '.dl-fretired-t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}' +
+        '.dl-fretired-n{font-size:13.5px;font-weight:700}' +
+        '.dl-fretired-m{font-size:11.5px;line-height:1.35;color:' + K.textMuted + '}' +
+        '.dl-fretired-sw{position:relative;flex-shrink:0;width:40px;height:24px;border-radius:999px;background:' + K.lineStrong + ';transition:background .15s ease}' +
+        '.dl-fretired-sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#FFFFFF;box-shadow:0 1px 3px rgba(17,28,51,.25);transition:transform .15s ease}' +
+        '.dl-fretired[aria-checked="true"] .dl-fretired-sw{background:' + K.brand + '}' +
+        '.dl-fretired[aria-checked="true"] .dl-fretired-sw::after{transform:translateX(16px)}' +
+        '.kh-sheet .dl-fpanel-foot{display:flex !important;gap:10px;position:sticky;bottom:0;margin:4px -16px 0;padding:12px 16px;background:' + K.surface + ';border-top:1px solid ' + K.lineSoft + '}' +
+        '.dl-table{max-height:none !important;overflow:visible !important}' +
+        '.dl-rows{overflow:visible !important}' +
+        '.dl-thead{display:flex !important;gap:12px !important;padding:10px 14px !important;border-radius:' + K.rLg + 'px ' + K.rLg + 'px 0 0}' +
+        '.dl-thead > .dl-th-x{display:none !important}' +
+        '.dl-thead input{width:18px !important;height:18px !important}' +
+        '.dl-rows > .dl-row{grid-template-columns:22px minmax(0,1fr) auto !important;grid-template-areas:"c n m" "c h m" "c s s" "c x x" "c u u";column-gap:12px !important;row-gap:0 !important;padding:13px 14px !important;align-items:start !important}' +
+        '.dl-rows > .dl-row:last-child{border-radius:0 0 ' + K.rLg + 'px ' + K.rLg + 'px}' +
+        '.dl-c-chk{grid-area:c;margin:-8px;padding:9px 8px 8px}' +
+        '.dl-c-chk input{width:18px !important;height:18px !important}' +
+        '.dl-c-name{grid-area:n;align-items:flex-start !important;padding-top:2px}' +
+        '.dl-c-name > span:first-child{margin-top:5px}' +
+        '.dl-name{display:block !important;-webkit-line-clamp:unset !important;font-size:15px !important;font-weight:700 !important}' +
+        '.dl-c-hi{grid-area:h;margin-top:3px;padding-left:21px;font-size:13px !important;line-height:1.35 !important;-webkit-line-clamp:unset !important;display:block !important}' +
+        // Status / Sections / Used in: one soft info box under the name, a label
+        // column (same size as the values, not tiny caps) and the values lined up.
+        '.dl-c-st,.dl-c-sec,.dl-c-use{position:relative;display:flex !important;align-items:center;flex-wrap:wrap;gap:5px 6px !important;margin-left:21px;padding:5px 10px 5px 82px;min-height:34px;box-sizing:border-box;background:' + K.tabBarBg + '}' +
+        '.dl-c-st{grid-area:s;margin-top:10px;padding-top:7px;border-radius:12px 12px 0 0}' +
+        '.dl-c-sec{grid-area:x;border-top:1px solid #FFFFFF}' +
+        '.dl-c-use{grid-area:u;padding-bottom:7px;border-top:1px solid #FFFFFF;border-radius:0 0 12px 12px}' +
+        '.dl-c-st::before,.dl-c-sec::before,.dl-c-use::before{content:attr(data-label);position:absolute;left:10px;top:9px;width:68px;font-size:12px;font-weight:500;line-height:16px;color:' + K.textMuted + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '.dl-c-st::before{top:11px}' +
+        '.dl-c-st > div:first-child > span{font-size:12px !important;padding:3px 10px !important;line-height:16px !important}' +
+        '.dl-c-map{margin-top:0 !important;min-width:0;flex:0 1 auto;font-size:12.5px !important}' +
+        '.dl-c-sec > span:not(.dl-empty),.dl-c-use > span:not(.dl-empty){font-size:12px !important;line-height:16px;padding:3px 10px !important;max-width:100% !important;box-sizing:border-box}' +
+        '.dl-c-sec > .dl-empty,.dl-c-use > .dl-empty{font-size:12.5px !important}' +
+        '.dl-c-hi.is-empty{display:none !important}' +
+        '.dl-c-more{grid-area:m;align-self:start;margin:-6px -6px 0 0}' +
+        '.dl-c-more > button{padding:9px !important}' +
+        '.dl-tfoot{border-radius:0 0 ' + K.rLg + 'px ' + K.rLg + 'px}' +
+        '}'
       }</style>
 
       {/* TABS */}
-      <div style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: K.rPill, background: K.tabBarBg, border: '1px solid ' + K.tabBarLine, marginBottom: 18 }}>
+      <div className="dl-viewtabs" style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: K.rPill, background: K.tabBarBg, border: '1px solid ' + K.tabBarLine, marginBottom: 18 }}>
         {[
           { id: 'library',  label: T2('All dishes') },
           { id: 'sections', label: T2('Sections') },
@@ -1244,7 +1356,7 @@ function DishLibrary(props) {
 
       {/* Toolbar area — stays in normal flow. The TABLE below is the only piece that scrolls, so the summary tiles, filter chips, search bar and bulk-action bar always stay reachable without any sticky trickery. */}
       <div>
-      <div style={{ fontSize: 14, lineHeight: 1.5, color: K.textBody, margin: '-4px 0 16px' }}>
+      <div className="dl-intro" style={{ fontSize: 14, lineHeight: 1.5, color: K.textBody, margin: '-4px 0 16px' }}>
         {T2('All your dishes in one place. Click any dish to see or change its details. Use the filters to find dishes that still need a recipe or store link.')}
       </div>
       {/* SUMMARY STRIP */}
@@ -1252,46 +1364,54 @@ function DishLibrary(props) {
           to read its number/label/tooltip without cramping, so this steps
           down to 2 (and eventually 1) on its own as the container narrows,
           instead of squeezing 4 tiles into a phone-width row. */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 18 }}>
+      <div className="dl-sum" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 18 }}>
         {summaryTile('layers', 'idle', T2('Total dishes'), totals.total, null, T2('Every dish in the library'))}
         {summaryTile('book', 'ok', 'SOP ' + T2('mapped'), totals.sop, totals.total ? Math.round(totals.sop / totals.total * 100) + '%' : '', T2('Has a kitchen recipe (SOP)'))}
         {summaryTile('box', 'teal', T2('Inventory'), totals.inv, totals.total ? Math.round(totals.inv / totals.total * 100) + '%' : '', T2('Linked to a store item'))}
         {summaryTile('alert', 'danger', T2('Unmapped'), totals.unmapped, totals.total ? Math.round(totals.unmapped / totals.total * 100) + '%' : '', T2('Needs a recipe or store link'))}
+        {/* Phone only: the share of SOP / Inventory / Unmapped as one bar under
+            the stat strip (hidden above 640px, so the laptop grid is unchanged).
+            Decorative - the numbers above carry the same data. */}
+        <div className="dl-sumbar" aria-hidden="true" style={{ display: 'none' }}>
+          {totals.sop > 0 && <span style={{ width: (totals.sop / totals.total * 100) + '%', background: TONES.ok.fg }} />}
+          {totals.inv > 0 && <span style={{ width: (totals.inv / totals.total * 100) + '%', background: TONES.teal.fg }} />}
+          {totals.unmapped > 0 && <span style={{ width: (totals.unmapped / totals.total * 100) + '%', background: TONES.danger.fg }} />}
+        </div>
       </div>
 
       {/* TOOLBAR — one line: search, a single "Filters" toggle (every segmented
           group + the diet legend used to float across 3 rows; they now live
           in the collapsible panel below, opened on demand), retired-visibility,
           Find duplicates, New dish. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: filterPanelOpen ? 10 : 18, flexWrap: 'wrap' }}>
-        <div style={{ flex: '1 1 320px', minWidth: 240, position: 'relative' }}>
+      <div className="dl-tb" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: filterPanelOpen ? 10 : 18, flexWrap: 'wrap' }}>
+        <div className="dl-tb-search" style={{ flex: '1 1 320px', minWidth: 240, position: 'relative' }}>
           <input value={q} onChange={function(e) { setQ(e.target.value); }} className="dl-search"
             placeholder={T2('Search dish name or Hindi…')}
             style={{ width: '100%', height: 42, padding: '0 16px 0 42px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 2px rgba(17,28,51,.06)' }} />
           <span style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={17} strokeWidth={2} /></span>
         </div>
-        <button onClick={function() { setFilterPanelOpen(!filterPanelOpen); }} className="dl-chip"
-          title={T2('Filter the list')}
+        <button onClick={function() { setFilterPanelOpen(!filterPanelOpen); }} className="dl-chip dl-tb-filter"
+          title={T2('Filter the list')} aria-label={T2('Filters')}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 42, padding: '0 16px', borderRadius: K.rPill, flexShrink: 0,
             fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700,
-            background: filterPanelOpen || activeFilterCount ? K.brandBg : K.surface, color: filterPanelOpen || activeFilterCount ? K.brand : K.textBody,
-            border: '1px solid ' + (filterPanelOpen || activeFilterCount ? K.brand : K.lineStrong), cursor: 'pointer',
+            background: filterPanelOpen || filterBadgeCount ? K.brandBg : K.surface, color: filterPanelOpen || filterBadgeCount ? K.brand : K.textBody,
+            border: '1px solid ' + (filterPanelOpen || filterBadgeCount ? K.brand : K.lineStrong), cursor: 'pointer',
             boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
-          <Icon name="sliders" size={15} strokeWidth={1.9} /> {T2('Filters')}
-          {activeFilterCount > 0 && (
-            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: K.brand, color: '#FFFFFF', fontSize: 11, fontWeight: 800 }}>{activeFilterCount}</span>
+          <Icon name="sliders" size={15} strokeWidth={1.9} /> <span className="dl-tb-filter-l">{T2('Filters')}</span>
+          {filterBadgeCount > 0 && (
+            <span className="dl-tb-filter-n" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: K.brand, color: '#FFFFFF', fontSize: 11, fontWeight: 800 }}>{filterBadgeCount}</span>
           )}
-          <Icon name="chevronD" size={13} strokeWidth={2} style={{ transform: filterPanelOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+          <span className="dl-tb-filter-chev" style={{ display: 'inline-flex' }}><Icon name="chevronD" size={13} strokeWidth={2} style={{ transform: filterPanelOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></span>
         </button>
         <button onClick={function() { setShowRetired(!showRetired); }}
-          title={showRetired ? T2('Showing retired dishes') + ' — ' + T2('click to hide') : T2('Show retired dishes')} className="dl-chip"
+          title={showRetired ? T2('Showing retired dishes') + ' — ' + T2('click to hide') : T2('Show retired dishes')} className="dl-chip dl-tb-retired"
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 42, height: 42, borderRadius: '50%', flexShrink: 0,
             background: showRetired ? K.brandBg : K.surface, color: showRetired ? K.brand : K.textBody,
             border: '1px solid ' + (showRetired ? K.brand : K.lineStrong), cursor: 'pointer',
             boxShadow: '0 1px 2px rgba(17,28,51,.06)' }}>
           <Icon name="eye" size={16} strokeWidth={1.9} />
         </button>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+        <div className="dl-tb-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
           {isAdmin && (
             <button onClick={openDedup} className="dl-btn"
               title={T2('Auto-cluster likely duplicate dishes so you can merge them one group at a time')}
@@ -1313,27 +1433,29 @@ function DishLibrary(props) {
           rather than a floating dropdown, since several groups need room to
           wrap on a narrow screen. */}
       {filterPanelOpen && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, marginBottom: 18, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: K.shadowCard }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <KSheet phone={isPhone} onClose={function() { setFilterPanelOpen(false); }} closeLabel={T2('Close')}
+          title={T2('Filters')} sub={filtered.length + ' / ' + totals.total + ' ' + T2('dishes')}>
+        <div className="dl-fpanel" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, marginBottom: 18, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: K.shadowCard }}>
+          <div className="dl-fgroups" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {segGroup('status-seg', [
               segItem('all', filter === 'all', T2('All'), totals.total, 'all', T2('Show every dish'), function() { setFilter('all'); }),
               segItem('sop', filter === 'sop', T2('SOP'), totals.sop, 'ok', T2('Dishes that already have a kitchen recipe'), function() { setFilter('sop'); }),
               segItem('inv', filter === 'inv', T2('Inventory'), totals.inv, 'teal', T2('Dishes linked to a store item'), function() { setFilter('inv'); }),
               segItem('unmapped', filter === 'unmapped', T2('Unmapped'), totals.unmapped, 'danger', T2('Dishes with no recipe or store link yet — these need attention'), function() { setFilter('unmapped'); }, true),
-            ])}
+            ], T2('Status'))}
             {segGroup('usage-seg', [
               segItem('usage-all', usageFilter === 'all', T2('Any usage'), null, 'all', T2('Show dishes whether used in a package or not'), function() { setUsageFilter('all'); }),
               segItem('usage-used', usageFilter === 'used', T2('Used'), totals.used, 'ok', T2('Dishes that appear in at least one menu package'), function() { setUsageFilter('used'); }),
               segItem('usage-unused', usageFilter === 'unused', T2('Unused'), totals.unused, 'idle', T2('Dishes that are not in any menu package'), function() { setUsageFilter('unused'); }, true),
-            ])}
+            ], T2('Used in'))}
             {segGroup('section-seg', [
               segItem('section-all', sectionFilter === 'all', T2('Any section'), null, 'all', T2('Show dishes whether mapped to a menu section or not'), function() { setSectionFilter('all'); }),
               segItem('section-none', sectionFilter === 'nosection', T2('No section'), totals.nosection, 'danger', T2('Dishes not yet mapped to any menu/catalogue section — assign one'), function() { setSectionFilter('nosection'); }, true),
-            ])}
+            ], T2('Sections'))}
             {segGroup('soptag-seg', [
               segItem('soptag-all', sopTagFilter === 'all', T2('Any SOP tag'), null, 'all', T2('Show dishes whether tagged to an SOP/recipe category or not'), function() { setSopTagFilter('all'); }),
               segItem('soptag-none', sopTagFilter === 'notag', T2('No SOP tag'), totals.notag, 'danger', T2('Dishes not yet tagged to any SOP/recipe category — pair with "Unmapped" to find dishes with nothing set up at all'), function() { setSopTagFilter('notag'); }, true),
-            ])}
+            ], T2('SOP tag'))}
             {activeFilterCount > 0 && (
               <button onClick={function() { setFilter('all'); setUsageFilter('all'); setSectionFilter('all'); setSopTagFilter('all'); setDietFilter('all'); }}
                 style={{ background: 'none', border: 'none', padding: '0 4px', color: K.textMuted, fontSize: 12.5, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}>
@@ -1341,7 +1463,7 @@ function DishLibrary(props) {
               </button>
             )}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', paddingTop: 12, borderTop: '1px solid ' + K.lineSoft, fontSize: 14, color: K.text }}>
+          <div className="dl-fdiet" style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap', paddingTop: 12, borderTop: '1px solid ' + K.lineSoft, fontSize: 14, color: K.text }}>
             <span onClick={function() { setDietFilter('all'); }} title={dietFilter !== 'all' ? T2('Clear diet filter') : undefined}
               style={{ fontWeight: 700, color: K.text, cursor: dietFilter !== 'all' ? 'pointer' : 'default' }}>{T2('Dot colour')}:</span>
             {[[C.green, T2('Veg'), 'veg'], [C.red, T2('Non-veg'), 'nonveg'], [C.egg, T2('Egg'), 'egg']].map(function(it) {
@@ -1366,7 +1488,31 @@ function DishLibrary(props) {
               );
             })()}
           </div>
+          {/* Retired dishes - phone only (display:none here; shown inside .kh-sheet).
+              Same toggle as the toolbar's eye button, which is hidden on a phone. */}
+          <button type="button" role="switch" aria-checked={showRetired} className="dl-fretired"
+            onClick={function() { setShowRetired(!showRetired); }} style={{ display: 'none' }}>
+            <span className="dl-fretired-ico"><Icon name="eye" size={16} strokeWidth={1.9} /></span>
+            <span className="dl-fretired-t">
+              <span className="dl-fretired-n">{T2('Show retired dishes')}</span>
+              <span className="dl-fretired-m">{T2('Deactivated dishes, shown faded - restore one from its ... menu')}</span>
+            </span>
+            <span className="dl-fretired-sw" aria-hidden="true" />
+          </button>
+          {/* Sheet footer - phone only (display:none here; shown inside .kh-sheet). */}
+          <div className="dl-fpanel-foot" style={{ display: 'none' }}>
+            <button onClick={function() { setFilter('all'); setUsageFilter('all'); setSectionFilter('all'); setSopTagFilter('all'); setDietFilter('all'); setShowRetired(false); }}
+              disabled={filterBadgeCount === 0} className="dl-btn"
+              style={{ ...btnGhost, flex: '1 1 0', justifyContent: 'center', height: 44, borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, cursor: filterBadgeCount ? 'pointer' : 'default', opacity: filterBadgeCount ? 1 : 0.5 }}>
+              {T2('Clear filters')}
+            </button>
+            <button onClick={function() { setFilterPanelOpen(false); }} className="dl-btn dl-btn-brand"
+              style={{ ...btnGhost, flex: '1.6 1 0', justifyContent: 'center', height: 44, borderRadius: K.rPill, fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#FFFFFF', cursor: 'pointer' }}>
+              {T2('Show')} {filtered.length} {T2('dishes')}
+            </button>
+          </div>
         </div>
+        </KSheet>
       )}
 
       {/* BULK ACTION BAR — rides along with the sticky toolbar wrapper above */}
@@ -1406,21 +1552,21 @@ function DishLibrary(props) {
 
       {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 320px ≈ toolbar + tabs + shellscroll padding on a standard desktop; using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
       {/* DISH_TABLE_GRID_COLS — kept as one constant, not retyped per row, so the header and every row can never drift out of column alignment. */}
-      <div style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', backgroundColor: K.surface, boxShadow: K.shadowCard, fontFamily: K.fontBody, fontSize: 14, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 360px)' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '16px 18px', background: K.brandSoft, color: K.text, ...KT.label, fontSize: 12.5, fontWeight: 800, letterSpacing: '0.9px', borderBottom: '2px solid ' + K.brandBorder, flexShrink: 0, alignItems: 'center' }}>
+      <div className="dl-table" style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', backgroundColor: K.surface, boxShadow: K.shadowCard, fontFamily: K.fontBody, fontSize: 14, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 360px)' }}>
+        <div className="dl-thead" style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '16px 18px', background: K.brandSoft, color: K.text, ...KT.label, fontSize: 12.5, fontWeight: 800, letterSpacing: '0.9px', borderBottom: '2px solid ' + K.brandBorder, flexShrink: 0, alignItems: 'center' }}>
           <div>
             <input type="checkbox" checked={allFilteredSelected} onChange={selectAllFiltered}
               style={{ cursor: 'pointer', margin: 0, accentColor: K.brand, width: 15, height: 15 }} />
           </div>
           <div>{T2('Dish')}</div>
-          <div>{T2('Hindi')}</div>
-          <div title={T2('Does this dish have a kitchen recipe (SOP) or a store link?')}>{T2('Status')}</div>
-          <div title={T2('The menu sections this dish is listed under')}>{T2('Sections')}</div>
-          <div title={T2('Menu packages that include this dish')}>{T2('Used in')}</div>
-          <div></div>
+          <div className="dl-th-x">{T2('Hindi')}</div>
+          <div className="dl-th-x" title={T2('Does this dish have a kitchen recipe (SOP) or a store link?')}>{T2('Status')}</div>
+          <div className="dl-th-x" title={T2('The menu sections this dish is listed under')}>{T2('Sections')}</div>
+          <div className="dl-th-x" title={T2('Menu packages that include this dish')}>{T2('Used in')}</div>
+          <div className="dl-th-x"></div>
         </div>
 
-        <div className="dl-scroll" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
+        <div className="dl-scroll dl-rows" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
 
         {filtered.length === 0 && (
           <div style={{ padding: '44px 18px', textAlign: 'center', color: K.textMuted, fontSize: 13 }}>
@@ -1474,10 +1620,10 @@ function DishLibrary(props) {
                 setDetailFor(d.dish_name);
               }}
             >
-              <div onClick={function(e) { e.stopPropagation(); toggleSelect(d.dish_name); }}>
+              <div className="dl-c-chk" onClick={function(e) { e.stopPropagation(); toggleSelect(d.dish_name); }}>
                 <input type="checkbox" checked={isSel} readOnly style={{ cursor: 'pointer', margin: 0, accentColor: K.brand, width: 15, height: 15 }} />
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div className="dl-c-name" style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 <span onClick={function(e) { e.stopPropagation(); cycleDishVeg(d.dish_name, d.diet); }}
                   title={!isAdmin ? dietLabel : (dietLabel + ' — click to mark ' + dietNext)}
                   style={{ cursor: isAdmin ? 'pointer' : 'default', flexShrink: 0, display: 'inline-flex' }}>
@@ -1488,27 +1634,27 @@ function DishLibrary(props) {
                     boxShadow: dietColor ? '0 0 0 3px #FFFFFF, 0 0 0 4px ' + dietColor + '55' : 'none',
                   }} />
                 </span>
-                <span title={d.dish_name} style={{ color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+                <span className="dl-name" title={d.dish_name} style={{ color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
                   {d.dish_name}
                   {!d.is_active && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 400, color: K.textMuted, fontStyle: 'italic' }}>({T2('retired')})</span>}
                 </span>
               </div>
-              <div title={d.hindi || ''} style={{ color: K.textMuted, lineHeight: 1.4, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{d.hindi || '—'}</div>
-              <div>
+              <div className={'dl-c-hi' + (d.hindi ? '' : ' is-empty')} title={d.hindi || ''} style={{ color: K.textMuted, lineHeight: 1.4, minWidth: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{d.hindi || '—'}</div>
+              <div className="dl-c-st" data-label={T2('Status')}>
                 <div>{typeBadge(d.type)}</div>
                 {(d.type === 'sop' || d.type === 'inv' || (d.type === 'unmapped' && d.catName)) && (
-                  <div style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
+                  <div className="dl-c-map" style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
                 )}
               </div>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                {d.sections.length === 0 && <span style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unassigned')}</span>}
+              <div className="dl-c-sec" data-label={T2('Sections')} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {d.sections.length === 0 && <span className="dl-empty" style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unassigned')}</span>}
                 {d.sections.slice(0, 2).map(function(s) {
                   return <span key={s} style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120, whiteSpace: 'nowrap' }}>{s}</span>;
                 })}
                 {d.sections.length > 2 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText }}>+{d.sections.length - 2}</span>}
               </div>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                {d.packages.length === 0 && <span style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unused')}</span>}
+              <div className="dl-c-use" data-label={T2('Used in')} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {d.packages.length === 0 && <span className="dl-empty" style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unused')}</span>}
                 {d.packages.slice(0, 2).map(function(p) {
                   return <span key={p} className="dish-pill" onClick={function(e) { e.stopPropagation(); onJumpToPackage(p); }}
                     style={{ fontSize: 11, fontWeight: 500, padding: '3px 9px', borderRadius: K.rPill, background: K.surfaceAlt, color: K.textBody, cursor: 'pointer', border: '1px solid ' + K.line, whiteSpace: 'nowrap' }}>{p}</span>;
@@ -1519,7 +1665,7 @@ function DishLibrary(props) {
                 var menuItemStyle = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid ' + K.lineSoft, cursor: 'pointer', padding: '11px 14px', fontFamily: K.fontBody, fontSize: 13, fontWeight: 500, color: K.textBody };
                 var open = rowMenuFor === d.dish_name;
                 return (
-                  <div style={{ position: 'relative' }}>
+                  <div className="dl-c-more" style={{ position: 'relative' }}>
                     <button onClick={function(e) { e.stopPropagation(); setRowMenuFor(open ? '' : d.dish_name); }}
                       title={T2('More actions')} className="dl-btn"
                       style={{ background: open ? K.idleBg : 'transparent', border: 0, cursor: 'pointer', padding: '5px 7px', color: K.textMuted, borderRadius: K.rSm, lineHeight: 1, display: 'inline-flex' }}><Icon name="more" size={18} strokeWidth={2} /></button>
@@ -1537,7 +1683,7 @@ function DishLibrary(props) {
                     )}
                   </div>
                 );
-              })() : <div></div>}
+              })() : <div className="dl-c-more"></div>}
             </div>
           );
         })}
@@ -1545,7 +1691,7 @@ function DishLibrary(props) {
         {/* /scrollable rows */}
 
         {filtered.length > 500 && (
-          <div style={{ padding: '11px 18px', borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, textAlign: 'center', color: K.textFaint, fontSize: 12, flexShrink: 0 }}>
+          <div className="dl-tfoot" style={{ padding: '11px 18px', borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, textAlign: 'center', color: K.textFaint, fontSize: 12, flexShrink: 0 }}>
             {T2('Showing 500 of ')}{filtered.length}{T2('. Refine the filter or search to see more.')}
           </div>
         )}

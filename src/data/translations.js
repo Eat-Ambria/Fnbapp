@@ -3,6 +3,9 @@
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────
 const HI = {
+  // DISH LIBRARY (phone filter sheet)
+  "Show retired dishes":"रिटायर डिश दिखाएँ",
+  "Deactivated dishes, shown faded - restore one from its ... menu":"बंद की गई डिश, फीकी दिखेंगी — ... मेनू से वापस चालू करें",
   // INSTALL APP (PWA)
   "Install app":"ऐप इंस्टॉल करें","Install app on this device":"इस डिवाइस पर ऐप इंस्टॉल करें",
   "Open Ambria FnB straight from your home screen":"Ambria FnB को सीधे होम स्क्रीन से खोलें",

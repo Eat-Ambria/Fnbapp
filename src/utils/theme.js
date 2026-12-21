@@ -1813,6 +1813,29 @@ const KITCHEN_CSS = `
   .ash-ico-narrow { display: flex !important; }
   .ash-hdrrow-dash > .ash-dashslot { display: contents !important; }
 }
+/* Menu (Menu Packages) on a phone. The menu button used to sit alone on a
+   row of its own and the tabs scrolled sideways with the last one cut off
+   ("Reports and..."). Now: "Menu" + the open tab beside the menu button
+   (App.jsx #mp-hdr-slot), and the tabs become one tray, every tab visible,
+   icon over label - the same tray Kitchen Hub uses. Layout only: the tabs
+   are the same buttons. Unscoped: the admin shell has no .kh-scope. */
+@media (max-width: 640px) {
+  .mp-hdr-slot { display: flex !important; }
+  /* The bar stays put while the page scrolls under it. With no bottom edge the
+     scrolled tiles/text ran straight into the title and read as overlapping
+     it - same fix the Dashboard app bar has (.ash-hdrrow-dash). */
+  .ash-hdrrow:has(> .mp-hdr-slot) { padding-bottom: 10px !important; border-bottom: 1px solid ${K.cardWarmLine}; }
+  .mp-tabs { display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr);
+    gap: 3px !important; padding: 4px !important; margin-bottom: 14px !important; overflow: visible !important;
+    background: rgba(251,250,245,.9); border: 1px solid ${K.cardWarmLine}; border-radius: 16px; box-shadow: ${K.shadowCard}; }
+  .mp-tabs > .mp-tab { flex-direction: column; justify-content: center; gap: 4px !important; min-width: 0;
+    padding: 8px 4px 7px !important; border: none !important; box-shadow: none !important; border-radius: 12px !important;
+    background: transparent !important; font-size: 11.5px !important; line-height: 1.15; letter-spacing: -0.1px;
+    white-space: normal !important; text-align: center; }
+  .mp-tabs > .mp-tab.is-on { background: ${K.tabActiveBg} !important; color: ${K.tabActiveText} !important; }
+  .mp-tabs > .mp-tab svg { width: 18px; height: 18px; flex-shrink: 0; }
+  .mp-tab-l { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
 
 /* KSheet (KitchenUI.jsx) - the phone bottom sheet an opened dish moves into.
    Height in dvh where supported: iOS Safari's vh counts the area behind its

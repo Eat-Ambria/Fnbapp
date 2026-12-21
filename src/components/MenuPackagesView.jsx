@@ -8,6 +8,7 @@
 // if it's ever needed again.
 // Place in: src/components/MenuPackagesView.jsx
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { C } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { MENU_PACKAGES, MENU_PACKAGE_SECTIONS, MENU_PACKAGE_NO_AUTO_OVERRIDES, MENU_PACKAGE_ALT_GROUP_OVERRIDES, refreshMenuPackages, describeEventMenu, getPackageLock, setPackageLock } from '../data/menuPackages.js';
@@ -105,6 +106,9 @@ function SortableDish({ id, disabled, children }) {
 function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEvents, openFPEventId = null, onOpenedFP, kitchenTracking = null, setKitchenTracking = null }) {
   var T2 = function(s) { return T(s, lang); };
   var isMobile = useIsMobile();
+  // Phone app bar (App.jsx's #mp-hdr-slot, shown only at <=640px by theme.js).
+  var [mpHdrSlot, setMpHdrSlot] = useState(null);
+  useEffect(function() { setMpHdrSlot(document.getElementById("mp-hdr-slot")); }, []);
   var isAdmin = currentUser?.role === "admin" || currentUser?.role === "head_chef";
   // Kitchen shouldn't see a Function Plan until sales has actually marked it
   // Final and sent it to kitchen -- a merely-locked (frozen-for-editing-but-
@@ -1467,22 +1471,34 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
           emoji were the only thing distinguishing them and they read as text.
           On a phone they scroll sideways as one line instead of wrapping to a
           second — four pills wrapped 2+2 read as a broken layout, not a tab bar. */}
-      <div style={{ display: "flex", gap: 10, marginBottom: 18,
+      {/* Phone app bar: "Menu" + the open tab, beside the menu button (the
+          slot only shows at <=640px - theme.js, .mp-hdr-slot). */}
+      {mpHdrSlot && createPortal(
+        <div className="mp-hdr-title" style={{ flex: "1 1 auto", minWidth: 0 }}>
+          <div style={{ ...type.pageTitle, fontSize: 21, lineHeight: 1.1, color: K.hdrTitle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{T2("Menu")}</div>
+          <div style={{ fontFamily: K.fontBody, fontSize: 11.5, color: K.hdrMeta, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {(TABS.find(function(t) { return t.v === mainTab; }) || {}).l || ""}
+          </div>
+        </div>, mpHdrSlot)}
+      {/* On a phone (<=640px) theme.js turns this strip into one tray - every
+          tab visible, icon over label - like Kitchen Hub's tabs. */}
+      <div className="mp-tabs" style={{ display: "flex", gap: 10, marginBottom: 18,
         flexWrap: isMobile ? "nowrap" : "wrap",
         overflowX: isMobile ? "auto" : undefined,
         WebkitOverflowScrolling: isMobile ? "touch" : undefined,
+        scrollbarWidth: isMobile ? "none" : undefined,
         paddingBottom: isMobile ? 2 : undefined }}>
         {TABS.map(function(t) {
           var on = mainTab === t.v;
           return <button key={t.v} onClick={function() { setMainTab(t.v); }}
-            className={on ? undefined : "kh-calnav"}
+            className={"mp-tab" + (on ? " is-on" : " kh-calnav")}
             style={{ display: "inline-flex", alignItems: "center", gap: 9, padding: isMobile ? "10px 16px" : "11px 20px",
               borderRadius: 999, flexShrink: 0,
               fontFamily: K.fontBody, fontSize: 13, fontWeight: on ? 700 : 600, cursor: "pointer", whiteSpace: "nowrap",
               background: on ? K.brand : "#FFFFFF", color: on ? "#FFFFFF" : K.textBody,
               border: "1px solid " + (on ? K.brand : K.cardWarmLine),
               boxShadow: on ? K.shadowCard : "none" }}>
-            <Icon name={t.icon} size={15} strokeWidth={1.9} />{t.l}
+            <Icon name={t.icon} size={15} strokeWidth={1.9} /><span className="mp-tab-l">{t.l}</span>
           </button>;
         })}
       </div>

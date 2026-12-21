@@ -2425,6 +2425,10 @@ export default function App() {
               shut they sit on the Expand button's row instead of under it. */}
           {screen==="dashboard"&&<div id="dash-top-slot" className="ash-dashslot" style={{flex:1,minWidth:0}}/>}
           {screen==="kitchen"&&<div id="kh-hdr-slot" style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}/>}
+          {/* Phone only (theme.js shows it at <=640px): Menu portals its title +
+              the open tab's name in here, beside the menu button, the same
+              app bar Kitchen Hub has. Hidden on a laptop, so nothing changes there. */}
+          {screen==="menus"&&<div id="mp-hdr-slot" className="mp-hdr-slot" style={{display:"none",alignItems:"center",gap:10,flex:"1 1 auto",minWidth:0}}/>}
           {/* Menu Packages has no plate either — its own "Menu" heading + tab
               strip sits right below and already names the screen, so the
               brand plate above it was pure repetition (same icon, "Menu

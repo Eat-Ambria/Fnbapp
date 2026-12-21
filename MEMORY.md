@@ -1939,3 +1939,72 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   (closing the menu would unmount it). Manifest got id:'/Fnbapp/' = the id Chrome
   already derived from start_url, so existing installs are the same app.
   Do NOT add offline caching / a fetch handler to sw.js - see V96 note in sw.js.
+- (Dish Library phone, 21 Dec) DISH_TABLE_GRID_COLS (7 columns) squeezed the Dish
+  column to 0px at 393 - names vanished, Hindi wrapped one letter per line. Fixed
+  with CSS only, inside DishLibrary's own <style> string under
+  @media (max-width:640px): rows become cards via grid-template-areas
+  ("c n m" "c h m" "c s s" "c x x" "c u u") on the dl-c-* class hooks; the
+  Sections / Used in labels come from data-label + ::before (so they translate).
+  Spacing uses margins, not row-gap, because .dl-c-hi.is-empty is hidden and an
+  empty grid row would still collect two gaps. Laptop render verified
+  pixel-identical. .dl-row:hover is now inside @media (hover:hover) so a tapped
+  card does not stay tinted on a phone. The .dl-table max-height/inner scroll is
+  dropped on phone (page scrolls instead of a nested scroller).
+- (Menu phone header, 21 Dec) App.jsx admin header row has #mp-hdr-slot for
+  screen "menus" (inline display:none; theme.js shows it at <=640px only).
+  MenuPackagesView portals "Menu" + the open tab label into it - same app bar
+  as Kitchen Hub's #kh-hdr-slot. Its tab strip (.mp-tabs / .mp-tab.is-on /
+  .mp-tab-l) becomes a grid tray at <=640px (same look as .kh-hubtabs). These
+  selectors are UNSCOPED on purpose: the admin shell has no .kh-scope.
+  Laptop (1366) and tablet (900) verified pixel-identical to before.
+- (Menu phone app bar divider, 21 Dec) The pinned header row (outside the
+  scroller) had no bottom edge, so scrolled tiles/text butted straight into the
+  "Menu / Dish library" title and looked overlapped. .ash-hdrrow:has(> .mp-hdr-slot)
+  gets padding-bottom 10px + a cardWarmLine hairline at <=640px, same as
+  .ash-hdrrow-dash. Dish library tiles on phone: .dl-sumtile is a grid
+  ("i l" "v v" "h h") with the text div display:contents - nothing hidden.
+- (Dish library intro, 21 Dec) The "All your dishes in one place..." line (.dl-intro) is
+  display:none at <=640px - the user asked to remove it; laptop still shows it.
+- (Dish library filters phone, 21 Dec) Toolbar: .dl-tb-filter becomes a 42px
+  round icon button at <=640px (.dl-tb-filter-l label + .dl-tb-filter-chev hidden,
+  aria-label added, .dl-tb-filter-n count badge in the corner) so search/filter/eye
+  fit one line. Filter panel: segGroup(key, items, label) now takes a label
+  (data-label, phone-only ::before); segItem adds dl-seg-on / dl-seg-all on the
+  active button (no desktop rule). Phone styles each group as a tabBarBg track with
+  the active option a white raised pill; only .dl-seg-idle gets the muted colour
+  !important, so an active tone (Unmapped red, SOP green) keeps its inline colour.
+  Laptop 1366/900, panel closed and open, verified pixel-identical.
+- (Dish library filter sheet, 21 Dec) On a phone the filter panel is wrapped in
+  KSheet phone={useIsMobile(640)} - KSheet returns children untouched when phone is
+  false, so the laptop panel is the same DOM. Phone-only footer .dl-fpanel-foot
+  (inline display:none, shown under .kh-sheet): Clear filters + "Show N dishes"
+  (closes the sheet). The in-panel Clear link is hidden inside the sheet only.
+  TRAP hit while doing this: DishLibrary's phone CSS is a chain of JS string
+  literals joined with " +" - a scripted splice that searched for the next "' +"
+  stopped INSIDE a rule (at "' + K.line + '") and left a fragment ending in "}",
+  which closed the @media block early and leaked the phone card layout onto the
+  laptop. Phone tests all passed; only the laptop pixel-compare caught it. After
+  editing that block, count { vs } in the concatenated literals and re-run the
+  laptop compare.
+- (Dish library retired toggle, 21 Dec) On a phone the toolbar eye (.dl-tb-retired)
+  is hidden and the same showRetired toggle is a switch row in the filter sheet
+  (.dl-fretired, role=switch, inline display:none outside .kh-sheet). Badge uses
+  filterBadgeCount = activeFilterCount + (isPhone && showRetired) - equal to
+  activeFilterCount on laptop. The sheet footer Clear also sets showRetired false.
+- (Dish library cards v2 + view switch, 21 Dec) Phone: .dl-viewtabs (All dishes /
+  Sections) right-aligned (display:flex; width:max-content; margin-left:auto). Card
+  meta = one tabBarBg info box made of the three grid items .dl-c-st/.dl-c-sec/
+  .dl-c-use (rounded top/bottom, white 1px dividers), each with a ::before label
+  from data-label (Status added to .dl-c-st) in a 68px column at 12px - values start
+  at padding-left 82px. "unassigned"/"unused" spans carry .dl-empty so the pill
+  padding rule skips them.
+
+- 2026-12-21 Dish Library summary tiles on phone (<=640px): CSS-only regroup into ONE
+  card - .dl-sum becomes a 3-col grid with card chrome; tile 1 (Total) spans the row
+  as label-left/number-right; a new phone-only .dl-sumbar (inline display:none, so
+  the laptop auto-fit grid is untouched) is last in the DOM but placed second via
+  grid `order`; tiles 2-4 are the stat strip (dividers via :nth-child(n+3)). Bar
+  segments render only when their count > 0 (a 0-width span still costs a 2px gap).
+  Remainder (nosop dishes) shows as the grey track. Icons + hint lines hidden on phone.
+  TRAP when DOM-poking these tiles in Playwright: use ':scope > div > div:nth-child(2)'
+  - a bare 'div > div:nth-child(2)' matches the tile's inner div itself.
