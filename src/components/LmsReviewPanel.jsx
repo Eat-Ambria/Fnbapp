@@ -46,6 +46,13 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
   var [missingRows, setMissingRows] = useState([]);
   var [childData, setChildData] = useState({});
   var [loading, setLoading] = useState(true);
+  // Only gates the initial full-panel "Loading…" placeholder — once the
+  // first load lands, a background refresh (see the throttled
+  // events/lms_sync_review subscription below) updates the rows in place
+  // instead of blanking the whole list back to "Loading…" every time, which
+  // is what made this panel visually unusable while an LMS sync run was
+  // actively touching many event rows in quick succession.
+  var [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   var [busyId, setBusyId] = useState(null); // event or review-row id currently being acted on
   var [collapsedMissing, setCollapsedMissing] = useState(true);
 
@@ -70,14 +77,34 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
       console.error('[LmsReviewPanel] load failed:', e);
     } finally {
       setLoading(false);
+      setHasLoadedOnce(true);
     }
   }, []);
 
   useEffect(function () { load(); }, [load]);
   useEffect(function () {
-    var u1 = dbSubscribe('lms_sync_review', function () { load(); });
-    var u2 = dbSubscribe('events', function () { load(); });
-    return function () { u1(); u2(); };
+    // dbSubscribe('events', ...) has no row filter -- it fires for EVERY
+    // insert/update/delete on the whole events table, not just the ones
+    // this panel cares about. An active lms-sync run can touch dozens of
+    // event rows within a second or two, so calling load() straight from
+    // the callback reloaded (and, before the hasLoadedOnce change above,
+    // visually blanked) this panel many times a second. Throttle to at
+    // most one reload per second: the first trigger in a quiet period
+    // runs immediately, any triggers that land during the cooldown
+    // collapse into a single trailing reload instead of one each.
+    var cooling = null;
+    var pending = false;
+    function throttledLoad() {
+      if (cooling) { pending = true; return; }
+      load();
+      cooling = setTimeout(function () {
+        cooling = null;
+        if (pending) { pending = false; throttledLoad(); }
+      }, 1000);
+    }
+    var u1 = dbSubscribe('lms_sync_review', throttledLoad);
+    var u2 = dbSubscribe('events', throttledLoad);
+    return function () { clearTimeout(cooling); u1(); u2(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -134,6 +161,26 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
     }
   }
 
+  // The only other way this flag clears is lms-sync itself seeing the
+  // function again in a later fetch (index.ts sets lms_missing_since back
+  // to null the moment it reappears) -- fine for a transient truncation/
+  // visibility blip, but a function genuinely outside the sync's own fetch
+  // window (too far out, or whatever else keeps it from ever showing up
+  // again) would otherwise sit here forever with no way to clear it short
+  // of actually deleting it. This is the human's own "I checked, it's
+  // real" call — the direct counterpart to tombstonedRows' "Keep deleted".
+  async function confirmStillActive(eventId) {
+    setBusyId(eventId);
+    try {
+      await dbUpdate('events', { id: eventId, lms_missing_since: null });
+      await load();
+    } catch (e) {
+      alert(T2("Couldn't clear this flag: ") + (e.message || e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   var tombstonedRows = reviewRows.filter(function (r) { return r.kind === 'tombstoned_target' || r.kind === 'live_in_lms_but_deleted'; });
   var infoRows = reviewRows.filter(function (r) { return r.kind === 'id_change_unmigrated' || r.kind === 'migration_incomplete'; });
   var totalCount = tombstonedRows.length + missingRows.length + infoRows.length;
@@ -170,15 +217,15 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
         </div>
 
         <div style={{ overflowY: "auto", padding: 16 }}>
-          {loading && <div style={{ textAlign: "center", color: C.muted, fontSize: 13, padding: 20 }}>{T2("Loading…")}</div>}
+          {loading && !hasLoadedOnce && <div style={{ textAlign: "center", color: C.muted, fontSize: 13, padding: 20 }}>{T2("Loading…")}</div>}
 
-          {!loading && totalCount === 0 && (
+          {hasLoadedOnce && totalCount === 0 && (
             <div style={{ textAlign: "center", color: C.muted, fontSize: 13, padding: 30 }}>
               ✓ {T2("Nothing needs review right now.")}
             </div>
           )}
 
-          {!loading && tombstonedRows.length > 0 && (
+          {hasLoadedOnce && tombstonedRows.length > 0 && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: C.text, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.3 }}>
                 {T2("Hidden: in LMS but deleted here")} ({tombstonedRows.length})
@@ -222,7 +269,7 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
             </div>
           )}
 
-          {!loading && missingRows.length > 0 && (
+          {hasLoadedOnce && missingRows.length > 0 && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, cursor: "pointer" }}
                 onClick={function () { setCollapsedMissing(function (c) { return !c; }); }}>
@@ -243,6 +290,7 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
                       <span style={{ fontSize: 11, color: C.muted }}>
                         {T2("since")} {new Date(ev.lms_missing_since).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })}
                       </span>
+                      <ActionBtn label={T2("Still active, keep")} disabled={busyId === ev.id} onClick={function () { confirmStillActive(ev.id); }} />
                       <ActionBtn label={T2("Confirm cancelled, delete")} danger disabled={busyId === ev.id} onClick={function () { confirmCancelled(ev.id); }} />
                     </div>
                   </Row>
@@ -251,7 +299,7 @@ export function LmsReviewPanel({ lang = "en", currentUser = null, onClose }) {
             </div>
           )}
 
-          {!loading && infoRows.length > 0 && (
+          {hasLoadedOnce && infoRows.length > 0 && (
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: C.text, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.3 }}>
                 {T2("Id changes not auto-migrated")} ({infoRows.length})
