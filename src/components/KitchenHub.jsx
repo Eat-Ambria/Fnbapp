@@ -65,12 +65,15 @@ const SOP_TINTS = ["#F3DEE3","#EFE3CF","#DDEADF","#F8E2CB","#DEE7F4","#ECDFF1","
 // demand) but kept in place, not deleted, since it may come back later —
 // flip this back to true to re-enable editing the qty cells.
 const OS_EDIT_ENABLED = false;
-function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrides, onSaveCategory, onEditSectionQty, onResetSectionQty }) {
+function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrides, onSaveCategory, onEditSectionQty, onResetSectionQty, phone = false }) {
   const [osUsedInOpen, setOsUsedInOpen] = useState(null);
   const [osUsedInPos, setOsUsedInPos] = useState(null); // {top,left} — portaled out of the modal's overflow:auto, see below
   const [osSecUsedInOpen, setOsSecUsedInOpen] = useState(null);
   const [osSecUsedInPos, setOsSecUsedInPos] = useState(null); // same portal pattern, keyed per section-cell instead of per item name
   const [osSecEditDraft, setOsSecEditDraft] = useState("");
+  // Phone list only: the "Move…" menu that replaced the native <select> there.
+  const [osMoveOpen, setOsMoveOpen] = useState(null);
+  const [osMovePos, setOsMovePos] = useState(null);
   const [osSecSaving, setOsSecSaving] = useState(false);
   const [osEdits, setOsEdits] = useState({});
   // Collapsed-category set, not an open-category one — so a category that
@@ -79,10 +82,26 @@ function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrid
   // existed, instead of silently starting hidden.
   const [osCollapsed, setOsCollapsed] = useState(() => new Set());
   const [osSearch, setOsSearch] = useState('');
+  // Phone list: categories start folded (an opened-set, the inverse of the
+  // laptop table's collapsed-set) so the sheet opens as a short index of
+  // categories; a tap opens one. Search still opens every matching category.
+  const [osPhoneOpen, setOsPhoneOpen] = useState(() => new Set());
   // A changed yield % invalidates every override's basis — same reset the
   // yield controls already trigger explicitly; this covers it even if a
   // future caller changes yieldAdjustPct some other way.
   useEffect(()=>{ setOsEdits({}); }, [yieldAdjustPct]);
+  // Phone list: a tap anywhere outside its popovers/menu (and outside the
+  // controls that open them, which toggle themselves) closes whichever is open.
+  useEffect(()=>{
+    if (!phone || !(osMoveOpen || osUsedInOpen || osSecUsedInOpen)) return undefined;
+    const onDown = e => {
+      const t = e.target;
+      if (t && t.closest && t.closest('.kh-ospop, .kh-osm-move, .kh-osm-sec, .kh-osm-n')) return;
+      setOsMoveOpen(null); setOsUsedInOpen(null); setOsSecUsedInOpen(null);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [phone, osMoveOpen, osUsedInOpen, osSecUsedInOpen]);
   const roundQ = q => { if(!q) return "—"; if(q>=10) return String(Math.round(q*10)/10); if(q>=1) return String(Math.round(q*100)/100); return String(Math.round(q*1000)/1000); };
   // Sits below the search bar's own sticky row, not stacked at the same
   // top:0 — two sticky rows at an identical offset paint on top of each other.
@@ -105,11 +124,82 @@ function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrid
   function toggleCat(cat) {
     setOsCollapsed(prev=>{ const n=new Set(prev); if(n.has(cat)) n.delete(cat); else n.add(cat); return n; });
   }
+  // Shared by the laptop table and the phone list below — same popovers, same
+  // handlers, so both layouts open, save and reset exactly the same way.
+  function openItemUsedIn(e, key, r){
+    e.stopPropagation();
+    setOsMoveOpen(null); setOsSecUsedInOpen(null);
+    if (!r.usedIn.length) return;
+    if (osUsedInOpen===key) { setOsUsedInOpen(null); return; }
+    // Portaled to <body> (see below) — the modal's own
+    // overflow:auto body was clipping this to a sliver,
+    // same class of bug the notification bell had.
+    var rect = e.currentTarget.getBoundingClientRect();
+    setOsUsedInPos({ top: rect.bottom+4, left: Math.min(rect.left, window.innerWidth-240-12) });
+    setOsUsedInOpen(key);
+  }
+  function openSecUsedIn(e, secKey, dishesHere, curQty){
+    e.stopPropagation();
+    setOsMoveOpen(null); setOsUsedInOpen(null);
+    if (!dishesHere.length || !curQty) return;
+    if (osSecUsedInOpen===secKey) { setOsSecUsedInOpen(null); return; }
+    var rect = e.currentTarget.getBoundingClientRect();
+    setOsSecUsedInPos({ top: rect.bottom+4, left: Math.min(rect.left, window.innerWidth-240-12) });
+    setOsSecEditDraft(roundQ(curQty));
+    setOsSecUsedInOpen(secKey);
+  }
+  function itemUsedInPop(r, key){
+    return (osUsedInOpen===key && r.usedIn.length>0 && osUsedInPos && createPortal(
+                  <div className="kh-ospop" onClick={e=>e.stopPropagation()} style={{position:"fixed",top:osUsedInPos.top,left:osUsedInPos.left,zIndex:10030,minWidth:180,maxWidth:240,maxHeight:180,overflowY:"auto",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,boxShadow:"0 6px 20px rgba(0,0,0,.18)",padding:"8px 10px"}}>
+                    <div style={{fontSize:9.5,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:5}}>{T2("Used in")}</div>
+                    {r.usedIn.map((dn,dni)=>(<div key={dni} style={{fontSize:12,color:C.text,padding:"2px 0",whiteSpace:"nowrap"}}>{dn}</div>))}
+                  </div>,
+                  document.body
+                ));
+  }
+  function secUsedInPop(r, g, secKey, dishesHere){
+    return (osSecUsedInOpen===secKey && dishesHere.length>0 && osSecUsedInPos && createPortal(
+                    <div className="kh-ospop" onClick={e=>e.stopPropagation()} style={{position:"fixed",top:osSecUsedInPos.top,left:osSecUsedInPos.left,zIndex:10030,minWidth:190,maxWidth:240,maxHeight:260,overflowY:"auto",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,boxShadow:"0 6px 20px rgba(0,0,0,.18)",padding:"8px 10px",textAlign:"left"}}>
+                      <div style={{fontSize:9.5,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:5}}>{T2("Used in")} · {g.name}</div>
+                      {dishesHere.map((dn,dni)=>(<div key={dni} style={{fontSize:12,color:C.text,padding:"2px 0",whiteSpace:"nowrap"}}>{dn}</div>))}
+                      {onEditSectionQty && (<>
+                        <div style={{borderTop:`1px solid ${C.borderLight}`,marginTop:7,paddingTop:7,display:"flex",alignItems:"center",gap:6}}>
+                          <input type="number" step="any" value={osSecEditDraft} disabled={osSecSaving}
+                            onChange={e=>setOsSecEditDraft(e.target.value)}
+                            onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
+                            style={{width:70,boxSizing:"border-box",padding:"4px 6px",border:`1px solid ${C.border}`,borderRadius:6,fontSize:12,fontFamily:K.fontBody,outline:"none"}}/>
+                          <button disabled={osSecSaving} onClick={async()=>{
+                              const v = parseFloat(osSecEditDraft);
+                              if(isNaN(v)||v<0) return;
+                              setOsSecSaving(true);
+                              try { await onEditSectionQty(r, g.id, v); setOsSecUsedInOpen(null); }
+                              finally { setOsSecSaving(false); }
+                            }}
+                            className="kh-ospop-save" style={{flex:1,padding:"4px 8px",borderRadius:6,border:"none",background:C.wine,color:"#fff",fontSize:11,fontWeight:700,cursor:osSecSaving?"progress":"pointer"}}>
+                            {osSecSaving?T2("Saving…"):T2("Save")}
+                          </button>
+                        </div>
+                        <div style={{fontSize:9,color:C.faint,marginTop:5,lineHeight:1.3}}>{T2("Scales each dish above's own yield by the same ratio.")}</div>
+                        {onResetSectionQty && (
+                          <button disabled={osSecSaving} onClick={async()=>{
+                              setOsSecSaving(true);
+                              try { await onResetSectionQty(r, g.id); setOsSecUsedInOpen(null); }
+                              finally { setOsSecSaving(false); }
+                            }}
+                            style={{width:"100%",marginTop:6,padding:"4px 8px",borderRadius:6,border:`1px solid ${C.border}`,background:"transparent",color:C.muted,fontSize:10.5,fontWeight:600,cursor:osSecSaving?"progress":"pointer"}}>
+                            {T2("Reset to original")}
+                          </button>
+                        )}
+                      </>)}
+                    </div>,
+                    document.body
+                  ));
+  }
   const searchBar = (
-    <div style={{display:"flex",alignItems:"center",gap:8,height:SEARCH_BAR_H,boxSizing:"border-box",padding:"0 4px",position:"sticky",top:0,zIndex:7,background:C.surface}}>
+    <div className="kh-os-search" style={{display:"flex",alignItems:"center",gap:8,height:SEARCH_BAR_H,boxSizing:"border-box",padding:"0 4px",position:"sticky",top:0,zIndex:7,background:C.surface}}>
       <Icon name="search" size={14} strokeWidth={2} color={C.muted}/>
       <input type="text" value={osSearch} onChange={e=>setOsSearch(e.target.value)}
-        placeholder={T2("Search ingredient…")}
+        placeholder={T2("Search ingredient…")} className="kh-os-sinput"
         style={{flex:1,maxWidth:260,border:`1px solid ${C.border}`,borderRadius:8,padding:"7px 10px",
           fontSize:12,fontFamily:K.fontBody,color:C.text,outline:"none"}}/>
       {osSearch && (
@@ -123,6 +213,124 @@ function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrid
     return (<>
       {searchBar}
       <div style={{padding:"30px 0",fontSize:12,color:C.muted,fontStyle:"italic",textAlign:"center"}}>{T2("No ingredients match")} "{osSearch}"</div>
+    </>);
+  }
+  // Phone: the same rows as an ingredient list instead of a table that had to
+  // be scrolled sideways. Each ingredient shows its total, then one chip per
+  // section that actually uses it (the table's blank "—" cells carry nothing,
+  // so they are left out). Name tap, chip tap, Move… and the category fold all
+  // call the same handlers as the table above.
+  if (phone) {
+    return (<>
+      {searchBar}
+      <div className="kh-osm" onClick={()=>{setOsUsedInOpen(null);setOsSecUsedInOpen(null);setOsMoveOpen(null);}}>
+        {orderedCats.map(cat=>{
+          const catRows = byCat[cat];
+          const isOpen = searchQ ? true : osPhoneOpen.has(cat);
+          return (
+            <section key={cat} className="kh-osm-grp">
+              <button type="button" className="kh-osm-gh" aria-expanded={isOpen} onClick={e=>{
+                e.stopPropagation();
+                setOsPhoneOpen(prev=>{ const n=new Set(prev); if(n.has(cat)) n.delete(cat); else n.add(cat); return n; });
+              }}>
+                <span className="kh-osm-gchev" style={{transform:isOpen?"rotate(180deg)":"none"}}><Icon name="chevronD" size={14} strokeWidth={2.1}/></span>
+                <span className="kh-osm-gemo" aria-hidden="true">{catMeta(cat).emoji}</span>
+                <span className="kh-osm-gn">{T2(cat)}</span>
+                <span className="kh-osm-gc">{catRows.length}</span>
+              </button>
+              {isOpen && catRows.map((r,i)=>{
+                const key = cat+i;
+                const secs = osGroups.filter(g=>r.bySection[g.id]);
+                return (
+                  <div key={i} className="kh-osm-row">
+                    {/* One grid for the total line and every section line
+                        (name | qty | unit), so all the numbers line up in one
+                        column under the total. */}
+                    <div className="kh-osm-top">
+                      <span className={"kh-osm-n"+(r.usedIn.length?" is-tap":"")} onClick={e=>openItemUsedIn(e, key, r)}>{r.n}</span>
+                      <b className="kh-osm-q">{roundQ(r.total)}</b>
+                      <span className="kh-osm-u">{r.u}</span>
+                    </div>
+                    {itemUsedInPop(r, key)}
+                    {secs.length>0 && <div className="kh-osm-secs">
+                      {secs.map(g=>{
+                        const secKey = key+"|"+g.id;
+                        const dishesHere = (r.usedInBySection && r.usedInBySection[g.id]) || [];
+                        const curQty = r.bySection[g.id];
+                        return (
+                          <React.Fragment key={g.id}>
+                            <span className={"kh-osm-sec"+(dishesHere.length?" is-tap":"")+(osSecUsedInOpen===secKey?" is-open":"")}
+                              onClick={e=>openSecUsedIn(e, secKey, dishesHere, curQty)}>
+                              <span className="kh-osm-secn">{g.icon} {g.name}</span>
+                              <span className="kh-osm-sq">{roundQ(curQty)}</span>
+                              <span className="kh-osm-su">{r.u}</span>
+                            </span>
+                            {secUsedInPop(r, g, secKey, dishesHere)}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>}
+                    <div className="kh-osm-foot">
+                      {onSaveCategory && (<>
+                        {/* Same choice the table's <select> offers (every other
+                            category) and the same onSaveCategory call; drawn as
+                            the app's own menu instead of the browser's list. */}
+                        <button type="button" aria-haspopup="menu" aria-expanded={osMoveOpen===key}
+                          className={"kh-osm-move"+(osMoveOpen===key?" is-open":"")}
+                          onClick={e=>{
+                            e.stopPropagation();
+                            setOsUsedInOpen(null); setOsSecUsedInOpen(null);
+                            if (osMoveOpen===key) { setOsMoveOpen(null); return; }
+                            var rect = e.currentTarget.getBoundingClientRect();
+                            var left = Math.max(12, Math.min(rect.left, window.innerWidth-256-12));
+                            // Opens upward when the row is near the bottom of the screen.
+                            setOsMovePos(window.innerHeight-rect.bottom < 300
+                              ? { bottom: window.innerHeight-rect.top+6, left }
+                              : { top: rect.bottom+6, left });
+                            setOsMoveOpen(key);
+                          }}>
+                          {T2("Move…")}<Icon name="chevronD" size={13} strokeWidth={2.1}/>
+                        </button>
+                        {osMoveOpen===key && osMovePos && createPortal(
+                          <div className="kh-ospop kh-osmenu" role="menu" onClick={e=>e.stopPropagation()}
+                            style={{position:"fixed",...osMovePos,zIndex:10030,width:256,maxHeight:340,overflowY:"auto",
+                              background:K.surface,border:`1px solid ${K.cardWarmLine}`,borderRadius:12,
+                              boxShadow:"0 10px 28px rgba(10,16,12,.2)",padding:6,fontFamily:K.fontBody}}>
+                            {/* Same category look as Collect from store: its emoji on its tone. */}
+                            <div className="kh-osmenu-h">
+                              <div className="kh-osmenu-t">{T2("Move to a category")}</div>
+                              <div className="kh-osmenu-nm">{r.n}</div>
+                            </div>
+                            {(()=>{ const m = catMeta(cat), t = tone(m.toneName); return (
+                              <div className="kh-osmenu-cur">
+                                <span className="kh-osmenu-ic" aria-hidden="true" style={{background:t.bg,borderColor:t.border}}>{m.emoji}</span>
+                                <span className="kh-osmenu-l">{T2(cat)}<small>{T2("Current category")}</small></span>
+                                <span className="kh-osmenu-tick"><Icon name="check" size={16} strokeWidth={2.4}/></span>
+                              </div>
+                            ); })()}
+                            {INGR_CATEGORY_ORDER.filter(c=>c!==cat).map(c=>{
+                              const m = catMeta(c), t = tone(m.toneName);
+                              return (
+                                <button key={c} type="button" role="menuitem" className="kh-osmenu-i"
+                                  onClick={()=>{ setOsMoveOpen(null); onSaveCategory(r.n, c); }}>
+                                  <span className="kh-osmenu-ic" aria-hidden="true" style={{background:t.bg,borderColor:t.border}}>{m.emoji}</span>
+                                  <span className="kh-osmenu-l">{T2(c)}</span>
+                                  <Icon name="chevronR" size={14} strokeWidth={2.1}/>
+                                </button>
+                              );
+                            })}
+                          </div>,
+                          document.body
+                        )}
+                      </>)}
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
     </>);
   }
   return (<>
@@ -165,27 +373,11 @@ function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrid
           <tr key={i} style={{borderBottom:`1px solid ${C.borderLight}`}}>
             <td style={{...tdStyle,textAlign:"left",fontWeight:500,color:C.text,position:"sticky",left:0,background:C.surface,whiteSpace:"normal",wordBreak:"break-word",zIndex:osUsedInOpen===(cat+i)?5:"auto"}}>
               <span style={{position:"relative",display:"inline-block"}}>
-                <span onClick={e=>{
-                    e.stopPropagation();
-                    if (!r.usedIn.length) return;
-                    if (osUsedInOpen===(cat+i)) { setOsUsedInOpen(null); return; }
-                    // Portaled to <body> (see below) — the modal's own
-                    // overflow:auto body was clipping this to a sliver,
-                    // same class of bug the notification bell had.
-                    var rect = e.currentTarget.getBoundingClientRect();
-                    setOsUsedInPos({ top: rect.bottom+4, left: Math.min(rect.left, window.innerWidth-240-12) });
-                    setOsUsedInOpen(cat+i);
-                  }}
+                <span onClick={e=>openItemUsedIn(e, cat+i, r)}
                   style={{cursor:r.usedIn.length?"pointer":"default",textDecoration:r.usedIn.length?"underline dotted":"none",textUnderlineOffset:2}}>
                   {r.n}
                 </span>
-                {osUsedInOpen===(cat+i) && r.usedIn.length>0 && osUsedInPos && createPortal(
-                  <div onClick={e=>e.stopPropagation()} style={{position:"fixed",top:osUsedInPos.top,left:osUsedInPos.left,zIndex:10030,minWidth:180,maxWidth:240,maxHeight:180,overflowY:"auto",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,boxShadow:"0 6px 20px rgba(0,0,0,.18)",padding:"8px 10px"}}>
-                    <div style={{fontSize:9.5,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:5}}>{T2("Used in")}</div>
-                    {r.usedIn.map((dn,dni)=>(<div key={dni} style={{fontSize:12,color:C.text,padding:"2px 0",whiteSpace:"nowrap"}}>{dn}</div>))}
-                  </div>,
-                  document.body
-                )}
+                {itemUsedInPop(r, cat+i)}
               </span>
               {onSaveCategory && (
                 <select onClick={e=>e.stopPropagation()} value="" onChange={e=>{if(e.target.value) onSaveCategory(r.n, e.target.value);}}
@@ -219,54 +411,11 @@ function OrderingSheetTable({ rows, osGroups, yieldAdjustPct, T2, ingrCatOverrid
               const curQty = r.bySection[g.id];
               return (
                 <td key={g.id} style={{...tdStyle,position:"relative"}}>
-                  <span onClick={e=>{
-                      e.stopPropagation();
-                      if (!dishesHere.length || !curQty) return;
-                      if (osSecUsedInOpen===secKey) { setOsSecUsedInOpen(null); return; }
-                      var rect = e.currentTarget.getBoundingClientRect();
-                      setOsSecUsedInPos({ top: rect.bottom+4, left: Math.min(rect.left, window.innerWidth-240-12) });
-                      setOsSecEditDraft(roundQ(curQty));
-                      setOsSecUsedInOpen(secKey);
-                    }}
+                  <span onClick={e=>openSecUsedIn(e, secKey, dishesHere, curQty)}
                     style={{cursor:dishesHere.length?"pointer":"default",textDecoration:dishesHere.length?"underline dotted":"none",textUnderlineOffset:2}}>
                     {roundQ(curQty)}
                   </span>
-                  {osSecUsedInOpen===secKey && dishesHere.length>0 && osSecUsedInPos && createPortal(
-                    <div onClick={e=>e.stopPropagation()} style={{position:"fixed",top:osSecUsedInPos.top,left:osSecUsedInPos.left,zIndex:10030,minWidth:190,maxWidth:240,maxHeight:260,overflowY:"auto",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,boxShadow:"0 6px 20px rgba(0,0,0,.18)",padding:"8px 10px",textAlign:"left"}}>
-                      <div style={{fontSize:9.5,fontWeight:700,color:C.muted,textTransform:"uppercase",letterSpacing:.4,marginBottom:5}}>{T2("Used in")} · {g.name}</div>
-                      {dishesHere.map((dn,dni)=>(<div key={dni} style={{fontSize:12,color:C.text,padding:"2px 0",whiteSpace:"nowrap"}}>{dn}</div>))}
-                      {onEditSectionQty && (<>
-                        <div style={{borderTop:`1px solid ${C.borderLight}`,marginTop:7,paddingTop:7,display:"flex",alignItems:"center",gap:6}}>
-                          <input type="number" step="any" value={osSecEditDraft} disabled={osSecSaving}
-                            onChange={e=>setOsSecEditDraft(e.target.value)}
-                            onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
-                            style={{width:70,boxSizing:"border-box",padding:"4px 6px",border:`1px solid ${C.border}`,borderRadius:6,fontSize:12,fontFamily:K.fontBody,outline:"none"}}/>
-                          <button disabled={osSecSaving} onClick={async()=>{
-                              const v = parseFloat(osSecEditDraft);
-                              if(isNaN(v)||v<0) return;
-                              setOsSecSaving(true);
-                              try { await onEditSectionQty(r, g.id, v); setOsSecUsedInOpen(null); }
-                              finally { setOsSecSaving(false); }
-                            }}
-                            style={{flex:1,padding:"4px 8px",borderRadius:6,border:"none",background:C.wine,color:"#fff",fontSize:11,fontWeight:700,cursor:osSecSaving?"progress":"pointer"}}>
-                            {osSecSaving?T2("Saving…"):T2("Save")}
-                          </button>
-                        </div>
-                        <div style={{fontSize:9,color:C.faint,marginTop:5,lineHeight:1.3}}>{T2("Scales each dish above's own yield by the same ratio.")}</div>
-                        {onResetSectionQty && (
-                          <button disabled={osSecSaving} onClick={async()=>{
-                              setOsSecSaving(true);
-                              try { await onResetSectionQty(r, g.id); setOsSecUsedInOpen(null); }
-                              finally { setOsSecSaving(false); }
-                            }}
-                            style={{width:"100%",marginTop:6,padding:"4px 8px",borderRadius:6,border:`1px solid ${C.border}`,background:"transparent",color:C.muted,fontSize:10.5,fontWeight:600,cursor:osSecSaving?"progress":"pointer"}}>
-                            {T2("Reset to original")}
-                          </button>
-                        )}
-                      </>)}
-                    </div>,
-                    document.body
-                  )}
+                  {secUsedInPop(r, g, secKey, dishesHere)}
                 </td>
               );
             })}
@@ -303,14 +452,14 @@ function PlanSectionModal({ open, onClose, icon, title, meta, children }) {
   }, [open]);
   if (!open) return null;
   return createPortal(
-    <div onClick={onClose} role="presentation"
+    <div onClick={onClose} role="presentation" className="kh-psm"
       style={{ position: "fixed", inset: 0, zIndex: 9000, background: K.modalScrim,
         display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}
+      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="kh-psm-panel"
         style={{ position: "relative", background: K.modalBg, border: `1px solid ${K.modalLine}`,
           borderRadius: K.modalRadius, boxShadow: K.shadowLift, width: "100%", maxWidth: 980,
           maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "18px 22px", flexWrap: "wrap",
+        <div className="kh-psm-head" style={{ display: "flex", alignItems: "center", gap: 12, padding: "18px 22px", flexWrap: "wrap",
           borderBottom: `1px solid ${K.cardWarmLine}` }}>
           <span style={{ width: 40, height: 40, borderRadius: 13, flexShrink: 0, background: K.sageBg,
             border: `1px solid ${K.sageBorder}`, fontSize: 19, lineHeight: 1,
@@ -324,7 +473,7 @@ function PlanSectionModal({ open, onClose, icon, title, meta, children }) {
             <Icon name="close" size={16} strokeWidth={2.1} />
           </button>
         </div>
-        <div style={{ overflowY: "auto", minHeight: 0 }}>{children}</div>
+        <div className="kh-psm-body" style={{ overflowY: "auto", minHeight: 0 }}>{children}</div>
       </div>
     </div>,
     document.body
@@ -1264,6 +1413,18 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     }
   },[planEvId]);
   const [planSelDate, setPlanSelDate] = useState(null);
+  // Phone only: the Planning function row a tap opened in a bottom sheet (its id),
+  // and whether that sheet lists every dish or the first few.
+  const [planFnSheet, setPlanFnSheet] = useState(null);
+  const [planFnAll, setPlanFnAll] = useState(false);
+  // In-app confirm / notice (KModal) for Planning's yield + ordering-sheet
+  // actions, in place of the browser's own alert()/confirm() boxes. Same
+  // promise pattern as DishLibrary's askConfirm: askConfirm resolves true/false,
+  // askAlert resolves when it is dismissed.
+  const [khDlg, setKhDlg] = useState(null);
+  const askConfirm = o => new Promise(resolve => setKhDlg({ ...o, resolve }));
+  const askAlert = o => new Promise(resolve => setKhDlg({ ...o, alertOnly: true, resolve }));
+  const answerKhDlg = v => { const d = khDlg; setKhDlg(null); if (d) d.resolve(v); };
   // End date of a multi-day "plan between 2 dates" range — null means the
   // range is just planSelDate alone (the original single-day behaviour).
   const [planRangeEnd, setPlanRangeEnd] = useState(null);
@@ -2534,8 +2695,17 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     return c.toDataURL("image/jpeg",0.7);
   }
 
-  // Global 1-second tick drives all running timers
-  useEffect(()=>{const t=setInterval(()=>setTick(k=>k+1),1000);return()=>clearInterval(t);},[]);
+  // Global 1-second tick drives all running timers. Only Event Day ("today")
+  // and Prep Day ("d1") show running timers; on SOPs / Planning / Analytics a
+  // tick just re-rendered the whole hub every second for nothing, and on a
+  // phone that stalled scrolling once a second. Coming back to a timer tab
+  // ticks at once so the clocks are current immediately.
+  useEffect(()=>{
+    if(tab!=="today"&&tab!=="d1") return;
+    setTick(k=>k+1);
+    const t=setInterval(()=>setTick(k=>k+1),1000);
+    return()=>clearInterval(t);
+  },[tab]);
   // Overtime siren on Prep Day — the same shared siren Event Day uses. Only
   // driven while the Prep Day tab is showing, so it never cuts off Event Day's
   // own alarm.
@@ -3114,6 +3284,18 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     // to auto and the page simply scrolls as one, which is the old behaviour.
     <div className="kh-scope" style={{position:"relative",display:"flex",flexDirection:"column",height:"100%",minHeight:0}}>
 
+      {/* askConfirm / askAlert dialog. Above the ordering sheet's popovers (10030). */}
+      <KModal open={!!khDlg} zIndex={10040}
+        toneName={khDlg?.tone || (khDlg?.alertOnly ? "brand" : "danger")}
+        icon={khDlg?.icon || "alert"}
+        title={khDlg?.title || ""}
+        body={khDlg?.message || ""}
+        confirmLabel={khDlg?.confirmLabel || T2("OK")}
+        confirmIcon={khDlg?.confirmIcon}
+        cancelLabel={khDlg?.alertOnly ? T2("Close") : T2("Cancel")}
+        onConfirm={khDlg?.alertOnly ? undefined : ()=>answerKhDlg(true)}
+        onClose={()=>answerKhDlg(false)} />
+
       {/* Which functions to reset. Body is built at render time, not stored in
           state, so the checkboxes reflect the current selection. */}
       <KModal
@@ -3327,23 +3509,25 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
 
       {/* -- SOP Add/Edit Modal -- */}
       {sopModal&&!editingSteps&&(
-        <div onClick={()=>setSopModal(null)} style={{position:"fixed",inset:0,zIndex:9999,background:K.modalScrim,
+        // kh-sopm*: on a phone (theme.js, max-width 640px) this becomes a
+        // bottom sheet - one scroll area, Cancel/Save pinned at the bottom.
+        <div className="kh-sopm" onClick={()=>setSopModal(null)} style={{position:"fixed",inset:0,zIndex:9999,background:K.modalScrim,
           display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"28px 20px",overflowY:"auto"}}>
-          <div onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"
+          <div className="kh-sopm-panel" onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"
             style={{position:"relative",background:K.modalBg,border:`1px solid ${K.modalLine}`,borderRadius:K.modalRadius,
               boxShadow:K.shadowLift,maxWidth:760,width:"100%",overflow:"hidden"}}>
             <ModalWatermark/>
 
-            <div style={{position:"relative",zIndex:1,padding:"24px 26px 0",display:"flex",alignItems:"center",gap:18}}>
-              <span style={{width:60,height:60,borderRadius:18,flexShrink:0,background:K.brandBg,color:K.brand,
+            <div className="kh-sopm-head" style={{position:"relative",zIndex:1,padding:"24px 26px 0",display:"flex",alignItems:"center",gap:18}}>
+              <span className="kh-sopm-ico" style={{width:60,height:60,borderRadius:18,flexShrink:0,background:K.brandBg,color:K.brand,
                 border:`1px solid ${K.brandBorder}`,display:"flex",alignItems:"center",justifyContent:"center"}}>
                 <Icon name="chefHat" size={28} strokeWidth={1.7}/>
               </span>
               <span style={{minWidth:0,flex:1}}>
-                <span style={{display:"block",...type.sectionHead,fontSize:26,color:K.hdrTitle}}>
+                <span className="kh-sopm-t" style={{display:"block",...type.sectionHead,fontSize:26,color:K.hdrTitle}}>
                   {sopModal.mode==="edit"?T2("Edit Recipe SOP"):T2("Add Recipe SOP")}
                 </span>
-                <span style={{display:"block",fontSize:14,color:K.hdrMeta,marginTop:2}}>
+                <span className="kh-sopm-s" style={{display:"block",fontSize:14,color:K.hdrMeta,marginTop:2}}>
                   {T2("Create a new recipe with step-by-step instructions")}
                 </span>
               </span>
@@ -3355,7 +3539,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               </button>
             </div>
 
-            <div style={{position:"relative",zIndex:1,padding:"22px 26px"}}>
+            <div className="kh-sopm-body" style={{position:"relative",zIndex:1,padding:"22px 26px"}}>
               {(()=>{
                 const lbl={display:"block",fontSize:14,fontWeight:700,color:K.hdrTitle,marginBottom:8};
                 // Icon inside the field, so the label above it can be a plain
@@ -3368,6 +3552,10 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   fontSize:15,color:K.text,fontFamily:K.fontBody};
                 const catSel=safeArr(RECIPE_DB.cats).find(c=>c.id===sopForm.catId);
                 return(<>
+                  {/* Plain wrapper on laptop; on a phone it is the white
+                      "Recipe details" card. */}
+                  <div className="kh-sopm-card">
+                  {isPhone&&<div className="kh-sopm-eyebrow"><Icon name="clipboard" size={14} strokeWidth={2}/>{T2("Recipe details")}</div>}
                   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:16,marginBottom:16}}>
                     <div>
                       <label style={lbl}>{T2("Recipe Name")} <span style={{color:K.danger}}>*</span></label>
@@ -3401,12 +3589,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   {/* The whole panel is the label, so the description is part of
                       the hit area rather than text you have to read and then go
                       hunting for the box. */}
-                  <label style={{display:"flex",alignItems:"center",gap:16,padding:"16px 18px",borderRadius:16,
+                  <label className={"kh-sopm-bg"+(sopForm.bg?" is-on":"")} style={{display:"flex",alignItems:"center",gap:16,padding:"16px 18px",borderRadius:16,
                     background:sopForm.bg?K.warnBg:K.surfaceAlt,
                     border:`1px solid ${sopForm.bg?K.warnBorder:K.line}`,cursor:"pointer",marginBottom:20}}>
                     <input type="checkbox" checked={!!sopForm.bg} onChange={e=>setSopForm(p=>({...p,bg:e.target.checked}))}
                       style={{width:19,height:19,accentColor:K.brand,cursor:"pointer",flexShrink:0,margin:0}}/>
-                    <span style={{width:56,height:56,borderRadius:"50%",flexShrink:0,background:K.warnBg,
+                    <span className="kh-sopm-bgico" style={{width:56,height:56,borderRadius:"50%",flexShrink:0,background:K.warnBg,
                       border:`1px solid ${K.warnBorder}`,display:"flex",alignItems:"center",justifyContent:"center",
                       fontSize:26,lineHeight:1}}>{"\u{1F958}"}</span>
                     <span style={{minWidth:0}}>
@@ -3415,42 +3603,46 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <span style={{fontSize:11.5,fontWeight:700,padding:"3px 10px",borderRadius:K.rPill,
                           background:K.brandBg,border:`1px solid ${K.brandBorder}`,color:K.brandText}}>{T2("Recommended")}</span>
                       </span>
-                      <span style={{display:"block",fontSize:13.5,color:K.hdrMeta,marginTop:4,lineHeight:1.5}}>
-                        {T2("Mark this recipe as a base gravy — it will be listed first in each section on Event Day and D-1 prep, right after ingredient collection.")}
+                      <span className="kh-sopm-bgd" style={{display:"block",fontSize:13.5,color:K.hdrMeta,marginTop:4,lineHeight:1.5}}>
+                        {T2("Tick to show it at the top of each section on Event Day and Prep Day.")}
                       </span>
                     </span>
                   </label>
+                  </div>
 
-                  <div style={{height:1,background:K.modalLine,margin:"0 0 18px"}}/>
+                  <div className="kh-sopm-div" style={{height:1,background:K.modalLine,margin:"0 0 18px"}}/>
 
-                  <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:14,flexWrap:"wrap"}}>
-                    <span style={{...type.sectionHead,fontSize:21,color:K.hdrTitle}}>
+                  <div className="kh-sopm-sh" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:14,flexWrap:"wrap"}}>
+                    <span className="kh-sopm-sht" style={{...type.sectionHead,fontSize:21,color:K.hdrTitle}}>
                       {T2("Steps")} <span style={{fontSize:15,color:K.textFaint,fontWeight:500}}>({sopForm.steps.length})</span>
                     </span>
-                    <KButton variant="brand" icon="plus" onClick={sopAddStep}
+                    <KButton className="kh-sopm-add" variant="brand" icon="plus" onClick={sopAddStep}
                       style={{padding:"12px 20px",borderRadius:K.rPill,fontSize:14}}>{T2("Add step")}</KButton>
                   </div>
 
-                  <div style={{maxHeight:"46vh",overflowY:"auto"}} className="kh-thinscroll">
+                  <div style={{maxHeight:"46vh",overflowY:"auto"}} className="kh-thinscroll kh-sopm-list">
                     {sopForm.steps.map((step,si)=>(
                       <div key={si} data-dragrow onDragOver={e=>e.preventDefault()} onDrop={()=>sopReorderStepTo(si)}
-                        style={{display:"flex",gap:14,alignItems:"flex-start",marginBottom:12,padding:"14px",
+                        className="kh-sopm-step" style={{display:"flex",gap:14,alignItems:"flex-start",marginBottom:12,padding:"14px",
                           borderRadius:16,background:"#FFFFFF",opacity:stepDragIdx===si?.4:1,transition:"opacity .12s ease",
                           border:`1px solid ${step.ccp?K.dangerBorder:K.line}`}}>
-                        <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8,flexShrink:0}}>
-                          <span style={{display:"flex",alignItems:"center",justifyContent:"center",width:34,height:34,
+                        <div className="kh-sopm-rail" style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8,flexShrink:0}}>
+                          <span className="kh-sopm-num" style={{display:"flex",alignItems:"center",justifyContent:"center",width:34,height:34,
                             borderRadius:"50%",background:step.ccp?K.danger:K.brand,color:"#FFFFFF",
                             fontSize:14,fontWeight:700,fontVariantNumeric:"tabular-nums"}}>{si+1}</span>
-                          <span style={{width:1,flex:1,minHeight:10,background:K.lineSoft}}/>
-                          <span draggable onDragStart={e=>armRowDrag(e,setStepDragIdx,si)} onDragEnd={()=>setStepDragIdx(null)}
+                          {isPhone&&<span className="kh-sopm-stepl">{T2("Step")} {si+1}{step.d1?<em>{T2("D-1 prep")}</em>:null}</span>}
+                          <span className="kh-sopm-line" style={{width:1,flex:1,minHeight:10,background:K.lineSoft}}/>
+                          <span className="kh-sopm-grip" draggable onDragStart={e=>armRowDrag(e,setStepDragIdx,si)} onDragEnd={()=>setStepDragIdx(null)}
                             title={T2("Drag to reorder")}
                             style={{cursor:"grab",display:"inline-flex",alignItems:"center",gap:2,color:K.textFaint,userSelect:"none"}}>
                             <Icon name="more" size={14} style={{transform:"rotate(90deg)",marginRight:-5}}/><Icon name="more" size={14} style={{transform:"rotate(90deg)"}}/>
                           </span>
                         </div>
 
-                        <div style={{flex:1,minWidth:0}}>
-                          <div style={{display:"flex",gap:9,alignItems:"center",marginBottom:9,flexWrap:"wrap"}}>
+                        <div className="kh-sopm-main" style={{flex:1,minWidth:0}}>
+                          <div className="kh-sopm-trow" style={{display:"flex",gap:9,alignItems:"center",marginBottom:9,flexWrap:"wrap"}}>
+                            {/* Phone only: a small caption over each field (kh-sopm-flbl). */}
+                            {isPhone&&<span className="kh-sopm-flbl">{T2("Step name")}</span>}
                             <span style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:12,
                               border:`1px solid ${K.line}`,overflow:"hidden",flex:"1 1 240px",minWidth:0}}>
                               <span style={{display:"flex",alignItems:"center",padding:"0 11px",color:K.textFaint,
@@ -3458,18 +3650,18 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 <Icon name="listCheck" size={16} strokeWidth={1.9}/>
                               </span>
                               <input value={step.t} onChange={e=>sopFormStep(si,"t",e.target.value)}
-                                placeholder={T2("Step title (e.g. Marinate the paneer)")}
+                                placeholder={isPhone?T2("e.g. Marinate the paneer"):T2("Step title (e.g. Marinate the paneer)")}
                                 style={{flex:1,minWidth:0,padding:"11px 12px",border:"none",outline:"none",background:"transparent",
                                   fontSize:14,fontWeight:600,color:K.hdrTitle,fontFamily:K.fontBody}}/>
                             </span>
-                            <button onClick={()=>sopDuplicateStep(si)} className="kh-rip" onPointerDown={ripple}
+                            <button onClick={()=>sopDuplicateStep(si)} className="kh-rip kh-sopm-dup" onPointerDown={ripple}
                               title={T2("Duplicate this step")}
                               style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.surfaceAlt,
                                 border:`1px solid ${K.line}`,color:K.textMuted,cursor:"pointer",padding:0,
                                 display:"flex",alignItems:"center",justifyContent:"center"}}>
                               <Icon name="note" size={16}/>
                             </button>
-                            <button onClick={()=>sopRemoveStep(si)} className="kh-rip" onPointerDown={ripple}
+                            <button onClick={()=>sopRemoveStep(si)} className="kh-rip kh-sopm-del" onPointerDown={ripple}
                               title={T2("Remove step")}
                               style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.dangerBg,
                                 border:`1px solid ${K.dangerBorder}`,color:K.danger,cursor:"pointer",padding:0,
@@ -3478,6 +3670,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             </button>
                           </div>
 
+                          {isPhone&&<span className="kh-sopm-flbl">{T2("How to do it (in Hindi)")}</span>}
                           <div style={{display:"flex",background:"#FFFFFF",borderRadius:12,border:`1px solid ${K.line}`,
                             overflow:"hidden",marginBottom:9}}>
                             <span style={{display:"flex",alignItems:"flex-start",padding:"12px 11px",color:K.textFaint,
@@ -3485,16 +3678,16 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               <Icon name="note" size={16} strokeWidth={1.9}/>
                             </span>
                             <textarea value={step.i} onChange={e=>sopFormStep(si,"i",e.target.value)} rows={2}
-                              placeholder={`${T2("Instructions (Hindi)")}\n${T2("e.g.")} पनीर को दही, नमक और मसालों के साथ 30 मिनट तक मेरिनेट करें।`}
+                              placeholder={`${isPhone?"":T2("Instructions (Hindi)")+"\n"}${T2("e.g.")} पनीर को दही, नमक और मसालों के साथ 30 मिनट तक मेरिनेट करें।`}
                               style={{flex:1,minWidth:0,padding:"11px 12px",border:"none",outline:"none",background:"transparent",
                                 fontSize:14,color:K.text,fontFamily:K.fontBody,resize:"vertical",minHeight:62,lineHeight:1.5}}/>
                           </div>
 
-                          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
+                          <div className="kh-sopm-meta" style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
                             {!(step.subs&&step.subs.length>0)&&(
-                              <span style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:12,
+                              <span className="kh-sopm-time" style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:12,
                                 border:`1px solid ${K.line}`,overflow:"hidden",width:150}}>
-                                <span style={{padding:"0 0 0 12px",color:K.textFaint,display:"flex"}}><Icon name="clock" size={16} strokeWidth={1.9}/></span>
+                                <span style={{padding:"0 0 0 12px",color:K.textFaint,display:"flex"}}><Icon name="clock" size={16} strokeWidth={1.9}/>{isPhone&&<span className="kh-sopm-tlbl">{T2("Time")}</span>}</span>
                                 <input type="number" step="0.5" min="0" value={step.tm?Math.round(step.tm/60*10)/10:""}
                                   onChange={e=>sopFormStep(si,"tm",Math.round(Math.max(0,parseFloat(e.target.value)||0)*60))}
                                   placeholder="0"
@@ -3504,7 +3697,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 <span style={{padding:"0 12px 0 4px",fontSize:13,fontWeight:600,color:K.textFaint}}>min</span>
                               </span>
                             )}
-                            <span style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:12,
+                            {isPhone&&<span className="kh-sopm-flbl kh-sopm-ccpl">{T2("Food safety check (CCP)")} <i>· {T2("optional")}</i></span>}
+                            <span className="kh-sopm-ccp" style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:12,
                               border:`1px solid ${step.ccp?K.dangerBorder:K.line}`,overflow:"hidden",flex:"1 1 220px",minWidth:0}}>
                               <span style={{display:"flex",alignItems:"center",gap:7,padding:"0 11px",
                                 color:step.ccp?K.danger:K.textFaint,borderRight:`1px solid ${K.lineSoft}`,alignSelf:"stretch"}}>
@@ -3512,22 +3706,24 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 <span style={{fontSize:12,fontWeight:700,letterSpacing:".4px"}}>CCP</span>
                               </span>
                               <input value={step.ccp} onChange={e=>sopFormStep(si,"ccp",e.target.value)}
-                                list="ccp-opts-modal" placeholder={T2("Critical control")}
+                                list="ccp-opts-modal" placeholder={isPhone?T2("e.g. Cook till 75°C inside"):T2("Critical control")}
                                 style={{flex:1,minWidth:0,padding:"11px 12px",border:"none",outline:"none",background:"transparent",
                                   fontSize:14,color:K.text,fontFamily:K.fontBody}}/>
                             </span>
-                            <label style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",flexShrink:0,
+                            <label className="kh-sopm-d1" style={{display:"inline-flex",alignItems:"center",gap:9,cursor:"pointer",flexShrink:0,
                               padding:"10px 15px",borderRadius:12,fontSize:13.5,fontWeight:700,
                               background:step.d1?K.brandBg:"#FFFFFF",
                               border:`1px solid ${step.d1?K.brandBorder:K.line}`,
                               color:step.d1?K.brandText:K.textMuted}}>
                               <input type="checkbox" checked={step.d1} onChange={e=>sopFormStep(si,"d1",e.target.checked)}
                                 style={{width:15,height:15,accentColor:K.brand,cursor:"pointer",margin:0}}/>
-                              {T2("D-1 prep")}
+                              {isPhone
+                                ? <span className="kh-sopm-d1t">{T2("D-1 prep")}<small>{T2("make a day before")}</small></span>
+                                : T2("D-1 prep")}
                             </label>
                           </div>
 
-                          <button onClick={()=>sopAddSub(si)} className="kh-rip kh-sopadd" onPointerDown={ripple}
+                          <button onClick={()=>sopAddSub(si)} className="kh-rip kh-sopadd kh-sopm-addsub" onPointerDown={ripple}
                             style={{display:"inline-flex",alignItems:"center",gap:8,marginTop:11,padding:"10px 16px",
                               borderRadius:12,background:K.brandSoft,border:`1.5px dashed ${K.brandBorder}`,
                               color:K.brandText,fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:K.fontBody,
@@ -3536,29 +3732,33 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           </button>
 
                           {(step.subs&&step.subs.length>0)&&(
-                            <div style={{marginTop:12,paddingLeft:14,borderLeft:`2px solid ${K.brandBorder}`}}>
+                            <div className="kh-sopm-subs" style={{marginTop:12,paddingLeft:14,borderLeft:`2px solid ${K.brandBorder}`}}>
+                              {isPhone&&<div className="kh-sopm-subsh">{T2("Sub-steps")} <span>{step.subs.length}</span></div>}
                               {step.subs.map((sb,sbi)=>(
-                                <div key={sbi} style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:8,
+                                <div key={sbi} className="kh-sopm-sub" style={{display:"flex",gap:10,alignItems:"flex-start",marginBottom:8,
                                   padding:"11px",borderRadius:12,background:K.surfaceAlt,
                                   border:`1px solid ${sb.ccp?K.dangerBorder:K.line}`}}>
-                                  <span style={{display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,
+                                  <span className="kh-sopm-subn" style={{display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,
                                     width:34,height:34,borderRadius:10,background:K.brandBg,border:`1px solid ${K.brandBorder}`,
                                     fontSize:12.5,fontWeight:700,color:K.brandText}}>{si+1}{String.fromCharCode(97+sbi)}</span>
-                                  <div style={{flex:1,minWidth:0}}>
+                                  {isPhone&&<span className="kh-sopm-subl">{T2("Sub-step")}</span>}
+                                  <div className="kh-sopm-subm" style={{flex:1,minWidth:0}}>
+                                    {isPhone&&<span className="kh-sopm-flbl">{T2("Sub-step name")}</span>}
                                     <input value={sb.t} onChange={e=>sopEditSub(si,sbi,"t",e.target.value)}
-                                      placeholder={T2("Sub-step title")}
+                                      placeholder={isPhone?T2("e.g. Grind the masala"):T2("Sub-step title")}
                                       style={{width:"100%",padding:"9px 11px",borderRadius:10,border:`1px solid ${K.line}`,
                                         fontSize:13.5,fontWeight:700,color:K.hdrTitle,background:"#FFFFFF",boxSizing:"border-box",
                                         marginBottom:7,fontFamily:K.fontBody,outline:"none"}}/>
+                                    {isPhone&&<span className="kh-sopm-flbl">{T2("How to do it (in Hindi)")}</span>}
                                     <textarea value={sb.i} onChange={e=>sopEditSub(si,sbi,"i",e.target.value)} rows={2}
-                                      placeholder={T2("Instructions (Hindi)")}
+                                      placeholder={isPhone?T2("e.g.")+" मसाला बारीक पीस लें।":T2("Instructions (Hindi)")}
                                       style={{width:"100%",padding:"9px 11px",borderRadius:10,border:`1px solid ${K.line}`,
                                         fontSize:13.5,color:K.text,background:"#FFFFFF",boxSizing:"border-box",resize:"vertical",
                                         minHeight:52,marginBottom:7,fontFamily:K.fontBody,outline:"none",lineHeight:1.5}}/>
-                                    <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-                                      <span style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:10,
+                                    <div className="kh-sopm-submeta" style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+                                      <span className="kh-sopm-subtime" style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:10,
                                         border:`1px solid ${K.line}`,overflow:"hidden",width:132}}>
-                                        <span style={{padding:"0 0 0 10px",color:K.warn,display:"flex"}}><Icon name="clock" size={13} strokeWidth={2}/></span>
+                                        <span style={{padding:"0 0 0 10px",color:K.warn,display:"flex"}}><Icon name="clock" size={13} strokeWidth={2}/>{isPhone&&<span className="kh-sopm-tlbl">{T2("Time")}</span>}</span>
                                         <input type="number" step="0.5" min="0" value={sb.tm?Math.round(sb.tm/60*10)/10:""}
                                           onChange={e=>sopEditSub(si,sbi,"tm",String(Math.round(Math.max(0,parseFloat(e.target.value)||0)*60)))}
                                           placeholder="0"
@@ -3567,20 +3767,21 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                             fontFamily:K.fontBody,fontVariantNumeric:"tabular-nums"}}/>
                                         <span style={{padding:"0 10px 0 4px",fontSize:12,fontWeight:600,color:K.textFaint}}>min</span>
                                       </span>
-                                      <span style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:10,
+                                      {isPhone&&<span className="kh-sopm-flbl">{T2("Food safety check (CCP)")} <i>· {T2("optional")}</i></span>}
+                                      <span className="kh-sopm-subccp" style={{display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:10,
                                         border:`1px solid ${sb.ccp?K.dangerBorder:K.line}`,overflow:"hidden",flex:"1 1 180px",minWidth:0}}>
                                         <span style={{display:"flex",alignItems:"center",gap:5,padding:"0 10px",
                                           fontSize:11,fontWeight:700,letterSpacing:".4px",color:sb.ccp?K.danger:K.textFaint}}>
                                           <span style={{width:7,height:7,borderRadius:"50%",background:sb.ccp?K.danger:K.lineStrong}}/>CCP
                                         </span>
                                         <input value={sb.ccp||""} onChange={e=>sopEditSub(si,sbi,"ccp",e.target.value)}
-                                          list="ccp-opts-modal" placeholder={T2("Critical control")}
+                                          list="ccp-opts-modal" placeholder={isPhone?T2("e.g. Cook till 75°C inside"):T2("Critical control")}
                                           style={{flex:1,minWidth:0,padding:"8px 10px 8px 8px",border:"none",outline:"none",
                                             background:"transparent",fontSize:13,color:K.text,fontFamily:K.fontBody}}/>
                                       </span>
                                     </div>
                                   </div>
-                                  <button onClick={()=>sopRemoveSub(si,sbi)} className="kh-rip" onPointerDown={ripple}
+                                  <button onClick={()=>sopRemoveSub(si,sbi)} className="kh-rip kh-sopm-subdel" onPointerDown={ripple}
                                     title={T2("Remove sub-step")}
                                     style={{width:32,height:32,borderRadius:10,flexShrink:0,border:`1px solid ${K.dangerBorder}`,
                                       background:K.dangerBg,color:K.danger,cursor:"pointer",padding:0,
@@ -3605,7 +3806,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               })()}
             </div>
 
-            <div style={{position:"relative",zIndex:1,padding:"18px 26px 24px",borderTop:`1px solid ${K.modalLine}`,
+            <div className="kh-sopm-foot" style={{position:"relative",zIndex:1,padding:"18px 26px 24px",borderTop:`1px solid ${K.modalLine}`,
               display:"flex",justifyContent:"flex-end",gap:12,flexWrap:"wrap"}}>
               <KButton onClick={()=>setSopModal(null)}
                 style={{padding:"14px 26px",borderRadius:K.rPill,fontSize:14.5,background:K.surface,borderColor:K.modalLine}}>{T2("Cancel")}</KButton>
@@ -4023,20 +4224,22 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
           const agg = aggSecIngredientsD1(itemsList);
           const yieldLbl = agg.totalKg > 0 ? `${T2("target")} ${agg.totalKg.toFixed(1).replace(/\.0$/,"")} kg` : `${itemsList.length} ${T2("dishes")}`;
           return (
-            <div style={{ padding: large?14:10, marginBottom: 10, borderRadius: 10, border: `2px solid ${ssDone?C.greenBorder:ssStarted?C.amberBorder:C.gold+"60"}`, background: ssDone?C.greenBg:ssStarted?C.amberBg:C.bg }}>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <div style={{ width: large?36:30, height: large?36:30, borderRadius: 8, background: ssDone?C.green:ssStarted?C.amber:C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: large?16:14, fontWeight: 700, color: "#fff", flexShrink: 0 }}>{ssDone?"✓":"🏪"}</div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: large?16:13, fontWeight: 700, color: ssDone?C.green:ssStarted?C.amber:C.text }}>{T2("Collect from store")} — {T2(secName)}</div>
-                  <div style={{ fontSize: large?13:11, color: C.muted }}>{T2("One lot for all")} {itemsList.length} {T2("dishes")} · 30m</div>
+            // Phone look (kh-ssc* in theme.js): a plain card like Event Day's
+            // collect card, app icons instead of emoji, action full width.
+            <div className={"kh-ssc"+(ssDone?" is-done":ssStarted?" is-run":"")} style={{ padding: large?14:10, marginBottom: 10, borderRadius: 10, border: `2px solid ${ssDone?C.greenBorder:ssStarted?C.amberBorder:C.gold+"60"}`, background: ssDone?C.greenBg:ssStarted?C.amberBg:C.bg }}>
+              <div className="kh-ssc-head" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <div className="kh-ssc-ico" style={{ width: large?36:30, height: large?36:30, borderRadius: 8, background: ssDone?C.green:ssStarted?C.amber:C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: large?16:14, fontWeight: 700, color: "#fff", flexShrink: 0 }}>{isPhone ? <Icon name={ssDone?"check":ssStarted?"clock":"store"} size={18} strokeWidth={1.9}/> : (ssDone?"✓":"🏪")}</div>
+                <div className="kh-ssc-txt" style={{ flex: 1, minWidth: 0 }}>
+                  <div className="kh-ssc-t" style={{ fontSize: large?16:13, fontWeight: 700, color: ssDone?C.green:ssStarted?C.amber:C.text }}>{T2("Collect from store")} — {T2(secName)}</div>
+                  <div className="kh-ssc-m" style={{ fontSize: large?13:11, color: C.muted }}>{T2("One lot for all")} {itemsList.length} {T2("dishes")} · 30m</div>
                 </div>
-                {!ssStarted && !ssDone && <button onClick={()=>ssWriteD1(catId, { start: Date.now() })} style={{padding:large?"12px 18px":"10px 14px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:large?14:12,fontWeight:700,cursor:"pointer",minHeight:large?46:40,flexShrink:0}}>▶️ {T2("Go Collect")}</button>}
+                {!ssStarted && !ssDone && <button className="kh-ssc-go" onClick={()=>ssWriteD1(catId, { start: Date.now() })} style={{padding:large?"12px 18px":"10px 14px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:large?14:12,fontWeight:700,cursor:"pointer",minHeight:large?46:40,flexShrink:0}}>{isPhone ? <>{T2("Go Collect")}<Icon name="chevronR" size={15} strokeWidth={2.4}/></> : <>▶️ {T2("Go Collect")}</>}</button>}
                 {/* Same rule as Event Day: Done closes the run and ticks every
                     row, so the list never reads 0% after it is finished. */}
-                {ssStarted && !ssDone && <button onClick={()=>ssWriteD1(catId, { end: Date.now(), items_done: markAllCollected(agg.items) })} style={{padding:large?"12px 18px":"10px 14px",borderRadius:10,background:C.green,color:"#fff",border:"none",fontSize:large?14:12,fontWeight:700,cursor:"pointer",minHeight:large?46:40,flexShrink:0}}>✓ {T2("Done")}</button>}
+                {ssStarted && !ssDone && <button className="kh-ssc-done" onClick={()=>ssWriteD1(catId, { end: Date.now(), items_done: markAllCollected(agg.items) })} style={{padding:large?"12px 18px":"10px 14px",borderRadius:10,background:C.green,color:"#fff",border:"none",fontSize:large?14:12,fontWeight:700,cursor:"pointer",minHeight:large?46:40,flexShrink:0}}>{isPhone ? <><Icon name="tick" size={15} strokeWidth={2.6}/>{T2("Done")}</> : <>✓ {T2("Done")}</>}</button>}
               </div>
               {ssStarted && !ssDone && (
-                <div style={{ marginTop: 8 }}>
+                <div className="kh-ssc-timer" style={{ marginTop: 8 }}>
                   <div style={{ height: 6, background: C.border, borderRadius: 3, overflow: "hidden" }}><div style={{ height: "100%", width: Math.min(100, Math.round(ssEl/1800*100)) + "%", background: ssOverdue?C.red:C.amber, borderRadius: 3, transition: "width 1s" }}/></div>
                   <div style={{ fontSize: 11, color: ssOverdue?C.red:C.amber, fontWeight: 700, marginTop: 3 }}>⏱ {Math.floor(ssEl/60)}m {ssEl%60}s / 30m{ssOverdue?` — ${T2("Overdue")}`:""}</div>
                 </div>
@@ -4068,11 +4271,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 });
                 const orderedCats = INGR_CATEGORY_ORDER.filter(c => byCat[c] && byCat[c].length > 0);
                 return (
-                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.borderLight}` }}>
+                  <div className="kh-ssc-list" style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${C.borderLight}` }}>
                     {/* Collapse toggle strip */}
-                    <div onClick={() => setD1SecIngrOpen(p => ({ ...p, [catId]: !listOpen }))}
+                    <div className="kh-ssc-strip" onClick={() => setD1SecIngrOpen(p => ({ ...p, [catId]: !listOpen }))}
                          style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, cursor: "pointer" }}>
-                      <span style={{ fontSize: 14 }}>{ssDone?"📊":"🧺"}</span>
+                      <span className="kh-ssc-sico" style={{ fontSize: 14 }}>{isPhone ? <Icon name="listCheck" size={16} strokeWidth={2}/> : (ssDone?"📊":"🧺")}</span>
                       <div style={{ fontSize: large?13:12, fontWeight: 700, color: ssDone?C.green:C.gold, whiteSpace: "nowrap" }}>
                         {collected} / {total} {T2("collected")}
                       </div>
@@ -4080,7 +4283,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <div style={{ height: "100%", width: pct + "%", background: pct === 100 ? C.green : C.gold, borderRadius: 3, transition: "width .3s" }}/>
                       </div>
                       <div style={{ fontSize: 10, color: C.muted, textTransform: "uppercase", letterSpacing: .5, whiteSpace: "nowrap" }}>{yieldLbl}</div>
-                      <span style={{ fontSize: 12, color: C.muted, transition: "transform .15s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)", display: "inline-block" }}>▾</span>
+                      <span style={{ fontSize: 12, color: C.muted, transition: "transform .15s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)", display: "inline-block" }}>{isPhone ? <Icon name="chevronR" size={15}/> : "▾"}</span>
                     </div>
                     {/* Phone: the list opens in a bottom sheet (KSheet); elsewhere
                         KSheet returns it inline, as before. Closing runs the same
@@ -6807,33 +7010,34 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               const prevMo = ()=>{if(planCalMo===0){setPlanCalMo(11);setPlanCalYr(y=>y-1);}else setPlanCalMo(m=>m-1);};
               const nextMo = ()=>{if(planCalMo===11){setPlanCalMo(0);setPlanCalYr(y=>y+1);}else setPlanCalMo(m=>m+1);};
               return(
-                <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
+                <div className="kh-plcal" style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:20,
                   overflow:"hidden",boxShadow:K.shadowCard}}>
-                  <div style={{display:"flex",alignItems:"center",gap:10,padding:"16px 20px",flexWrap:"wrap"}}>
-                    <span style={{width:42,height:42,borderRadius:13,flexShrink:0,background:"#F0EEE7",
+                  {/* kh-pl*: phone layout for Planning lives in theme.js (max-width 640px). */}
+                  <div className="kh-plcal-head" style={{display:"flex",alignItems:"center",gap:10,padding:"16px 20px",flexWrap:"wrap"}}>
+                    <span className="kh-plcal-ico" style={{width:42,height:42,borderRadius:13,flexShrink:0,background:"#F0EEE7",
                       color:K.hdrMeta,display:"flex",alignItems:"center",justifyContent:"center",marginRight:4}}>
                       <Icon name="calendarDays" size={19} strokeWidth={1.8} />
                     </span>
-                    <div style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
+                    <div className="kh-plcal-t" style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
                       {T2(MO_FULL[planCalMo])} {planCalYr}
                     </div>
-                    <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
+                    <button onClick={prevMo} className="kh-calnav kh-tapmin kh-plcal-prev" aria-label={T2("Previous month")}
                       style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                         cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                       <Icon name="chevronL" size={15} strokeWidth={2.1} />
                     </button>
-                    <button onClick={nextMo} className="kh-calnav kh-tapmin" aria-label={T2("Next month")}
+                    <button onClick={nextMo} className="kh-calnav kh-tapmin kh-plcal-next" aria-label={T2("Next month")}
                       style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                         cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                       <Icon name="chevronR" size={15} strokeWidth={2.1} />
                     </button>
                     <button onClick={()=>{const t=new Date();setPlanCalYr(t.getFullYear());setPlanCalMo(t.getMonth());setPlanSelDate(TODAY);setPlanRangeEnd(null);setPlanEvId(makeCombinedId(TODAY));}}
-                      className="kh-calnav"
+                      className="kh-calnav kh-plcal-today"
                       style={{marginLeft:6,padding:"8px 20px",borderRadius:999,background:"#FFFFFF",
                         border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,
                         fontSize:13,fontWeight:700,cursor:"pointer"}}>{T2("Today")}</button>
                   </div>
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",
+                  <div className="kh-plcal-wd" style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",
                     borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
                     {DY_NAMES.map(d=><div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:12,
                       fontWeight:600,color:K.hdrMeta,padding:"9px 0"}}>{T2(d)}</div>)}
@@ -6849,7 +7053,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       // while a specific function, not Combined, is picked)
                       // always starts a brand new single-day selection, same
                       // as the original one-click behaviour.
-                      const isStart = dt === planSelDate;
+                      const isStart = !!dt && dt === planSelDate;
                       const isEnd = dt === effRangeEnd && effRangeEnd !== planSelDate;
                       const isInRange = !!(dt && planSelDate && dt > planSelDate && dt < effRangeEnd);
                       const isSel = isStart || isEnd;
@@ -6953,10 +7157,10 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               const toObj = tp ? new Date(+tp[0], (+tp[1])-1, +tp[2]) : null;
               const nEv = dateEvs.length;
               const dateCard = (
-                <div style={{padding:"18px 22px",borderRadius:18,backgroundColor:K.cardWarm,
+                <div className="kh-pldate" style={{padding:"18px 22px",borderRadius:18,backgroundColor:K.cardWarm,
                   border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
                   <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:600,color:K.hdrMeta}}>{T2(WD[dObj.getDay()])}</div>
-                  <div style={{...type.sectionHead,fontSize:isRange?21:25,color:K.hdrTitle,marginTop:3}}>
+                  <div className="kh-pldate-t" style={{...type.sectionHead,fontSize:isRange?21:25,color:K.hdrTitle,marginTop:3}}>
                     {isRange
                       ? `${dObj.getDate()} ${T2(MO_L[dObj.getMonth()])} – ${toObj.getDate()} ${T2(MO_L[toObj.getMonth()])} ${toObj.getFullYear()}`
                       : `${dObj.getDate()} ${T2(MO_L[dObj.getMonth()])} ${dObj.getFullYear()}`}
@@ -6972,7 +7176,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       whichever single-function/combined selection is active
                       below, so clicking it never changes what's shown there. */}
                   {nEv>0 && (
-                    <div style={{marginTop:14,paddingTop:14,borderTop:`1px dashed ${K.cardWarmLine}`,
+                    <div className="kh-pldate-act" style={{marginTop:14,paddingTop:14,borderTop:`1px dashed ${K.cardWarmLine}`,
                       display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                       <button onClick={()=>setShowDaySheet(true)} className="kh-rip" onPointerDown={ripple}
                         style={{display:"inline-flex",alignItems:"center",gap:8,padding:"9px 16px",borderRadius:999,
@@ -6992,11 +7196,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     </div>
                   )}
                   {isRange && (
-                    <div style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${K.cardWarmLine}`}}>
+                    <div className="kh-pldate-range" style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${K.cardWarmLine}`}}>
                       <button onClick={()=>{setPlanRangeEnd(null);setPlanEvId(makeCombinedId(planSelDate));}}
+                        className="kh-pldate-reset"
                         style={{padding:"5px 10px",borderRadius:8,border:`1px solid ${K.cardWarmLine}`,background:"transparent",
                           color:K.hdrMeta,fontFamily:K.fontBody,fontSize:11.5,fontWeight:600,cursor:"pointer"}}>
-                        {T2("Reset to 1 day")}
+                        {isPhone&&<Icon name="undo" size={14} strokeWidth={2}/>}{T2("Reset to 1 day")}
                       </button>
                     </div>
                   )}
@@ -7024,7 +7229,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         another option among the functions under it. */}
                     {dateEvs.length>1 && (
                       <button onClick={()=>setPlanEvId(isCombinedSel?null:makeCombinedId(planSelDate, effRangeEnd))}
-                        className="kh-rip" onPointerDown={ripple}
+                        className="kh-rip kh-plcomb" onPointerDown={ripple}
                         style={{display:"block",width:"100%",padding:"16px 20px",borderRadius:16,cursor:"pointer",textAlign:"left",
                           background:K.brand,color:"#FFFFFF",boxShadow:K.shadowCard,
                           border:`2px solid ${isCombinedSel?K.gold:"transparent"}`}}>
@@ -7032,7 +7237,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           <Icon name="layers" size={18} strokeWidth={1.9}/>
                           <span style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:700}}>{T2("Combined — all functions")}</span>
                         </div>
-                        <div style={{display:"flex",gap:20,flexWrap:"wrap",marginTop:13}}>
+                        <div className="kh-plcomb-stats" style={{display:"flex",gap:20,flexWrap:"wrap",marginTop:13}}>
                           {[{n:dateEvs.length,l:nEv===1?T2("function"):T2("functions"),i:"utensils"},
                             {n:combinedPax.toLocaleString(),l:T2("pax"),i:"users"},
                             {n:combinedDishCount,l:T2("dishes"),i:"plate"}].map(s=>(
@@ -7048,45 +7253,164 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         {/* The one line that explains what "combined" actually
                             does to the numbers. It used to sit in the page
                             header; it belongs on the control it describes. */}
-                        <div style={{fontFamily:K.fontBody,fontSize:11.5,opacity:.8,marginTop:13,lineHeight:1.45}}>
+                        <div className="kh-plcomb-d" style={{fontFamily:K.fontBody,fontSize:11.5,opacity:.8,marginTop:13,lineHeight:1.45}}>
                           {T2("Plan the whole day's output together, split by pax when saved")}
                         </div>
                       </button>
                     )}
+                    {/* Plain column on laptop (same gap as the parent); on a phone
+                        (.kh-plfnlist, theme.js) one list panel with hairline rows. */}
+                    <div className="kh-plfnlist" style={{display:"flex",flexDirection:"column",gap:10}}>
                     {dateEvs.map(ev=>{
                       const isSel = planEvId===ev.id;
                       const vc = anaGp(ev.venue);
                       const mc = menuArr(ev).length;
                       return(
-                        <button key={ev.id} onClick={()=>setPlanEvId(isSel?null:ev.id)}
-                          className="kh-fncard kh-rip" onPointerDown={ripple}
+                        <button key={ev.id} onClick={()=>{
+                            // Phone: tap selects (as before) and opens the function in a
+                            // sheet; unselect lives in the sheet. Laptop: unchanged toggle.
+                            if(isPhone){ if(!isSel) setPlanEvId(ev.id); setPlanFnAll(false); setPlanFnSheet(ev.id); return; }
+                            setPlanEvId(isSel?null:ev.id);
+                          }}
+                          className={"kh-fncard kh-rip kh-plfn"+(isSel?" is-sel":"")} onPointerDown={ripple}
                           style={{display:"flex",alignItems:"center",gap:12,width:"100%",padding:"14px 16px 14px 0",
                             borderRadius:14,cursor:"pointer",textAlign:"left",overflow:"hidden",
                             background:isSel?K.sageSel:"#FFFFFF",color:K.textBody,
                             border:`1px solid ${isSel?K.sageBorder:K.cardWarmLine}`}}>
                           {/* The venue's colour as a spine down the left edge —
                               the same key the calendar dots use. */}
-                          <span style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
-                          <div style={{minWidth:0,flex:1,paddingLeft:4}}>
-                            <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
+                          <span className="kh-plfn-sp" style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
+                          <div className="kh-plfn-b" style={{minWidth:0,flex:1,paddingLeft:4}}>
+                            <div className="kh-plfn-n" style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
                               overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</div>
-                            <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
+                            <div className="kh-plfn-m" style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
                               fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="clock" size={13} strokeWidth={1.9}/>{fmtTime(ev.time)||"—"}</span>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="users" size={13} strokeWidth={1.9}/>{ev.pax} {T2("pax")}</span>
                               <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="plate" size={13} strokeWidth={1.9}/>{mc} {T2("dishes")}</span>
                             </div>
-                            <div style={{display:"inline-flex",alignItems:"center",gap:5,marginTop:5,
+                            <div className="kh-plfn-v" style={{display:"inline-flex",alignItems:"center",gap:5,marginTop:5,
                               fontFamily:K.fontBody,fontSize:11.5,color:K.textFaint}}>
                               <Icon name="building" size={12} strokeWidth={1.9}/>{ev.venue||"—"}
                             </div>
                           </div>
-                          <span style={{flexShrink:0,padding:"4px 10px",borderRadius:8,fontFamily:K.fontBody,
+                          <span className="kh-plfn-c" style={{flexShrink:0,padding:"4px 10px",borderRadius:8,fontFamily:K.fontBody,
                             fontSize:10.5,fontWeight:700,letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{vc.code}</span>
-                          <span style={{flexShrink:0,color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={15} strokeWidth={2.1}/></span>
+                          <span className="kh-plfn-x" style={{flexShrink:0,color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={15} strokeWidth={2.1}/></span>
                         </button>
                       );
                     })}
+                    </div>
+                    {isPhone && planFnSheet && planEvId===planFnSheet && (()=>{
+                      const ev = dateEvs.find(e=>e.id===planFnSheet);
+                      if(!ev) return null;
+                      const vc = anaGp(ev.venue);
+                      const evDishes = menuArr(ev);
+                      const shown = planFnAll ? evDishes : evDishes.slice(0,12);
+                      const closeSheet = ()=>setPlanFnSheet(null);
+                      const secHead = (t)=>(<div style={{fontFamily:K.fontBody,fontSize:11,fontWeight:700,letterSpacing:.6,
+                        textTransform:"uppercase",color:K.hdrMeta,margin:"0 0 9px"}}>{t}</div>);
+                      return(
+                        <KSheet phone onClose={closeSheet} closeLabel={T2("Close")}
+                          media={<span style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",
+                            background:vc.c+"1A",color:vc.c}}><Icon name="utensils" size={21} strokeWidth={1.9}/></span>}
+                          title={ev.guest||T2("Function")}
+                          sub={fmtDate(ev.date)}
+                          right={<span style={{padding:"3px 9px",borderRadius:7,fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,
+                            letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{vc.code}</span>}>
+                          <div className="kh-plfm" style={{padding:"14px 16px 0",display:"flex",flexDirection:"column",gap:18,fontFamily:K.fontBody}}>
+                            {/* The three facts a chef plans from, as numbers first. */}
+                            <div style={{display:"grid",gridTemplateColumns:"repeat(3, minmax(0,1fr))",gap:8}}>
+                              {[{i:"clock",n:fmtTime(ev.time)||"—",l:T2("Time")},
+                                {i:"users",n:(+ev.pax||0).toLocaleString(),l:T2("pax")},
+                                {i:"plate",n:evDishes.length,l:T2("dishes")}].map(f=>(
+                                <div key={f.i} style={{minWidth:0,padding:"11px 12px",borderRadius:14,background:K.cardWarm,
+                                  border:`1px solid ${K.cardWarmLine}`}}>
+                                  <span style={{color:K.textFaint,display:"flex"}}><Icon name={f.i} size={15} strokeWidth={1.9}/></span>
+                                  <div style={{fontSize:19,fontWeight:700,color:K.hdrTitle,lineHeight:1.1,marginTop:7,
+                                    fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{f.n}</div>
+                                  <div style={{fontSize:11.5,color:K.hdrMeta,marginTop:2}}>{f.l}</div>
+                                </div>
+                              ))}
+                            </div>
+                            <div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:14,
+                              background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,borderLeft:`4px solid ${vc.c}`}}>
+                              <span style={{color:vc.c,display:"flex",flexShrink:0}}><Icon name="building" size={16} strokeWidth={1.9}/></span>
+                              <div style={{minWidth:0}}>
+                                <div style={{fontSize:11,color:K.hdrMeta}}>{T2("Venue")}</div>
+                                <div style={{fontSize:13.5,fontWeight:600,color:K.hdrTitle,overflowWrap:"anywhere"}}>{ev.venue||"—"}</div>
+                              </div>
+                            </div>
+                            {/* Same four counts as the summary card under the list. */}
+                            <div>
+                              {secHead(T2("Planning status"))}
+                              <div style={{display:"grid",gridTemplateColumns:"repeat(2, minmax(0,1fr))",gap:8}}>
+                                {[{n:stats.auto,l:T2("auto-planned"),t:"ok",i:"check"},
+                                  {n:stats.override,l:T2("overrides"),t:"brand",i:"sliders"},
+                                  {n:stats.fromStore,l:T2("from store"),t:"idle",i:"box"},
+                                  {n:stats.unmapped,l:T2("unmapped"),t:"danger",i:"alert"}].map(st=>{
+                                  const tn = st.n>0 ? tone(st.t) : tone("idle");
+                                  return(
+                                    <div key={st.l} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",minWidth:0,
+                                      borderRadius:13,background:st.n>0?tn.bg:"#FFFFFF",border:`1px solid ${st.n>0?tn.border:K.cardWarmLine}`}}>
+                                      <span style={{color:st.n>0?tn.fg:K.textFaint,display:"flex",flexShrink:0}}><Icon name={st.i} size={16} strokeWidth={1.9}/></span>
+                                      <div style={{minWidth:0}}>
+                                        <div style={{fontSize:18,fontWeight:700,lineHeight:1.1,fontVariantNumeric:"tabular-nums",
+                                          color:st.n>0?tn.fg:K.textFaint}}>{planLoading?"…":st.n}</div>
+                                        <div style={{fontSize:11,color:K.hdrMeta,marginTop:1}}>{st.l}</div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            <div>
+                              {secHead(T2("Menu")+" · "+evDishes.length)}
+                              {evDishes.length===0
+                                ? <div style={{fontSize:12.5,color:K.textFaint}}>{T2("No dishes on this menu yet.")}</div>
+                                : <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+                                    {shown.map(d=>(
+                                      <span key={d} style={{maxWidth:"100%",padding:"5px 10px",borderRadius:999,fontSize:12,color:K.textBody,
+                                        background:K.surfaceAlt,border:`1px solid ${K.lineSoft}`,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{dishLabel(d, lang)}</span>
+                                    ))}
+                                    {evDishes.length>12 && (
+                                      <button type="button" onClick={()=>setPlanFnAll(v=>!v)}
+                                        style={{padding:"5px 11px",borderRadius:999,fontFamily:K.fontBody,fontSize:12,fontWeight:700,cursor:"pointer",
+                                          background:K.sageBg,color:K.brand,border:`1px solid ${K.sageBorder}`}}>
+                                        {planFnAll ? T2("Show less") : "+"+(evDishes.length-12)+" "+T2("more")}
+                                      </button>
+                                    )}
+                                  </div>}
+                            </div>
+                            {/* Actions stay in reach at the bottom of the sheet. */}
+                            <div style={{position:"sticky",bottom:0,margin:"0 -16px",padding:"12px 16px 14px",background:K.surface,
+                              borderTop:`1px solid ${K.lineSoft}`,display:"grid",gridTemplateColumns:"repeat(2, minmax(0,1fr))",gap:8}}>
+                              <button type="button" className="kh-rip" onPointerDown={ripple}
+                                onClick={()=>{ closeSheet(); requestAnimationFrame(()=>{ const el=document.querySelector(".kh-an-below"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }); }}
+                                style={{gridColumn:"1 / -1",minHeight:48,display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+                                  borderRadius:14,background:K.brand,color:"#FFFFFF",border:"none",cursor:"pointer",
+                                  fontFamily:K.fontBody,fontSize:14,fontWeight:700}}>
+                                {T2("Plan this function")}<Icon name="chevronR" size={15} strokeWidth={2.2}/>
+                              </button>
+                              <button type="button" className="kh-rip" onPointerDown={ripple}
+                                onClick={()=>{ closeSheet(); setShowOrderingSheet(true); }}
+                                style={{minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:7,borderRadius:13,
+                                  background:"#FFFFFF",color:K.hdrTitle,border:`1px solid ${K.cardWarmLine}`,cursor:"pointer",
+                                  fontFamily:K.fontBody,fontSize:13,fontWeight:600}}>
+                                <Icon name="listCheck" size={15} strokeWidth={1.9}/>{T2("View breakdown")}
+                              </button>
+                              <button type="button" className="kh-rip" onPointerDown={ripple}
+                                onClick={()=>{ closeSheet(); setPlanEvId(null); }}
+                                style={{minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:7,borderRadius:13,
+                                  background:"#FFFFFF",color:K.hdrMeta,border:`1px solid ${K.cardWarmLine}`,cursor:"pointer",
+                                  fontFamily:K.fontBody,fontSize:13,fontWeight:600}}>
+                                <Icon name="close" size={14} strokeWidth={2}/>{T2("Unselect")}
+                              </button>
+                            </div>
+                          </div>
+                        </KSheet>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -7103,14 +7427,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     As tiles the number leads and the label explains it, which
                     is the order you read them in: the thing that matters is
                     that 29 are unmapped, not the word "unmapped". */}
-                <div style={{padding:"16px 20px",borderRadius:18,backgroundColor:K.cardWarm,
+                <div className="kh-plsum" style={{padding:"16px 20px",borderRadius:18,backgroundColor:K.cardWarm,
                   border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,marginBottom:14,
                   display:"flex",alignItems:"center",gap:20,flexWrap:"wrap"}}>
                   <span style={{width:46,height:46,borderRadius:14,flexShrink:0,background:K.brand,
                     color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center"}}>
                     <Icon name={isCombinedMode?"layers":"utensils"} size={21} strokeWidth={1.8}/>
                   </span>
-                  <div style={{flex:"1 1 230px",minWidth:200}}>
+                  <div className="kh-plsum-txt" style={{flex:"1 1 230px",minWidth:200}}>
                     <div style={{...type.cardTitle,fontSize:17,color:K.hdrTitle}}>
                       {isCombinedMode
                         ? dateEvs.length+" "+T2("functions combined")
@@ -7131,7 +7455,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       {planLoading && <span style={{color:K.textFaint,fontStyle:"italic"}}>· {T2("Loading...")}</span>}
                     </div>
                   </div>
-                  <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                  <div className="kh-plsum-stats" style={{display:"flex",gap:10,flexWrap:"wrap"}}>
                     {[{n:stats.auto,l:T2("auto-planned"),t:"ok",i:"check"},
                       {n:stats.override,l:T2("overrides"),t:"brand",i:"sliders"},
                       {n:stats.fromStore,l:T2("from store"),t:"idle",i:"box"},
@@ -7152,7 +7476,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       );
                     })}
                   </div>
-                  <button onClick={()=>setShowOrderingSheet(true)} className="kh-rip" onPointerDown={ripple}
+                  <button onClick={()=>setShowOrderingSheet(true)} className="kh-rip kh-plsum-btn" onPointerDown={ripple}
                     style={{display:"inline-flex",alignItems:"center",gap:8,padding:"11px 20px",borderRadius:999,
                       background:K.brand,color:"#FFFFFF",border:"none",cursor:"pointer",
                       fontFamily:K.fontBody,fontSize:13,fontWeight:600,whiteSpace:"nowrap"}}>
@@ -7184,12 +7508,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     const targetIds = isCombinedMode ? dateEvs.map(e=>e.id) : [planEvId];
                     supabase.from('events').update({yield_multiplier: uiMult, yield_multiplier_auto: false}).in('id', targetIds).then(({error})=>{
                       setYieldSaving(false);
-                      if(error){ console.error('[yield_multiplier save]', error); alert((T2?T2("Failed to save yield: "):"Failed to save yield: ")+error.message); return; }
+                      if(error){ console.error('[yield_multiplier save]', error); askAlert({ tone:"danger", icon:"alert", title:T2("Couldn't save the yield"), message:(T2?T2("Failed to save yield: "):"Failed to save yield: ")+error.message }); return; }
                       setYieldSavedPct(yieldAdjustPct);
                     });
                   };
                   return(
-                  <div style={{marginBottom:12,padding:"12px 18px",borderRadius:16,backgroundColor:K.cardWarm,
+                  <div className="kh-plyield" style={{marginBottom:12,padding:"12px 18px",borderRadius:16,backgroundColor:K.cardWarm,
                     border:`1px solid ${isDirty?K.brandBorder:K.cardWarmLine}`,
                     boxShadow:isDirty?`${K.shadowCard}, 0 0 0 2px ${K.brandBg}`:K.shadowCard,
                     position:"sticky",top:0,zIndex:5,
@@ -7218,7 +7542,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         </div>
                       </div>
                     </div>
-                    <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
+                    <div className="kh-plyield-pills" style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:10}}>
                       {[90,100,110,120,130,150].map(p=>{
                         const on = yieldAdjustPct===p;
                         return(
@@ -7276,12 +7600,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         since both cards are "adjust the planned yield," just
                         at different granularity (whole-event % vs. per-dish). */}
                     {dishes.length>0 && canEditPlanning && (
-                      <div style={{marginTop:10,paddingTop:10,borderTop:`1px solid ${K.cardWarmLine}`,
+                      <div className="kh-plyield-bulk" style={{marginTop:10,paddingTop:10,borderTop:`1px solid ${K.cardWarmLine}`,
                         display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                         <button onClick={async()=>{
                           const targets = dishes.filter(d=>{const st=dishStatus(d);return st.baseYield && !isRealOverride(d);});
-                          if(targets.length===0){ alert(T2("Nothing to accept — all mapped dishes are already pinned.")); return; }
-                          if(!confirm(T2("Lock in auto values as explicit overrides for ")+targets.length+T2(" dish(es)?"))) return;
+                          if(targets.length===0){ await askAlert({ icon:"check", title:T2("Nothing to accept"), message:T2("Nothing to accept — all mapped dishes are already pinned.") }); return; }
+                          if(!(await askConfirm({ tone:"brand", icon:"check", title:T2("Accept all suggestions?"), message:T2("Lock in auto values as explicit overrides for ")+targets.length+T2(" dish(es)?"), confirmLabel:T2("Accept all"), confirmIcon:"check" }))) return;
                           for(const d of targets){
                             const st = dishStatus(d);
                             const bp = st.recipe?.ingredients?.base_pax || 300;
@@ -7295,8 +7619,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <Icon name="check" size={13} strokeWidth={2.2}/>{T2("Accept all suggestions")}</button>
                         <button onClick={async()=>{
                           const targets = dishes.filter(d=>isRealOverride(d));
-                          if(targets.length===0){ alert(T2("No overrides to clear.")); return; }
-                          if(!confirm(T2("Clear all ")+targets.length+T2(" pinned override(s)? Dishes revert to auto values."))) return;
+                          if(targets.length===0){ await askAlert({ icon:"undo", title:T2("Nothing to clear"), message:T2("No overrides to clear.") }); return; }
+                          if(!(await askConfirm({ tone:"danger", icon:"undo", title:T2("Clear overrides?"), message:T2("Clear all ")+targets.length+T2(" pinned override(s)? Dishes revert to auto values."), confirmLabel:T2("Clear overrides"), confirmIcon:"undo" }))) return;
                           for(const d of targets){
                             const st = dishStatus(d);
                             await saveYield(d, "", {...ctx, recipe:st.recipe});
@@ -7309,7 +7633,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <span style={{marginLeft:"auto",fontFamily:K.fontBody,fontSize:11,color:K.textFaint}}>{T2("Auto-saves on blur")}</span>
                       </div>
                     )}
-                    <div style={{marginTop:8,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+                    <div className="kh-plyield-foot" style={{marginTop:8,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
                       <div style={{fontFamily:K.fontBody,fontSize:11.5,color:isDirty?K.brandText:K.textFaint,
                         fontWeight:isDirty?600:400,flex:"1 1 220px"}}>
                         {isDirty
@@ -7481,7 +7805,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         await saveYield(dishName, newRaw, info.rowCtx);
                       }
                     }
-                    if(skipped.length) alert(T2("Sectioned recipe — switch to its own function's tab to adjust: ")+skipped.join(", "));
+                    if(skipped.length) askAlert({ tone:"warn", icon:"alert", title:T2("Some dishes were skipped"), message:T2("Sectioned recipe — switch to its own function's tab to adjust: ")+skipped.join(", ") });
                   }
                   // Clears whatever target-yield override is pinned on every dish
                   // contributing to this section cell, reverting each back to its
@@ -7497,7 +7821,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       const info = dishYieldInfo[n];
                       return info && (info.useSections ? info.sections.some(s=>s.isOverride) : info.isOverride);
                     });
-                    if(pinnedNames.length>0 && !confirm(T2("This will also clear the pinned yield on: ")+pinnedNames.join(", ")+T2(". Continue?"))) return;
+                    if(pinnedNames.length>0 && !(await askConfirm({ tone:"danger", icon:"undo", title:T2("Reset to original?"), message:T2("This will also clear the pinned yield on: ")+pinnedNames.join(", ")+T2(". Continue?"), confirmLabel:T2("Reset"), confirmIcon:"undo" }))) return;
                     const skipped = [];
                     for(const dishName of dishNames){
                       const info = dishYieldInfo[dishName];
@@ -7511,27 +7835,27 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         await saveYield(dishName, "", info.rowCtx);
                       }
                     }
-                    if(skipped.length) alert(T2("Sectioned recipe — switch to its own function's tab to reset: ")+skipped.join(", "));
+                    if(skipped.length) askAlert({ tone:"warn", icon:"alert", title:T2("Some dishes were skipped"), message:T2("Sectioned recipe — switch to its own function's tab to reset: ")+skipped.join(", ") });
                   }
                   return(
-                    <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:9999,background:"rgba(0,0,0,.5)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{setShowOrderingSheet(false);}}>
-                      <div style={{background:C.surface,borderRadius:16,width:"100%",maxWidth:960,maxHeight:"90vh",overflow:"hidden",display:"flex",flexDirection:"column",boxShadow:"0 8px 32px rgba(0,0,0,.2)"}} onClick={e=>e.stopPropagation()}>
-                        <div style={{padding:"16px 20px",borderBottom:`1px solid ${C.border}`}}>
+                    <div className="kh-os" style={{position:"fixed",top:0,left:0,right:0,bottom:0,zIndex:9999,background:"rgba(0,0,0,.5)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}} onClick={()=>{setShowOrderingSheet(false);}}>
+                      <div className="kh-os-panel" style={{background:C.surface,borderRadius:16,width:"100%",maxWidth:960,maxHeight:"90vh",overflow:"hidden",display:"flex",flexDirection:"column",boxShadow:"0 8px 32px rgba(0,0,0,.2)"}} onClick={e=>e.stopPropagation()}>
+                        <div className="kh-os-head" style={{padding:"16px 20px",borderBottom:`1px solid ${C.border}`}}>
                           <div style={{fontSize:15,fontWeight:700,color:C.text}}>📋 {T2("Ingredient Ordering Sheet")}</div>
                           <div style={{fontSize:12,color:C.muted,marginTop:2}}>{selEv.guest||T2("Function")} · {fmtDate(selEv.date)} · {selEv.pax} {T2("pax")}</div>
                         </div>
-                        <div style={{padding:"12px 20px",borderBottom:`1px solid ${C.border}`,background:C.purpleBg,flexShrink:0,
+                        <div className="kh-os-yield" style={{padding:"12px 20px",borderBottom:`1px solid ${C.border}`,background:C.purpleBg,flexShrink:0,
                           opacity:canEditPlanning?1:0.65,pointerEvents:canEditPlanning?undefined:"none"}}>
                           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",marginBottom:8}}>
-                            <div style={{fontSize:11,fontWeight:700,color:C.purple,textTransform:"uppercase",letterSpacing:.5}}>⚖️ {T2("Live yield adjust")}</div>
-                            <div style={{display:"flex",alignItems:"baseline",gap:4}}>
+                            <div className="kh-os-ylbl" style={{fontSize:11,fontWeight:700,color:C.purple,textTransform:"uppercase",letterSpacing:.5}}>⚖️ {T2("Live yield adjust")}</div>
+                            <div className="kh-os-ynum" style={{display:"flex",alignItems:"baseline",gap:4}}>
                               <div style={{fontSize:20,fontWeight:800,color:C.purple,lineHeight:1}}>{yieldAdjustPct}</div>
                               <div style={{fontSize:12,fontWeight:700,color:C.purple}}>%</div>
                             </div>
                           </div>
-                          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>
+                          <div className="kh-os-pills" style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>
                             {[90,100,110,120,130,150].map(p=>(
-                              <button key={p} onClick={()=>setYieldAdjustPct(p)}
+                              <button key={p} onClick={()=>setYieldAdjustPct(p)} className={"kh-os-pill"+(yieldAdjustPct===p?" is-on":"")}
                                 style={{padding:"5px 10px",borderRadius:7,fontSize:11,fontWeight:yieldAdjustPct===p?800:500,cursor:"pointer",background:yieldAdjustPct===p?C.purple:"transparent",color:yieldAdjustPct===p?"#fff":C.purple,border:`1.5px solid ${C.purple}`}}>
                                 {p}%
                               </button>
@@ -7539,7 +7863,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           </div>
                           <input type="range" min={50} max={200} step={5} value={Math.min(200,Math.max(50,yieldAdjustPct))}
                             onChange={e=>setYieldAdjustPct(+e.target.value)}
-                            style={{width:"100%",accentColor:C.purple,height:6,cursor:"pointer",display:"block"}}/>
+                            className="kh-os-range" style={{width:"100%",accentColor:C.purple,height:6,cursor:"pointer",display:"block"}}/>
                           <div style={{position:"relative",height:6,marginTop:1}}>
                             {[50,100,150,200].map(v=>(
                               <div key={v} style={{position:"absolute",left:`${(v-50)/150*100}%`,top:0,width:1,height:5,background:C.border,transform:"translateX(-50%)"}}/>
@@ -7555,13 +7879,13 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           </div>
                           <div style={{fontSize:9,color:C.faint,marginTop:4}}>{canEditPlanning?T2("Changes here apply to the Yield adjustment card too — click Apply there to save."):T2("View only — ask an Admin or Head Chef to change this.")}</div>
                         </div>
-                        <div style={{flex:1,overflow:"auto",padding:"0 20px"}}>
-                          <OrderingSheetTable rows={rows} osGroups={osGroups} yieldAdjustPct={yieldAdjustPct} T2={T2}
+                        <div className="kh-os-body" style={{flex:1,overflow:"auto",padding:"0 20px"}}>
+                          <OrderingSheetTable rows={rows} osGroups={osGroups} yieldAdjustPct={yieldAdjustPct} T2={T2} phone={isPhone}
                             ingrCatOverrides={ingrCatOverrides} onSaveCategory={canEditPlanning?saveIngrCategoryOverride:undefined}
                             onEditSectionQty={canEditPlanning?applyOrderingSheetQtyEdit:undefined} onResetSectionQty={canEditPlanning?resetOrderingSheetQty:undefined} />
                         </div>
-                        <div style={{padding:"12px 20px",borderTop:`1px solid ${C.border}`}}>
-                          <button onClick={()=>{setShowOrderingSheet(false);}} style={{width:"100%",padding:"12px",borderRadius:10,background:C.wine,color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>{T2("Close")}</button>
+                        <div className="kh-os-foot" style={{padding:"12px 20px",borderTop:`1px solid ${C.border}`}}>
+                          <button onClick={()=>{setShowOrderingSheet(false);}} className="kh-os-close" style={{width:"100%",padding:"12px",borderRadius:10,background:C.wine,color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer"}}>{T2("Close")}</button>
                         </div>
                       </div>
                     </div>
@@ -7645,19 +7969,27 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             background:K.warnBg,color:K.warn,border:`1px solid ${K.warnBorder}`}}>⚠ {noYieldInGroup} {T2("no yield")}</span>}
                   </>);
                   return(
-                    <div key={g.cat.id} style={{borderRadius:18,border:`1px solid ${K.cardWarmLine}`,
+                    <div key={g.cat.id} className="kh-pltile" style={{borderRadius:18,border:`1px solid ${K.cardWarmLine}`,
                       backgroundColor:K.cardWarm,overflow:"hidden",boxShadow:K.shadowCard}}>
                       <div onClick={()=>setPlanSecModal(g.cat.id)} role="button" tabIndex={0} className="kh-secrow"
                         onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setPlanSecModal(g.cat.id);}}}
                         style={{padding:"14px 16px",display:"flex",flexDirection:"column",alignItems:"stretch",gap:12,height:"100%",cursor:"pointer"}}>
-                        <div style={{display:"flex",alignItems:"center",gap:11,minWidth:0}}>
-                          <span style={{width:34,height:34,borderRadius:11,flexShrink:0,background:K.sageBg,
+                        <div className="kh-pltile-h" style={{display:"flex",alignItems:"center",gap:11,minWidth:0}}>
+                          <span className="kh-pltile-i" style={{width:34,height:34,borderRadius:11,flexShrink:0,background:K.sageBg,
                             border:`1px solid ${K.sageBorder}`,fontSize:16,lineHeight:1,
                             display:"flex",alignItems:"center",justifyContent:"center"}}>{g.cat.icon}</span>
-                          <span style={{...type.sectionHead,fontSize:17,color:K.hdrTitle}}>{g.cat.name}</span>
-                          <span style={{fontFamily:K.fontBody,fontSize:13,color:K.textFaint,fontVariantNumeric:"tabular-nums"}}>({g.items.length})</span>
+                          <span className="kh-pltile-n" style={{...type.sectionHead,fontSize:17,color:K.hdrTitle}}>{g.cat.name}</span>
+                          <span className="kh-pltile-c" style={{fontFamily:K.fontBody,fontSize:13,color:K.textFaint,fontVariantNumeric:"tabular-nums"}}>({g.items.length})</span>
                         </div>
-                        <div style={{display:"flex",gap:7,flexWrap:"wrap",marginTop:"auto"}}>{chips}</div>
+                        <div className="kh-pltile-chips" style={{display:"flex",gap:7,flexWrap:"wrap",marginTop:"auto"}}>{chips}</div>
+                        {/* Phone list row: how much of this section is ready - the same
+                            counts as the chips (auto + pinned vs no yield), as a bar. */}
+                        {isPhone && g.items.length>0 && (
+                          <span className="kh-pltile-bar" aria-hidden="true">
+                            <i style={{width:((autoInGroup+overrideInGroup)/g.items.length*100)+"%",background:K.ok}}/>
+                            <i style={{width:(noYieldInGroup/g.items.length*100)+"%",background:K.warn}}/>
+                          </span>
+                        )}
                       </div>
                       <PlanSectionModal open={planSecModal===g.cat.id} onClose={()=>setPlanSecModal(null)}
                         icon={g.cat.icon} title={<>{g.cat.name} <span style={{fontFamily:K.fontBody,fontSize:14,color:K.textFaint}}>({g.items.length})</span></>} meta={chips}>
@@ -7720,7 +8052,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               const isLast = isLastGroupRow && si===recSections.length-1;
                               const revertSecToAuto = ()=>{ setPlanDrafts(p=>{const c={...p};delete c[draftKey];return c;}); savePlanYield(it.dish, "", rowCtx, sec.name); };
                               return(
-                                <div key={i+"-"+si} className="kh-planrow" style={{...rowStyle(isLast),background:isSecOverride?K.brandBg:"transparent"}}>
+                                <div key={i+"-"+si} className={"kh-planrow"+(isSecOverride?" is-pin":"")} style={{...rowStyle(isLast),background:isSecOverride?K.brandBg:"transparent"}}>
                                   <div onClick={openIngrSectioned} title={canOpenSectioned ? T2("View scaled ingredients") : undefined} style={{minWidth:0,cursor:canOpenSectioned?"pointer":"default"}}>
                                     <div style={{fontFamily:K.fontBody,fontSize:13.5,color:K.hdrTitle,fontWeight:600}}><span style={{textDecoration:canOpenSectioned?"underline":"none",textDecorationColor:canOpenSectioned?K.textFaint:"transparent",textDecorationStyle:"dotted",textUnderlineOffset:3}}>{it.dish}</span> <span style={{color:K.sageText}}>→ {sec.name}</span></div>
                                     <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:3,display:"flex",gap:9,flexWrap:"wrap"}}>
@@ -7779,7 +8111,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           const openIngr = () => { if (canOpen) setPlanIngrModal({dish: it.dish, effKg: effKg, mult: mult, isOverride: isOverride, yieldAdjustPct: yieldAdjustPct, pax: selEv.pax}); };
                           const rowPax = isCombinedMode ? contributingEvsForDish(it.dish, it.isBaseGravy).reduce((s,e)=>s+(+e.pax||0),0) : selEv.pax;
                           return [(
-                            <div key={i} className="kh-planrow" style={{...rowStyle(isLastGroupRow),background:isOverride?K.brandBg:"transparent"}}>
+                            <div key={i} className={"kh-planrow"+(isOverride?" is-pin":"")+(!suggested?" is-noyield":"")} style={{...rowStyle(isLastGroupRow),background:isOverride?K.brandBg:"transparent"}}>
                               <div onClick={openIngr} title={canOpen ? T2("View scaled ingredients") : undefined} style={{minWidth:0,cursor:canOpen?"pointer":"default"}}>
                                 <div style={{fontFamily:K.fontBody,fontSize:13.5,color:K.hdrTitle,fontWeight:600,textDecoration:canOpen?"underline":"none",textDecorationColor:canOpen?K.textFaint:"transparent",textDecorationStyle:"dotted",textUnderlineOffset:3}}>{it.dish}</div>
                                 <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:3,display:"flex",gap:9,flexWrap:"wrap"}}>

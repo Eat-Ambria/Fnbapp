@@ -1967,7 +1967,399 @@ const KITCHEN_CSS = `
   .kh-scope .kh-pdcard .kh-pdst > span { font-size: 9.5px !important; padding: 2px 7px !important; gap: 3px !important; }
   .kh-scope .kh-pdcard .kh-pdst svg { width: 10px; height: 10px; }
   .kh-scope .kh-pdcard .kh-pdchev { display: none !important; }
+  /* Event Day dishes: the same 3-up tiles. The container queries above drop
+     .kh-dishgrid to one column under 660px; on a phone the dish opens in a
+     sheet, so an open card no longer spans the row either. */
+  .kh-scope .kh-dishgrid { grid-template-columns: repeat(3, minmax(0,1fr)) !important; gap: 8px !important; align-items: stretch !important; }
+  .kh-scope .kh-dishgrid > .kh-dishcard.is-open { grid-column: auto !important; }
+  .kh-scope .kh-dishgrid > .kh-dishcard { border-radius: 14px !important; min-width: 0; }
+  .kh-scope .kh-dishcard > .kh-edhead { flex: 1 1 auto; align-items: center; text-align: center; gap: 6px !important; padding: 10px 6px 9px !important; }
+  .kh-scope .kh-dishcard .kh-edrow1 { flex-direction: column; gap: 6px !important; width: 100%; }
+  .kh-scope .kh-dishcard .kh-edimg { width: 46px !important; height: 46px !important; border-radius: 12px !important; font-size: 20px !important; }
+  .kh-scope .kh-dishcard .kh-edtxt { width: 100%; }
+  .kh-scope .kh-dishcard .kh-edname { font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.25 !important;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal !important; word-break: break-word; }
+  .kh-scope .kh-dishcard .kh-edsub { font-size: 10.5px !important; margin-top: 2px !important; line-height: 1.3; }
+  .kh-scope .kh-dishcard .kh-edchev { display: none !important; }
+  .kh-scope .kh-dishcard .kh-edst { flex-direction: column; flex-wrap: nowrap !important; gap: 4px !important; margin-top: auto; width: 100%; }
+  .kh-scope .kh-dishcard .kh-edst > span:last-child { margin-left: 0 !important; }
+  .kh-scope .kh-dishcard .kh-edst span { font-size: 9.5px !important; }
+  .kh-scope .kh-dishcard .kh-edst > span:first-child, .kh-scope .kh-dishcard .kh-edst > span:last-child > span { padding: 2px 7px !important; gap: 3px !important; }
+  .kh-scope .kh-dishcard .kh-edst svg { width: 10px; height: 10px; }
+  /* Prep Day "Collect from store" card (KitchenHub renderSecStoreCardD1):
+     a plain white card like Event Day's, state on the border and icon chip
+     (blue to start, amber while running, green when done), title and meta
+     across the full width, the action button full width underneath. */
+  .kh-scope .kh-ssc { background: ${K.surface} !important; border: 1px solid ${K.line} !important; border-radius: 16px !important;
+    padding: 12px !important; box-shadow: ${K.shadowCard}; }
+  .kh-scope .kh-ssc.is-run { border-color: ${K.warnBorder} !important; }
+  .kh-scope .kh-ssc.is-done { border-color: ${K.okBorder} !important; }
+  .kh-scope .kh-ssc-head { flex-wrap: wrap; gap: 12px !important; row-gap: 12px !important; }
+  .kh-scope .kh-ssc-ico { width: 40px !important; height: 40px !important; border-radius: 12px !important;
+    background: ${K.accentSoft} !important; color: ${K.accent} !important; border: 1px solid ${K.accentBorder}; }
+  .kh-scope .kh-ssc.is-run .kh-ssc-ico { background: ${K.warnBg} !important; color: ${K.warn} !important; border-color: ${K.warnBorder}; }
+  .kh-scope .kh-ssc.is-done .kh-ssc-ico { background: ${K.okBg} !important; color: ${K.ok} !important; border-color: ${K.okBorder}; }
+  .kh-scope .kh-ssc-txt { flex: 1 1 calc(100% - 52px) !important; }
+  .kh-scope .kh-ssc-t { font-size: 14.5px !important; font-weight: 650 !important; line-height: 1.3; color: ${K.hdrTitle} !important; }
+  .kh-scope .kh-ssc.is-run .kh-ssc-t { color: ${K.warn} !important; }
+  .kh-scope .kh-ssc.is-done .kh-ssc-t { color: ${K.ok} !important; }
+  .kh-scope .kh-ssc-m { font-size: 12px !important; color: ${K.hdrMeta} !important; margin-top: 2px; }
+  .kh-scope .kh-ssc-go, .kh-scope .kh-ssc-done { flex: 1 1 100% !important; min-height: 44px !important; border-radius: 12px !important;
+    font-size: 14px !important; font-weight: 650 !important; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    -webkit-tap-highlight-color: transparent; transition: transform .12s ease, filter .12s ease; }
+  .kh-scope .kh-ssc-go { background: ${K.accent} !important; }
+  .kh-scope .kh-ssc-go:active, .kh-scope .kh-ssc-done:active { transform: scale(.98); filter: brightness(.95); }
+  .kh-scope .kh-ssc-timer { margin-top: 12px !important; }
+  .kh-scope .kh-ssc-list { margin-top: 12px !important; padding-top: 0 !important; border-top: 0 !important; }
+  .kh-scope .kh-ssc-strip { min-height: 46px; padding: 10px 12px !important; border-radius: 12px !important;
+    background: ${K.surfaceAlt} !important; border: 1px solid ${K.line} !important; -webkit-tap-highlight-color: transparent; }
+  .kh-scope .kh-ssc-strip:active { background: ${K.accentSoft} !important; }
+  .kh-scope .kh-ssc-sico { display: inline-flex; color: ${K.accent}; }
+  .kh-scope .kh-ssc.is-done .kh-ssc-sico { color: ${K.ok}; }
+  /* Add / Edit Recipe SOP (KitchenHub sopModal): a bottom sheet with one
+     scroll area and Cancel / Save pinned at the bottom. Details sit in a
+     white card, each step is a card with "Step n" and its actions on top. */
+  .kh-scope .kh-sopm { align-items: flex-end !important; padding: 0 !important; overflow: hidden !important; }
+  .kh-scope .kh-sopm-panel { max-width: none !important; border-radius: 24px 24px 0 0 !important; border-bottom: 0 !important;
+    max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column; }
+  .kh-scope .kh-sopm-panel::before { content: ""; position: absolute; z-index: 3; top: 8px; left: 50%; width: 40px; height: 4px;
+    margin-left: -20px; border-radius: 4px; background: ${K.lineStrong}; opacity: .7; }
+  .kh-scope .kh-sopm-head { flex-shrink: 0; padding: 22px 16px 14px !important; gap: 12px !important;
+    border-bottom: 1px solid ${K.modalLine}; }
+  .kh-scope .kh-sopm-ico { width: 46px !important; height: 46px !important; border-radius: 14px !important; }
+  .kh-scope .kh-sopm-ico svg { width: 23px; height: 23px; }
+  .kh-scope .kh-sopm-t { font-size: 21px !important; line-height: 1.15; }
+  .kh-scope .kh-sopm-s { font-size: 12.5px !important; line-height: 1.35; margin-top: 3px !important; }
+  .kh-scope .kh-sopm-head .kh-modal-x { width: 36px !important; height: 36px !important; }
+  .kh-scope .kh-sopm-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; padding: 14px 14px 20px !important; }
+  .kh-scope .kh-sopm-card { background: ${K.surface}; border: 1px solid ${K.modalLine}; border-radius: 18px; padding: 14px;
+    margin-bottom: 18px; box-shadow: 0 1px 2px rgba(17,28,51,.05), 0 4px 14px rgba(17,28,51,.05); }
+  .kh-scope .kh-sopm-card > div:not(.kh-sopm-eyebrow) { gap: 14px !important; margin-bottom: 14px !important; }
+  .kh-scope .kh-sopm-card label { font-size: 13px !important; }
+  .kh-scope .kh-sopm-eyebrow { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; color: ${K.brandText};
+    font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .kh-scope .kh-sopm-panel input:not([type=checkbox]), .kh-scope .kh-sopm-panel textarea, .kh-scope .kh-sopm-panel select { font-size: 16px !important; }
+  .kh-scope .kh-sopm-card input:not([type=checkbox]), .kh-scope .kh-sopm-card select { padding: 12px !important; }
+  .kh-scope .kh-sopm-bg { align-items: flex-start !important; gap: 12px !important; padding: 12px !important; border-radius: 14px !important;
+    margin-bottom: 0 !important; -webkit-tap-highlight-color: transparent; }
+  .kh-scope .kh-sopm-bg > input { order: 3; width: 22px !important; height: 22px !important; margin-top: 2px !important; }
+  .kh-scope .kh-sopm-bg > span:last-of-type { flex: 1 1 auto; }
+  .kh-scope .kh-sopm-bgico { width: 40px !important; height: 40px !important; font-size: 20px !important; }
+  .kh-scope .kh-sopm-bg span { font-size: 15px; }
+  .kh-scope .kh-sopm-bgd { font-size: 12.5px !important; line-height: 1.45 !important; }
+  .kh-scope .kh-sopm-div { display: none; }
+  .kh-scope .kh-sopm-sh { margin-bottom: 10px !important; flex-wrap: nowrap !important; }
+  .kh-scope .kh-sopm-sht { font-size: 19px !important; }
+  .kh-scope .kh-sopm-add { padding: 10px 16px !important; font-size: 13.5px !important; flex-shrink: 0; }
+  .kh-scope .kh-sopm-list { max-height: none !important; overflow: visible !important; }
+  .kh-scope .kh-sopm-step { position: relative; flex-direction: column !important; gap: 10px !important; padding: 12px !important;
+    border-radius: 18px !important; box-shadow: 0 1px 2px rgba(17,28,51,.05), 0 4px 14px rgba(17,28,51,.05); }
+  .kh-scope .kh-sopm-rail { flex-direction: row !important; align-items: center !important; gap: 10px !important;
+    width: 100%; min-height: 36px; padding-right: 92px; box-sizing: border-box; }
+  .kh-scope .kh-sopm-num { width: 30px !important; height: 30px !important; font-size: 13px !important; }
+  .kh-scope .kh-sopm-stepl { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 14px; font-weight: 700; color: ${K.hdrTitle}; }
+  .kh-scope .kh-sopm-stepl em { font-style: normal; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: ${K.brandBg}; border: 1px solid ${K.brandBorder}; color: ${K.brandText}; white-space: nowrap; }
+  .kh-scope .kh-sopm-line { display: none !important; }
+  .kh-scope .kh-sopm-grip { margin-left: auto; padding: 6px 2px; }
+  .kh-scope .kh-sopm-main { width: 100%; }
+  .kh-scope .kh-sopm-trow > span { flex: 1 1 100% !important; }
+  .kh-scope .kh-sopm-dup, .kh-scope .kh-sopm-del { position: absolute !important; top: 12px; width: 36px !important; height: 36px !important; }
+  .kh-scope .kh-sopm-del { right: 12px; }
+  .kh-scope .kh-sopm-dup { right: 54px; }
+  .kh-scope .kh-sopm-meta { gap: 8px !important; }
+  .kh-scope .kh-sopm-time { order: 1; flex: 1 1 0 !important; width: auto !important; min-width: 0; min-height: 44px; }
+  .kh-scope .kh-sopm-d1 { order: 2; flex: 1 1 0 !important; justify-content: center; min-height: 44px; box-sizing: border-box; }
+  .kh-scope .kh-sopm-ccp { order: 3; flex: 1 1 100% !important; min-height: 44px; }
+  .kh-scope .kh-sopm-addsub { display: flex !important; width: 100%; justify-content: center; min-height: 42px; margin-top: 10px !important; }
+  .kh-scope .kh-sopm-subs { padding-left: 0 !important; border-left: 0 !important; margin-top: 14px !important; }
+  .kh-scope .kh-sopm-subsh { display: flex; align-items: center; gap: 6px; margin: 0 0 8px 2px; font-size: 11.5px; font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase; color: ${K.brandText}; }
+  .kh-scope .kh-sopm-subsh span { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-flex; align-items: center;
+    justify-content: center; background: ${K.brandBg}; border: 1px solid ${K.brandBorder}; font-size: 10.5px; letter-spacing: 0; }
+  .kh-scope .kh-sopm-sub { flex-wrap: wrap; align-items: center !important; gap: 10px !important; padding: 12px !important;
+    border-radius: 14px !important; margin-bottom: 10px !important; box-shadow: inset 3px 0 0 ${K.brandBorder}; }
+  .kh-scope .kh-sopm-subn { width: 30px !important; height: 30px !important; font-size: 12px !important; }
+  .kh-scope .kh-sopm-subl { flex: 1 1 auto; font-size: 13.5px; font-weight: 700; color: ${K.hdrTitle}; }
+  .kh-scope .kh-sopm-subdel { order: 2; width: 36px !important; height: 36px !important; }
+  .kh-scope .kh-sopm-subm { order: 3; flex: 1 1 100% !important; }
+  .kh-scope .kh-sopm-subm > input, .kh-scope .kh-sopm-subm > textarea { padding: 11px 12px !important; border-radius: 12px !important;
+    margin-bottom: 10px !important; font-weight: 500; }
+  .kh-scope .kh-sopm-subm > input { font-weight: 600 !important; min-height: 44px; }
+  .kh-scope .kh-sopm-subm > textarea { min-height: 76px !important; }
+  .kh-scope .kh-sopm-submeta { gap: 8px !important; }
+  .kh-scope .kh-sopm-subtime { flex: 1 1 100% !important; width: auto !important; min-height: 44px; border-radius: 12px !important; }
+  .kh-scope .kh-sopm-subtime input { padding-left: 8px !important; }
+  .kh-scope .kh-sopm-subccp { flex: 1 1 100% !important; min-height: 44px; border-radius: 12px !important; }
+  .kh-scope .kh-sopm-submeta .kh-sopm-flbl { margin: 4px 0 -2px 2px; }
+  .kh-scope .kh-sopm-main textarea { min-height: 86px !important; }
+  .kh-scope .kh-sopm-flbl { display: block; flex: 1 1 100%; margin: 2px 0 6px 2px; font-size: 12px; font-weight: 600;
+    color: ${K.hdrMeta}; line-height: 1.2; }
+  .kh-scope .kh-sopm-flbl i { font-style: normal; font-weight: 500; color: ${K.textFaint}; }
+  .kh-scope .kh-sopm-trow .kh-sopm-flbl { margin-bottom: -3px; }
+  .kh-scope .kh-sopm-ccpl { order: 3; margin: 4px 0 -2px 2px; }
+  .kh-scope .kh-sopm-ccp { order: 4 !important; }
+  .kh-scope .kh-sopm-tlbl { margin-left: 6px; font-size: 13px; font-weight: 600; color: ${K.hdrMeta}; align-self: center; }
+  .kh-scope .kh-sopm-time > span:first-child { align-items: center; }
+  .kh-scope .kh-sopm-time input { padding-left: 8px !important; }
+  .kh-scope .kh-sopm-d1 { justify-content: flex-start !important; padding: 8px 12px !important; }
+  .kh-scope .kh-sopm-d1t { display: flex; flex-direction: column; line-height: 1.2; }
+  .kh-scope .kh-sopm-d1t small { font-size: 11px; font-weight: 500; opacity: .8; margin-top: 1px; }
+  .kh-scope .kh-sopm-foot { flex-shrink: 0; flex-wrap: nowrap !important; gap: 10px !important; background: ${K.surface};
+    padding: 12px 16px 12px !important; padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+    box-shadow: 0 -6px 18px rgba(17,28,51,.06); }
+  .kh-scope .kh-sopm-foot > button { flex: 1 1 0 !important; min-height: 48px; padding: 13px 12px !important; justify-content: center; }
+  /* Planning tab (KitchenHub kh-pl*). Month title on one line with
+     prev / Today / next grouped on the right; the day's actions full width;
+     summary counts in a 2x2 grid; the Yield card no longer sticks over the
+     list; yield presets in a 4-column grid; sections as 2-up tiles. */
+  .kh-scope .kh-plcal { border-radius: 18px !important; }
+  .kh-scope .kh-plcal-head { flex-wrap: nowrap !important; gap: 6px !important; padding: 12px 12px 12px 16px !important; }
+  .kh-scope .kh-plcal-ico { display: none !important; }
+  .kh-scope .kh-plcal-t { flex: 1 1 auto; min-width: 0; font-size: 20px !important; margin-right: 0 !important;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kh-scope .kh-plcal-prev { order: 1; }
+  .kh-scope .kh-plcal-today { order: 2; margin-left: 0 !important; min-height: 38px; padding: 0 14px !important; flex-shrink: 0; }
+  .kh-scope .kh-plcal-next { order: 3; }
+  .kh-scope .kh-plcal-prev, .kh-scope .kh-plcal-next { width: 38px !important; height: 38px !important; min-width: 38px; min-height: 38px; flex-shrink: 0; }
+  .kh-scope .kh-plcal-wd > div { padding: 7px 0 !important; font-size: 11px !important; }
+  .kh-scope .kh-pldate { padding: 16px !important; }
+  .kh-scope .kh-pldate-t { font-size: 22px !important; }
+  .kh-scope .kh-pldate-act { display: grid !important; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px !important;
+    margin-top: 12px !important; padding-top: 12px !important; }
+  .kh-scope .kh-pldate-act > button { justify-content: center; min-width: 0; min-height: 50px; padding: 8px 10px !important;
+    font-size: 13px !important; gap: 7px !important; white-space: normal !important; line-height: 1.2; text-align: center; border-radius: 14px !important; }
+  .kh-scope .kh-pldate-act > button svg { flex-shrink: 0; }
+  .kh-scope .kh-pldate-act > span { grid-column: 1 / -1; text-align: center; font-size: 11.5px !important; line-height: 1.4; }
+  .kh-scope .kh-pldate-range { margin-top: 10px !important; padding-top: 10px !important; border-top-style: dashed !important; }
+  .kh-scope .kh-pldate-reset { width: 100%; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border-radius: 12px !important; background: #FFFFFF !important; font-size: 13px !important; color: ${K.textBody} !important; }
+  .kh-scope .kh-plcomb { padding: 14px 16px !important; border-radius: 16px !important; }
+  .kh-scope .kh-plcomb-stats { display: grid !important; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px !important; margin-top: 12px !important; }
+  .kh-scope .kh-plcomb-stats > div { min-width: 0; gap: 7px !important; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,.08); }
+  .kh-scope .kh-plcomb-stats > div > div > div:first-child { font-size: 16px !important; }
+  .kh-scope .kh-plcomb-d { margin-top: 10px !important; }
+  .kh-scope .kh-plfnlist { gap: 0 !important; background: ${K.surface}; border: 1px solid ${K.cardWarmLine}; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(17,28,51,.05), 0 6px 18px rgba(17,28,51,.06); }
+  .kh-scope .kh-plfn { position: relative; border: 0 !important; border-radius: 0 !important; border-bottom: 1px solid ${K.lineSoft} !important;
+    padding: 11px 12px 11px 0 !important; gap: 10px !important; min-height: 64px; }
+  .kh-scope .kh-plfn:last-child { border-bottom: 0 !important; }
+  .kh-scope .kh-plfn.is-sel { box-shadow: inset 0 0 0 2px ${K.sageBorder}; }
+  .kh-scope .kh-plfn-sp { width: 4px !important; }
+  .kh-scope .kh-plfn-b { padding-left: 2px !important; }
+  .kh-scope .kh-plfn-n { font-size: 14px !important; padding-right: 50px; }
+  .kh-scope .kh-plfn-m { gap: 4px 11px !important; margin-top: 4px !important; font-size: 12px !important; }
+  .kh-scope .kh-plfn-m svg, .kh-scope .kh-plfn-v svg { width: 12px; height: 12px; }
+  .kh-scope .kh-plfn-v { margin-top: 3px !important; font-size: 11.5px !important; }
+  .kh-scope .kh-plfn-c { position: absolute; top: 11px; right: 36px; padding: 2px 8px !important; font-size: 10px !important; border-radius: 7px !important; }
+  /* Planning > View breakdown (Ingredient Ordering Sheet) on a phone: a bottom
+     sheet in the kitchen palette. The table keeps its own two-way scroll; the
+     search bar and each category label are pinned left so a sideways scroll
+     no longer slides them out of view. Laptop keeps the centred purple modal. */
+  .kh-scope .kh-os { align-items: flex-end !important; padding: 0 !important; background: ${K.modalScrim} !important; }
+  .kh-scope .kh-os-panel { position: relative; border-radius: 22px 22px 0 0 !important; max-height: 92vh !important; max-height: 92dvh !important;
+    background: ${K.surface} !important; box-shadow: 0 -10px 30px rgba(10,16,12,.18) !important; }
+  .kh-scope .kh-os-panel::before { content: ""; position: absolute; z-index: 3; top: 8px; left: 50%; width: 38px; height: 4px;
+    margin-left: -19px; border-radius: 999px; background: ${K.lineStrong}; }
+  .kh-scope .kh-os-head { padding: 22px 16px 12px !important; background: ${K.cardWarm}; border-bottom: 1px solid ${K.lineSoft} !important; }
+  .kh-scope .kh-os-head > div:first-child { font-size: 16px !important; color: ${K.hdrTitle} !important; }
+  .kh-scope .kh-os-head > div:last-child { font-size: 12.5px !important; color: ${K.hdrMeta} !important; }
+  .kh-scope .kh-os-yield { padding: 12px 16px !important; background: ${K.surface} !important; border-bottom: 1px solid ${K.lineSoft} !important; }
+  .kh-scope .kh-os-ylbl { color: ${K.hdrMeta} !important; }
+  .kh-scope .kh-os-ynum > div { color: ${K.brand} !important; }
+  .kh-scope .kh-os-pills { display: grid !important; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 6px !important; }
+  .kh-scope .kh-os-pill { min-height: 36px; padding: 0 !important; border-radius: 999px !important; font-size: 12px !important;
+    background: #FFFFFF !important; color: ${K.textBody} !important; border: 1px solid ${K.cardWarmLine} !important; }
+  .kh-scope .kh-os-pill.is-on { background: ${K.brand} !important; color: #FFFFFF !important; border-color: ${K.brand} !important; }
+  .kh-scope .kh-os-range { accent-color: ${K.brand} !important; height: 22px !important; }
+  .kh-scope .kh-os-range + div + div span { color: ${K.textFaint} !important; font-size: 10px !important; }
+  .kh-scope .kh-os-range + div + div span:nth-child(2) { color: ${K.brand} !important; }
+  .kh-scope .kh-os-body { padding: 0 !important; overscroll-behavior: contain; }
+  .kh-scope .kh-os-search { position: sticky !important; top: 0; box-sizing: border-box; padding: 0 12px !important;
+    height: 56px !important; background: ${K.surface} !important; }
+  .kh-scope .kh-os-sinput { max-width: none !important; min-height: 40px; font-size: 16px !important; border-radius: 12px !important;
+    border-color: ${K.cardWarmLine} !important; background: ${K.surfaceAlt} !important; }
+  /* The phone list (OrderingSheetTable with phone): category bars stick under
+     the search bar; each ingredient is name + total, then its section chips. */
+  .kh-scope .kh-osm { padding: 0 12px 10px; font-family: ${K.fontBody}; }
+  .kh-scope .kh-osm-gh { position: sticky; top: 56px; z-index: 2; display: flex; align-items: center; gap: 8px; width: 100%;
+    min-height: 40px; margin: 4px 0 2px; padding: 0 12px; border-radius: 12px; cursor: pointer; text-align: left;
+    background: ${K.sageBg}; border: 1px solid ${K.sageBorder}; color: ${K.brand}; font: 700 13px ${K.fontBody}; }
+  .kh-scope .kh-osm-gchev { display: flex; transition: transform .15s ease; }
+  .kh-scope .kh-osm-gn { flex: 1; min-width: 0; }
+  .kh-scope .kh-osm-gemo { font-size: 15px; line-height: 1; }
+  .kh-scope .kh-osm-gc { font-size: 11.5px; font-weight: 700; opacity: .75; font-variant-numeric: tabular-nums; }
+  .kh-scope .kh-osm-row { padding: 12px 4px 13px; border-bottom: 1px solid ${K.lineSoft}; }
+  .kh-scope .kh-osm-row:last-child { border-bottom: 0; }
+  /* Total line and section lines share one grid (label | qty | unit), so every
+     number sits in the same right-aligned column as the total above it. */
+  .kh-scope .kh-osm-top, .kh-scope .kh-osm-sec { display: grid; grid-template-columns: minmax(0,1fr) auto 44px;
+    column-gap: 6px; align-items: baseline; }
+  .kh-scope .kh-osm-n { min-width: 0; font-size: 14.5px; font-weight: 700; line-height: 1.3; color: ${K.hdrTitle}; overflow-wrap: anywhere; }
+  .kh-scope .kh-osm-n.is-tap { cursor: pointer; text-decoration: underline dotted ${K.lineStrong}; text-underline-offset: 3px; }
+  .kh-scope .kh-osm-q { justify-self: end; font-size: 16px; font-weight: 700; color: ${K.hdrTitle}; font-variant-numeric: tabular-nums; }
+  .kh-scope .kh-osm-u, .kh-scope .kh-osm-su { font-size: 11.5px; color: ${K.hdrMeta}; white-space: nowrap; }
+  .kh-scope .kh-osm-secs { margin-top: 8px; border-radius: 10px; background: ${K.surfaceAlt}; box-shadow: inset 0 0 0 1px ${K.lineSoft}; overflow: hidden; }
+  .kh-scope .kh-osm-sec { min-height: 34px; align-items: center; padding-left: 10px; font-size: 12.5px; color: ${K.textBody};
+    border-top: 1px solid ${K.lineSoft}; }
+  .kh-scope .kh-osm-sec:first-child { border-top: 0; }
+  .kh-scope .kh-osm-sec.is-tap { cursor: pointer; }
+  .kh-scope .kh-osm-sec.is-open { background: ${K.sageBg}; }
+  .kh-scope .kh-osm-secn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kh-scope .kh-osm-sq { justify-self: end; font-size: 13.5px; font-weight: 600; color: ${K.hdrTitle}; font-variant-numeric: tabular-nums; }
+  .kh-scope .kh-osm-sec.is-tap .kh-osm-sq { text-decoration: underline dotted ${K.lineStrong}; text-underline-offset: 3px; }
+  .kh-scope .kh-osm-foot { margin-top: 8px; }
+  .kh-scope .kh-osm-move { min-height: 30px; padding: 0 6px; border-radius: 999px; cursor: pointer; font: 500 12px ${K.fontBody};
+    background: #FFFFFF; color: ${K.hdrMeta}; border: 1px dashed ${K.lineStrong}; }
+  /* Its Used-in popovers are portalled to <body>, outside .kh-scope. */
+  .kh-ospop { border-radius: 12px !important; border-color: ${K.cardWarmLine} !important; box-shadow: 0 10px 28px rgba(10,16,12,.2) !important; padding: 10px 12px !important; }
+  .kh-ospop input { min-height: 34px; font-size: 16px !important; border-radius: 8px !important; }
+  .kh-ospop button { min-height: 34px; border-radius: 8px !important; }
+  .kh-ospop .kh-ospop-save { background: ${K.brand} !important; font-size: 12.5px !important; }
+  .kh-scope .kh-osm-move { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; }
+  .kh-scope .kh-osm-move.is-open { border-style: solid; border-color: ${K.brand}; color: ${K.brand}; background: ${K.sageBg}; }
+  .kh-osmenu.kh-ospop { padding: 6px !important; border-radius: 16px !important; }
+  .kh-osmenu-h { padding: 8px 10px 10px; margin-bottom: 4px; border-bottom: 1px solid ${K.lineSoft}; }
+  .kh-osmenu-t { font: 700 10.5px ${K.fontBody}; letter-spacing: .5px; text-transform: uppercase; color: ${K.hdrMeta}; }
+  .kh-osmenu-nm { margin-top: 3px; font: 700 14px ${K.fontBody}; color: ${K.hdrTitle}; line-height: 1.3;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kh-osmenu-cur, .kh-ospop .kh-osmenu-i { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px;
+    padding: 0 10px 0 8px; box-sizing: border-box; border-radius: 11px !important; font: 600 13.5px ${K.fontBody}; text-align: left; }
+  .kh-osmenu-cur { margin-bottom: 2px; background: ${K.sageBg}; color: ${K.brand}; }
+  .kh-ospop .kh-osmenu-i { border: 0; background: transparent; color: ${K.hdrTitle}; cursor: pointer; }
+  .kh-ospop .kh-osmenu-i > svg { color: ${K.textFaint}; flex-shrink: 0; }
+  .kh-ospop .kh-osmenu-i:active { background: ${K.surfaceAlt}; }
+  .kh-osmenu-ic { width: 30px; height: 30px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    border-radius: 9px; border: 1px solid transparent; font-size: 15px; line-height: 1; }
+  .kh-osmenu-l { flex: 1; min-width: 0; }
+  .kh-osmenu-l small { display: block; margin-top: 1px; font: 500 11px ${K.fontBody}; color: ${K.brand}; opacity: .75; }
+  .kh-osmenu-tick { display: flex; flex-shrink: 0; color: ${K.brand}; }
+  .kh-scope .kh-os-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)) !important; border-top: 1px solid ${K.lineSoft} !important; }
+  .kh-scope .kh-os-close { min-height: 48px; border-radius: 14px !important; background: ${K.brand} !important; font-size: 14px !important; }
+  /* Summary card, compact: the four counts in one row of small tiles (icon
+     tucked into each tile's corner), a slimmer View breakdown. */
+  .kh-scope .kh-plsum { padding: 12px 14px !important; gap: 10px !important; border-radius: 16px !important; }
+  .kh-scope .kh-plsum > span:first-child { width: 36px !important; height: 36px !important; border-radius: 11px !important; }
+  .kh-scope .kh-plsum > span:first-child svg { width: 17px; height: 17px; }
+  .kh-scope .kh-plsum-txt { flex: 1 1 calc(100% - 46px) !important; min-width: 0 !important; }
+  .kh-scope .kh-plsum-txt > div:first-child { font-size: 15.5px !important; line-height: 1.25; }
+  .kh-scope .kh-plsum-txt > div:last-child { margin-top: 2px !important; gap: 4px 6px !important; font-size: 11.5px !important; line-height: 1.35; }
+  .kh-scope .kh-plsum-stats { display: grid !important; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px !important; flex: 1 1 100%; }
+  .kh-scope .kh-plsum-stats > div { position: relative; display: block !important; padding: 8px 6px 7px 8px !important; min-width: 0; border-radius: 11px !important; }
+  .kh-scope .kh-plsum-stats > div > span { position: absolute; top: 7px; right: 7px; }
+  .kh-scope .kh-plsum-stats > div > span svg { width: 12px; height: 12px; }
+  .kh-scope .kh-plsum-stats > div > div > div:first-child { font-size: 17px !important; }
+  .kh-scope .kh-plsum-stats > div > div > div:last-child { font-size: 10px !important; white-space: normal !important; line-height: 1.2; margin-top: 2px !important; }
+  .kh-scope .kh-plsum-btn { flex: 1 1 100%; justify-content: center; min-height: 40px; padding: 8px 16px !important; font-size: 13px !important; }
+  /* Planning section modal (PlanSectionModal) on a phone: a bottom sheet, and
+     each dish one compact row - name + note on the left, the kg box and unit on
+     the right, its Auto / pinned chip under the box. Portalled to <body>, so
+     these selectors are not .kh-scope'd. */
+  .kh-psm { align-items: flex-end !important; padding: 0 !important; }
+  .kh-psm-panel { border-radius: 22px 22px 0 0 !important; border-bottom: 0 !important; max-height: 90vh !important; max-height: 90dvh !important; }
+  .kh-psm-panel::before { content: ""; position: absolute; z-index: 3; top: 8px; left: 50%; width: 38px; height: 4px;
+    margin-left: -19px; border-radius: 999px; background: ${K.lineStrong}; }
+  .kh-psm-head { padding: 22px 60px 12px 16px !important; gap: 10px !important; background: ${K.cardWarm}; }
+  .kh-psm-head > span:first-child { width: 36px !important; height: 36px !important; border-radius: 11px !important; font-size: 17px !important; }
+  .kh-psm-head > div:nth-child(2) { font-size: 19px !important; }
+  .kh-psm-head > div:nth-child(3) { margin-right: 0 !important; }
+  .kh-psm-head > button { top: 18px !important; right: 14px !important; }
+  .kh-psm-body { padding-bottom: env(safe-area-inset-bottom, 0px); overscroll-behavior: contain; }
+  /* Each dish is a small card: name, note and its Auto / pinned chip stacked
+     on the left; the kg box on the right with the unit inside it. */
+  .kh-psm-body { padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px)) !important; background: ${K.cardWarm}; }
+  .kh-psm .kh-planrow { grid-template-columns: minmax(0,1fr) 112px; grid-template-areas: "info in" "st in";
+    column-gap: 12px; row-gap: 6px; align-items: center; margin-bottom: 8px; padding: 12px 12px 12px 14px !important;
+    background: #FFFFFF !important; border: 1px solid ${K.cardWarmLine} !important; border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(17,28,51,.05); }
+  .kh-psm .kh-planrow:last-child { margin-bottom: 0; }
+  .kh-psm .kh-planrow.is-pin { background: ${K.brandBg} !important; border-color: ${K.brandBorder} !important; }
+  .kh-psm .kh-planrow > :nth-child(1) { grid-area: info; align-self: end; }
+  .kh-psm .kh-planrow > :nth-child(1) > div:first-child { font-size: 14px !important; line-height: 1.3; }
+  .kh-psm .kh-planrow > :nth-child(1) > div:last-child { margin-top: 2px !important; font-size: 11.5px !important; }
+  .kh-psm .kh-planrow > :nth-child(2) { grid-area: in; align-self: center; }
+  .kh-psm .kh-planrow > :nth-child(3) { grid-area: in; align-self: center; justify-self: end; margin-right: 12px; z-index: 1;
+    pointer-events: none; font-size: 12px !important; }
+  .kh-psm .kh-planrow > :nth-child(4) { grid-area: st; align-self: start; justify-self: start; }
+  .kh-psm .kh-planrow > :nth-child(4) > * { padding: 2px 9px !important; font-size: 11px !important; }
+  .kh-psm .kh-planrow > :nth-child(5) { grid-column: 1 / -1; grid-row: 3; grid-template-columns: minmax(0,1fr) 112px !important; column-gap: 12px !important; }
+  .kh-psm .kh-planrow > :nth-child(5) > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .kh-psm .kh-planrow > :nth-child(5) > :nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; margin-right: 12px; z-index: 1; pointer-events: none; }
+  .kh-psm .kh-planrow > :nth-child(5) > span:last-child { display: none; }
+  .kh-psm .kh-planrow > :nth-child(5) > .kh-planinput { padding-right: 42px !important; font-size: 15px !important; min-height: 40px; }
+  .kh-psm .kh-planinput { min-height: 44px; padding: 6px 34px 6px 10px !important; border-radius: 12px !important; font-size: 17px !important;
+    font-weight: 600 !important; text-align: right; }
+  /* Card design: a colour strip down the left edge says the row's state at a
+     glance (green auto, dark green pinned, amber no yield); the kg box is a
+     soft tinted well that turns white with a ring while typing; a dish that
+     opens its ingredients gets a small chevron after its name. */
+  .kh-psm .kh-planrow { position: relative; overflow: hidden; padding-left: 18px !important; }
+  .kh-psm .kh-planrow::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: ${K.ok}; opacity: .75; }
+  .kh-psm .kh-planrow.is-pin::before { background: ${K.brand}; opacity: 1; }
+  .kh-psm .kh-planrow.is-noyield::before { background: ${K.warn}; }
+  .kh-psm .kh-planrow.is-noyield { background: #FFFDF8 !important; border-color: ${K.warnBorder} !important; }
+  .kh-psm .kh-planrow > :nth-child(1)[title] > div:first-child::after { content: "\\203A"; display: inline-block; margin-left: 6px;
+    color: ${K.textFaint}; font-weight: 500; font-size: 17px; line-height: 1; text-decoration: none; transform: translateY(1px); }
+  .kh-psm .kh-planinput { background: ${K.brandSoft} !important; border-color: ${K.sageBorder} !important; color: ${K.hdrTitle} !important;
+    transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+  .kh-psm .kh-planinput::placeholder { color: ${K.hdrMeta}; opacity: .8; }
+  .kh-psm .kh-planinput:focus { outline: none; background: #FFFFFF !important; border-color: ${K.brand} !important;
+    box-shadow: 0 0 0 3px ${K.brandBg}; }
+  .kh-psm .kh-planrow.is-pin .kh-planinput { background: #FFFFFF !important; border-color: ${K.brandBorder} !important; color: ${K.brandText} !important; }
+  .kh-psm .kh-planrow > :nth-child(3), .kh-psm .kh-planrow > :nth-child(5) > :nth-child(3) { font-size: 10.5px !important;
+    font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: ${K.sageText} !important; }
+  .kh-psm .kh-planrow > :nth-child(4) > span:not([style*="italic"])::before,
+  .kh-psm .kh-planrow > :nth-child(4) > button::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px;
+    border-radius: 50%; background: currentColor; vertical-align: 1px; }
+  @media (prefers-reduced-motion: reduce) { .kh-psm .kh-planinput { transition: none; } }
+  /* Yield card, compact: the live % sits on the title line, the six presets
+     share one row, the typed % and Reset split the row under them. */
+  .kh-scope .kh-plyield { position: relative !important; top: auto !important; padding: 14px !important; border-radius: 18px !important; }
+  .kh-scope .kh-plyield > div:first-child { flex-wrap: nowrap !important; gap: 10px !important; margin-bottom: 12px !important; }
+  .kh-scope .kh-plyield > div:first-child > div:first-child { flex: 1 1 auto; }
+  .kh-scope .kh-plyield > div:first-child > div:last-child { flex-shrink: 0; padding: 4px 10px; border-radius: 12px;
+    background: ${K.sageBg}; border: 1px solid ${K.sageBorder}; }
+  .kh-scope .kh-plyield > div:first-child > div:last-child > div > div:first-child { font-size: 20px !important; color: ${K.brand} !important; }
+  .kh-scope .kh-plyield-pills { display: grid !important; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 6px !important; margin-bottom: 12px !important; }
+  .kh-scope .kh-plyield-pills > * { width: 100% !important; min-width: 0; min-height: 36px; padding: 0 2px !important; box-sizing: border-box;
+    justify-content: center; font-size: 12px !important; }
+  .kh-scope .kh-plyield-pills > input { grid-column: span 3; min-height: 40px; font-size: 16px !important; }
+  .kh-scope .kh-plyield-pills > button:last-child { grid-column: span 3; min-height: 40px; font-size: 13px !important; }
+  .kh-scope .kh-plyield-bulk { display: grid !important; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px !important; }
+  .kh-scope .kh-plyield-bulk > button { justify-content: center; min-height: 46px; padding: 6px 8px !important; font-size: 12.5px !important;
+    white-space: normal; line-height: 1.25; text-align: center; }
+  .kh-scope .kh-plyield-bulk > span { grid-column: 1 / -1; margin-left: 0 !important; text-align: center; }
+  .kh-scope .kh-plyield-foot > button { flex: 1 1 100%; justify-content: center; min-height: 44px; }
+  /* Section tiles on a phone: three to a row. Each tile stacks its icon and
+     count on top, the name (up to two lines) under them, then its chips, and
+     a thin bar of how many of its dishes are ready (auto + pinned, then
+     no-yield) pinned to the bottom so the bars line up across a row. */
+  .kh-scope .kh-plangrid { grid-template-columns: repeat(3, minmax(0,1fr)) !important; gap: 8px !important; align-items: stretch; }
+  .kh-scope .kh-pltile { border-radius: 14px !important; min-width: 0; background: ${K.surface} !important;
+    border: 1px solid ${K.cardWarmLine} !important; box-shadow: 0 1px 2px rgba(17,28,51,.05), 0 4px 12px rgba(17,28,51,.05) !important; }
+  .kh-scope .kh-pltile > .kh-secrow { display: grid !important; grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "i c" "n n" "ch ch" "bar bar"; grid-template-rows: auto auto 1fr auto;
+    column-gap: 4px; row-gap: 7px !important; align-items: start; height: 100% !important; padding: 10px 9px 10px 10px !important; }
+  .kh-scope .kh-pltile > .kh-secrow:active { background: ${K.sageBg}; }
+  .kh-scope .kh-pltile-h { display: contents !important; }
+  .kh-scope .kh-pltile-i { grid-area: i; width: 32px !important; height: 32px !important; border-radius: 10px !important; font-size: 15px !important; }
+  .kh-scope .kh-pltile-n { grid-area: n; min-width: 0; font-size: 14px !important; line-height: 1.2; min-height: 2.4em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .kh-scope .kh-pltile-c { grid-area: c; align-self: start; display: inline-flex; align-items: center; gap: 1px; font-size: 11.5px !important; font-weight: 600; }
+  .kh-scope .kh-pltile-c::after { content: ""; width: 13px; height: 13px; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .kh-scope .kh-pltile-chips { grid-area: ch; align-self: start; margin-top: 0 !important; gap: 4px !important; min-width: 0; }
+  .kh-scope .kh-pltile-chips > span { font-size: 10px !important; padding: 1px 6px !important; max-width: 100%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kh-scope .kh-pltile-bar { grid-area: bar; display: flex; height: 4px; border-radius: 999px; overflow: hidden; background: ${K.lineSoft}; }
+  .kh-scope .kh-pltile-bar > i { display: block; height: 100%; }
+  .kh-scope .kh-pltile-bar > i + i { opacity: .55; }
 }
+@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .kh-scope .kh-sopm-panel { animation: kh-sopm-up .3s cubic-bezier(.2,.8,.2,1); }
+}
+@keyframes kh-sopm-up { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (max-width: 640px) and (hover: none) {
   .kh-scope .kh-hubtabs > .kh-tab:focus-visible { outline: none; }
   /* A touch leaves :hover stuck on the last row tapped, which then looked

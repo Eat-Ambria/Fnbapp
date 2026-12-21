@@ -1739,6 +1739,71 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   flex:"0 1 auto" and pager marginTop:14 - pager right under the list,
   still 6 per page. Dashboard.jsx is CRLF: normalise line endings in scripted
   edits.
+- (follow-up) Event Day dishes also tile 3-up at <=640: .kh-dishgrid forced
+  to repeat(3) (its container queries give 1 column under 660px - the phone
+  rule sits later in the file and is !important), .is-open no longer spans
+  the row on phone (the dish opens in KSheet). Card parts tagged kh-edhead /
+  kh-edrow1 / kh-edimg / kh-edtxt / kh-edname / kh-edsub / kh-edchev /
+  kh-edst; status strip stacks the D-1 pill over the cook status.
+
+
+### 2026-12-21 - Prep Day collect card + Recipe SOP modal (phone)
+- Prep Day renderSecStoreCardD1 card: classes kh-ssc (+ is-run / is-done),
+  kh-ssc-head/-ico/-txt/-t/-m/-go/-done/-timer/-list/-strip/-sico. At <=640
+  (theme.js Kitchen Hub phone block) it is a white card, state on border +
+  icon chip, action button full width. On phone only the JSX swaps emoji for
+  Icon (store/clock/check, chevronR, tick, listCheck); laptop keeps the
+  emoji markup. There is no "play" icon in Icons.jsx.
+- SOP add/edit modal (sopModal): classes kh-sopm* on scrim, panel, header,
+  body, steps, footer. At <=640 it is a bottom sheet (92dvh, body is the
+  only scroll area, footer pinned, the inner 46vh step list scroll is
+  switched off). Details are wrapped in .kh-sopm-card (plain div off phone);
+  "Recipe details" eyebrow and the "Step n" label are rendered only when
+  isPhone. Step duplicate/delete are absolutely positioned into the step
+  header on phone (.kh-rip sets position:relative, hence !important).
+  Inputs are 16px there so iOS does not zoom.
+- Base Gravy description text shortened to "Tick to show it at the top of
+  each section on Event Day and Prep Day." (no HI key existed).
+- (follow-up) Step fields on phone get captions (kh-sopm-flbl: "Step name",
+  "How to do it (in Hindi)", "Food safety check (CCP) · optional"), a "Time"
+  word in the time box (kh-sopm-tlbl), and "D-1 prep / make a day before"
+  (kh-sopm-d1t). Phone placeholders are shorter examples; laptop keeps the
+  old placeholders and has no captions (all gated on isPhone).
+- (follow-up) Sub-step cards on phone: kh-sopm-subs (rail removed),
+  kh-sopm-subsh heading "Sub-steps n" (isPhone), kh-sopm-sub card (wraps:
+  badge kh-sopm-subn + "Sub-step" label + delete kh-sopm-subdel on top,
+  kh-sopm-subm fields full width below), kh-sopm-subtime / kh-sopm-subccp.
+  The same remove-sub-step button markup also exists in the inline SOP
+  editor further down KitchenHub (~line 6178) - only the modal one is tagged.
+- theme.js is CRLF: scripted edits must match \r\n anchors.
+
+### 2026-12-21 - Planning tab (phone)
+- KitchenHub Planning tab tagged kh-plcal (-head/-ico/-t/-prev/-next/-today/
+  -wd), kh-pldate (-t/-act), kh-plsum (-txt/-stats/-btn), kh-plyield
+  (-pills/-bulk/-foot), kh-pltile (-h/-i/-n/-c). Phone CSS only (<=640):
+  month title + [prev Today next] on one row (CSS order; the decorative
+  calendar icon chip is hidden), Yield card position:relative (it is
+  position:sticky inline and covered half a phone screen while scrolling),
+  presets in a 4-col grid, sections 2-up (.kh-plangrid otherwise 1 col <620).
+- Bug fix: calendar cells outside the month have dt=null, and with no date
+  picked planSelDate is null too, so "dt === planSelDate" made every grey
+  cell render as selected. Now isStart = !!dt && dt === planSelDate.
+- The View breakdown overlay (showOrderingSheet) has no role=dialog - tests
+  must look for the fixed z-index 9999 div instead.
+
+### 2026-12-21 - 1-second tick only on timer tabs ("scroll hangs")
+- KitchenHub's global setInterval(setTick, 1000) re-rendered the WHOLE hub
+  every second on every tab. In dev mode (jsxDEV) that was a 170-240ms long
+  task per second at 4x CPU on Planning - a visible stall while scrolling.
+  Now the effect depends on [tab] and only runs on "today" (Event Day) and
+  "d1" (Prep Day); entering one of those ticks immediately so timers are
+  current. SOPs / Planning / Analytics have no running timers (checked: no
+  Date.now() reads in their render paths).
+- Production build was already light here (no frame >50ms even at 6x CPU,
+  old or new code) - so measure jank on a production build
+  (vite build with the harness config + vite preview), not only on dev.
+- Synthetic scrollTop tests with a mouse present show forced style/layout
+  from :hover changes under the pointer; real touch scrolling has no hover.
 
 ### 2026-12-21 - iPhone: Edit Function sheet slid sideways
 - Real iPhone (live site): the Dashboard add/edit sheet (.kh-fm) showed a
@@ -1752,4 +1817,73 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   text-align left (+ ::-webkit-date-and-time-value left).
 - Windows Playwright WebKit does NOT reproduce iOS date-input sizing; to test,
   force input[type=date]{min-width:300px} and check scrollWidth==clientWidth.
+  Project Playwright wants webkit-2388; webkit-2370 at
+  ms-playwright/webkit-2370/Playwright.exe works via executablePath.
 
+### 2026-12-21 - Note after merging upstream (fe9cf30, Pratik)
+- Prep Day station headers are now Event Day's .kh-row.kh-strow rows
+  (renderPrepSecHeader(secIdx, ...)); .kh-psec no longer exists, so the old
+  .kh-psec phone CSS in theme.js is dead (harmless). Tests that opened Prep
+  Day stations via .kh-psec must use '.kh-row.kh-strow[aria-expanded]'.
+
+- (follow-up, Planning phone) Date card: Download Day Sheet + Manpower Plan
+  two-up (.kh-pldate-act grid repeat(2), labels may wrap); range reset row
+  tagged .kh-pldate-range / .kh-pldate-reset (full-width, undo icon only
+  when isPhone). Day Sheet / Manpower overlays are z-index 200, no role=dialog.
+
+- (follow-up, Planning phone) Combined card .kh-plcomb (-stats 3-col grid,
+  -d); function rows wrapped in .kh-plfnlist (a flex column with gap 10
+  inline, so laptop is unchanged; phone = one panel, hairline rows). Rows
+  .kh-plfn (+ is-sel) with -sp/-b/-n/-m/-v/-c/-x; on phone the venue code
+  pill (-c) is absolute top-right and the name keeps 50px right padding.
+- (Planning phone) Function row tap on a phone = select + open a KSheet
+  (state planFnSheet / planFnAll, rendered right after .kh-plfnlist, only
+  while planEvId===planFnSheet so a stale id never reopens it). Unselect
+  moved into the sheet's "Unselect" button; laptop keeps the old toggle.
+  The sheet's counts reuse the Planning `stats` (valid because the tapped
+  function is the selected one).
+- (Planning phone) Ingredient Ordering Sheet (View breakdown): the modal gets
+  phone-only classes kh-os / -panel / -head / -yield / -pills / -pill / -range /
+  -body / -search / -sinput / -foot / -close (bottom sheet, brand colours).
+  OrderingSheetTable takes a `phone` prop (KitchenHub passes isPhone): on a
+  phone it renders a LIST (.kh-osm*) instead of the wide table: category bar
+  (folded by default: its own opened-set osPhoneOpen, the laptop table keeps
+  osCollapsed) -> ingredient name + total, section chips (only sections with
+  a qty), and a custom Move menu (.kh-osmenu, replaces the native <select>
+  on phone only). Both layouts share openItemUsedIn / openSecUsedIn /
+  itemUsedInPop / secUsedInPop, so Used-in, Save and Reset are one code path.
+  Popovers are portalled to <body> (class kh-ospop); their phone CSS is
+  unscoped (no .kh-scope) for that reason. On a phone a pointerdown outside
+  .kh-ospop / the openers closes them; opening one closes the others.
+  Row layout: .kh-osm-top and every .kh-osm-sec share one grid template
+  (minmax(0,1fr) auto 44px = label | qty | unit) so all numbers right-align
+  under the total; the section box uses an inset box-shadow, not a border, so
+  it does not shift that column by 1px. The Move menu reuses catMeta()/tone()
+  (same category icons as Collect from store).
+  Trap hit here: when inserting CSS after a rule, find the rule's real closing
+  brace — a ${K.x} token has its own '}'.
+- (Planning) KitchenHub now has askConfirm / askAlert (state khDlg, one
+  KModal rendered at the top of the kh-scope) replacing the browser alert()/
+  confirm() in the Yield card (Accept all / Clear overrides / save error) and
+  the ordering sheet (qty edit/reset). KModal gained an optional zIndex prop
+  (default 10000); this one uses 10040 so it sits above the sheet's popovers
+  (10030). Other alert()/confirm() calls in KitchenHub are untouched.
+- (Planning phone) PlanSectionModal has classes kh-psm / -panel / -head /
+  -body (portalled -> unscoped CSS): bottom sheet; .kh-planrow there uses
+  grid areas "info in" / "st in" (each row a white card; the unit span shares the input cell as a suffix; rows carry .is-pin when overridden) (children by nth-child: info, kg
+  input, unit, status, optional pcs row). Summary card (.kh-plsum) stats are
+  4-up tiles with the icon absolutely in the corner; Yield card header is
+  nowrap with the live % in a sage chip, presets 6-up, typed % + Reset span 3.
+- (Planning phone) Section tiles (.kh-plangrid/.kh-pltile) are a 3-up grid of
+  small cards (was one list panel; grid areas now "i c" / "n n" / "ch ch" /
+  "bar bar", name clamped to 2 lines, bar on a 1fr row so bars align):
+  .kh-pltile-h is display:contents so icon/name/count join the .kh-secrow
+  grid ("i n c" / "i ch c" / ". bar bar"); chips div is .kh-pltile-chips; a
+  phone-only .kh-pltile-bar (rendered only when isPhone) draws auto+pinned vs
+  no-yield from the same counts as the chips. The chevron is a CSS mask SVG.
+- (Planning phone) Section-modal cards: a 4px ::before strip on the left edge
+  (ok green auto, brand pinned via .is-pin, warn amber via .is-noyield - a
+  class-only addition on the single-dish row when !suggested, mirroring the
+  "no base yield" note); kg box is a brandSoft well, white + brand ring on
+  focus; a CSS chevron follows the name only when the name div has [title]
+  (set only when it can open ingredients); status chips get a currentColor dot.

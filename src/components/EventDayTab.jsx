@@ -1445,7 +1445,7 @@ function EventDayTab({
                           the panel width the old single row could not fit name,
                           both pills and the chevron, and the name was the part
                           that got squeezed. */}
-                      <div className="kh-listrow kh-rip" onPointerDown={ripple} onClick={() => toggleDish(dKey)} style={{
+                      <div className="kh-listrow kh-rip kh-edhead" onPointerDown={ripple} onClick={() => toggleDish(dKey)} style={{
                         display: "flex", flexDirection: "column", gap: 10, padding: "13px 15px 13px 18px",
                         cursor: "pointer",
                         background: isReady ? `linear-gradient(100deg, ${K.brandBg} 0%, rgba(231,241,234,.45) 46%, ${K.surface} 82%)` : "transparent",
@@ -1453,9 +1453,9 @@ function EventDayTab({
                         {/* No checkbox here. It looked like a control but was
                             display-only — ready state is already carried by the
                             green card, the green title and the Ready pill. */}
-                        <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
+                        <div className="kh-edrow1" style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
                           {/* Photo where the dish map has one, otherwise its category emoji */}
-                          <div style={{
+                          <div className="kh-edimg" style={{
                             width: isTablet?64:56, height: isTablet?64:56, borderRadius: 13, flexShrink: 0,
                             overflow: "hidden", background: K.segChipBg, border: `1px solid ${K.line}`,
                             display: "flex", alignItems: "center", justifyContent: "center", fontSize: isTablet?27:24,
@@ -1466,20 +1466,20 @@ function EventDayTab({
                                   style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/>
                               : dishEmoji}
                           </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="kh-edtxt" style={{ flex: 1, minWidth: 0 }}>
                             {/* Wraps to a second line instead of being clipped — a
                                 narrow card cannot hold "Mixed Vegetable Raita" on one. */}
-                            <div style={{ fontSize: isTablet?17:15.5, fontWeight: 700, lineHeight: 1.25, color: isReady ? K.brand : K.hdrTitle, overflowWrap: "anywhere" }}>{dishLabel(dish.name, lang)}{dish.isBaseGravy && <span style={{marginLeft:6,padding:"1px 6px",borderRadius:5,background:C.goldBg,border:`1px solid ${C.goldBorder}`,fontSize:isTablet?11:9,color:C.gold,fontWeight:700}}>🥘 Base</span>}{isCombined && dish.fns.some(fn => { const tv=(fn.v||"").toLowerCase().trim(); const uv=(currentUser?.venue||"").toLowerCase().trim(); return uv && tv && !tv.includes(uv) && !uv.includes(tv); }) && <span style={{fontSize:10,color:C.amber,marginLeft:4}}>🚛</span>}</div>
-                            <div style={{ fontSize: isTablet?13:12.5, color: K.textMuted, marginTop: 3 }}>
+                            <div className="kh-edname" style={{ fontSize: isTablet?17:15.5, fontWeight: 700, lineHeight: 1.25, color: isReady ? K.brand : K.hdrTitle, overflowWrap: "anywhere" }}>{dishLabel(dish.name, lang)}{dish.isBaseGravy && <span style={{marginLeft:6,padding:"1px 6px",borderRadius:5,background:C.goldBg,border:`1px solid ${C.goldBorder}`,fontSize:isTablet?11:9,color:C.gold,fontWeight:700}}>🥘 Base</span>}{isCombined && dish.fns.some(fn => { const tv=(fn.v||"").toLowerCase().trim(); const uv=(currentUser?.venue||"").toLowerCase().trim(); return uv && tv && !tv.includes(uv) && !uv.includes(tv); }) && <span style={{fontSize:10,color:C.amber,marginLeft:4}}>🚛</span>}</div>
+                            <div className="kh-edsub" style={{ fontSize: isTablet?13:12.5, color: K.textMuted, marginTop: 3 }}>
                               {dish.totalPax} {T2("pax")} · {doneCount}/{totalSteps} {T2("steps")}
                               {d.mesaDone && <span style={{ color: K.ok, fontWeight: 600 }}> · D-1 {String.fromCharCode(10003)}</span>}
                             </div>
                           </div>
-                          <span style={{ color: K.textFaint, display: "flex", flexShrink: 0, alignSelf: "flex-start", marginTop: 4, transition: "transform .2s", transform: isDishOpen(dKey) && !isPhone ? "rotate(90deg)" : "none" }}><Icon name="chevronR" size={15}/></span>
+                          <span className="kh-edchev" style={{ color: K.textFaint, display: "flex", flexShrink: 0, alignSelf: "flex-start", marginTop: 4, transition: "transform .2s", transform: isDishOpen(dKey) && !isPhone ? "rotate(90deg)" : "none" }}><Icon name="chevronR" size={15}/></span>
                         </div>
                         {/* Status strip. D-1 state on the left, cook state on the
                             right — both readable without opening the dish. */}
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <div className="kh-edst" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <KPill toneName={prepped ? "ok" : "warn"} icon={prepped ? "check" : "clock"} size="sm">
                             {d.mesaDone ? `D-1 ${T2("prep done")}` : prepped ? T2("Prep done") : T2("No D-1 prep")}
                           </KPill>
