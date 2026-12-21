@@ -76,21 +76,21 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
 
   var searchBox = searchable && (
     <input value={query} onChange={function (e) { setQuery(e.target.value); }}
-      placeholder={T2('Search sections…')}
+      placeholder={T2('Search sections…')} className="spp-search"
       style={{ display: "block", width: "100%", padding: "8px 11px", marginBottom: 10,
         borderRadius: 8, border: "1px solid " + C.border, fontSize: 12.5, color: C.text, background: C.bg, boxSizing: "border-box" }} />
   );
 
   var chips = multiSelect && (value || []).length > 0 && (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+    <div className="spp-chips" style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
       {(value || []).map(function (id) {
         var l = labelFor(id);
         var text = l && l.parent ? l.parent + ' › ' + l.name : (l || id);
         return (
-          <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600,
+          <span key={id} className="spp-chip" style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600,
             padding: "4px 5px 4px 10px", borderRadius: 999, background: color + "18", color: color, border: "1px solid " + color + "55" }}>
             {text}
-            <button type="button" onClick={function () { onChange(id); }}
+            <button type="button" onClick={function () { onChange(id); }} className="spp-chip-x"
               style={{ appearance: "none", border: "none", background: "rgba(0,0,0,.08)", color: "inherit", width: 15, height: 15,
                 borderRadius: "50%", fontSize: 10, lineHeight: 1, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
               ✕
@@ -103,7 +103,7 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
 
   function Indicator({ checked }) {
     return (
-      <span style={{ width: 17, height: 17, borderRadius: multiSelect ? 5 : "50%", flexShrink: 0,
+      <span className="spp-ind" style={{ width: 17, height: 17, borderRadius: multiSelect ? 5 : "50%", flexShrink: 0,
         border: "1.5px solid " + (checked ? color : C.border), background: checked ? color : C.surface,
         display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 10, fontWeight: 900 }}>
         {checked ? '✓' : ''}
@@ -113,7 +113,7 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
 
   function Chevron({ open }) {
     return (
-      <span style={{ width: 16, height: 16, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+      <span className="spp-chev-i" style={{ width: 16, height: 16, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
         color: C.faint, fontSize: 11, transform: open ? "rotate(90deg)" : "none", transition: "transform .15s ease" }}>
         ▸
       </span>
@@ -127,7 +127,7 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
     return (
       <div>
         <div
-          role="checkbox" aria-checked={checked} tabIndex={0}
+          role="checkbox" aria-checked={checked} tabIndex={0} className={'spp-row' + (depth ? ' is-sub' : '')}
           onClick={function () { pick(item.id); if (hasSubs) forceOpenRow(item.id); }}
           onKeyDown={function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(item.id); if (hasSubs) forceOpenRow(item.id); } }}
           style={{ display: "flex", alignItems: "center", gap: 9, padding: depth ? "8px 10px 8px " + (10 + depth * 22) + "px" : "9px 10px",
@@ -135,11 +135,11 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
           onMouseEnter={function (e) { if (!checked) e.currentTarget.style.background = C.surfaceHover; }}
           onMouseLeave={function (e) { e.currentTarget.style.background = checked ? color + "10" : "transparent"; }}>
           <Indicator checked={checked} />
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: depth ? 12.5 : 13, fontWeight: checked ? 700 : 500, color: checked ? color : C.text }}>
+          <span className="spp-name" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: depth ? 12.5 : 13, fontWeight: checked ? 700 : 500, color: checked ? color : C.text }}>
             {item.name}{item.count != null ? <span style={{ color: C.faint, fontWeight: 500 }}> ({item.count})</span> : null}
             {hasSubs && (
               <span onClick={function (e) { e.stopPropagation(); toggleOpen(item.id); }}
-                title={open ? T2('Hide subsections') : T2('Show subsections')}
+                title={open ? T2('Hide subsections') : T2('Show subsections')} className="spp-chev"
                 style={{ padding: 6, margin: -6 }}>
                 <Chevron open={open} />
               </span>
@@ -171,7 +171,7 @@ export function SectionPillPicker({ groups, value, onChange, T2, accent, allowCl
       {qLower && visibleGroups.length === 0 ? (
         <div style={{ fontSize: 12, color: C.muted, padding: "10px 2px" }}>{T2('No sections match')} "{query}"</div>
       ) : (
-        <div style={{ border: "1px solid " + C.border, borderRadius: 10, overflow: "hidden", maxHeight: 320, overflowY: "auto" }}>
+        <div className="spp-list" style={{ border: "1px solid " + C.border, borderRadius: 10, overflow: "hidden", maxHeight: 320, overflowY: "auto" }}>
           {visibleGroups.map(function (g) {
             var forceOpen = !!qLower && !(g.name || '').toLowerCase().includes(qLower) && (g.subs || []).length > 0;
             return <Row key={g.id} item={g} depth={0} forceOpen={forceOpen} />;

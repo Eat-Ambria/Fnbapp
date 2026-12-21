@@ -2008,3 +2008,20 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   Remainder (nosop dishes) shows as the grey track. Icons + hint lines hidden on phone.
   TRAP when DOM-poking these tiles in Playwright: use ':scope > div > div:nth-child(2)'
   - a bare 'div > div:nth-child(2)' matches the tile's inner div itself.
+
+- 2026-12-21 Sections tab (DishSectionsEditor) + Dish Library dialogs on phone. CSS-only
+  via new class hooks (se-hdr*, se-head/se-h-*, se-row/se-r-*, se-sbox/se-sinput,
+  dl-mscrim/dl-mcard/dl-mcard-pad, dl-ddr*, spp-*). Section header uses flex `order`
+  + a `.se-head::after{flex-basis:100%}` line break so pills/picker wrap under the
+  name; renaming-state input gets order 1 too (`.se-head > *{order:1}`) or it would
+  jump in front of the grip. Dish rows use a 5-col grid with margins (not column-gap)
+  so missing grip/checkbox columns cost no space. TRAPS: (1) the original `gap:12`
+  also sets row-gap - reset row-gap:0 on the grid or the Add section button floats
+  ~24px low; (2) FloatingMenu was right-aligned to its trigger only - on a phone the
+  Add section trigger is at the LEFT so the 260px menu ran off screen; it now clamps
+  `right` so left >= 8px (laptop unaffected). (3) DishSectionsEditor/DishLibrary are
+  CRLF - Python edits must normalise \r\n first, and git-bash `sed -i` silently
+  converts the whole file to LF (fixed back). SectionPillPicker got class hooks only;
+  its phone styling lives in DishMappingModal scoped to `.dm-panel.is-sheet` so the
+  picker's other screens are untouched. Merge/Rename dialog restyled on ALL sizes
+  (same handlers/copy) - the only intended laptop change.

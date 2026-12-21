@@ -718,7 +718,25 @@ function DishMappingModal(props) {
         '@keyframes dm-pop{from{transform:scale(.97);opacity:0}to{transform:none;opacity:1}}' +
         '.dm-panel{animation:dm-pop .18s ease-out both}' +
         '.dm-panel.is-sheet{animation:dm-up .22s cubic-bezier(.2,.8,.2,1) both}' +
-        '@media (prefers-reduced-motion: reduce){.dm-panel,.dm-panel.is-sheet{animation:none}}'
+        '@media (prefers-reduced-motion: reduce){.dm-panel,.dm-panel.is-sheet{animation:none}}' +
+        // Phone sheet only: the shared section picker (SectionPillPicker) gets
+        //    finger-sized rows - 46px tall, hairline dividers, 20px tick boxes,
+        //    a round tap target for the subsection chevron - instead of its
+        //    compact 36px desktop rows. Scoped to .dm-panel.is-sheet so every
+        //    other screen using the picker is unchanged.
+        '.dm-panel.is-sheet .spp-search{height:44px;padding:0 14px !important;border-radius:12px !important;font-size:14px !important;background:#FFFFFF !important;border-color:' + K.line + ' !important}' +
+        '.dm-panel.is-sheet .spp-chips{gap:8px !important}' +
+        '.dm-panel.is-sheet .spp-chip{font-size:12.5px !important;padding:6px 6px 6px 12px !important;gap:7px !important}' +
+        '.dm-panel.is-sheet .spp-chip-x{width:20px !important;height:20px !important;font-size:11px !important}' +
+        '.dm-panel.is-sheet .spp-list{border-radius:14px !important;border-color:' + K.line + ' !important;background:#FFFFFF;max-height:300px !important}' +
+        '.dm-panel.is-sheet .spp-row{min-height:46px;box-sizing:border-box;gap:12px !important;padding:11px 14px !important}' +
+        '.dm-panel.is-sheet .spp-list > div + div > .spp-row{border-top:1px solid ' + K.lineSoft + '}' +
+        '.dm-panel.is-sheet .spp-row.is-sub{padding-left:40px !important;min-height:42px}' +
+        '.dm-panel.is-sheet .spp-name{font-size:14px !important;gap:8px !important}' +
+        '.dm-panel.is-sheet .spp-row.is-sub .spp-name{font-size:13.5px !important}' +
+        '.dm-panel.is-sheet .spp-ind{width:20px !important;height:20px !important;border-radius:6px !important;font-size:12px !important}' +
+        '.dm-panel.is-sheet .spp-chev{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0 !important;margin:-4px 0 !important;border-radius:50%;background:' + K.idleBg + '}' +
+        '.dm-panel.is-sheet .spp-chev-i{font-size:12px !important;color:' + K.textMuted + ' !important}'
       }</style>
       <div onClick={function(e) { e.stopPropagation(); }} role="dialog" aria-modal="true" aria-label={dishName}
         className={'dm-panel' + (isPhone ? ' is-sheet' : '')}

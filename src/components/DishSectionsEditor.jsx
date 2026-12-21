@@ -124,7 +124,12 @@ function FloatingMenu({ anchorRect, onClose, width, minWidth, children }) {
     position: 'fixed',
     top: place ? place.top : anchorRect.bottom + 4,
     visibility: place ? 'visible' : 'hidden',
-    right: Math.max(8, window.innerWidth - anchorRect.right),
+    // Right-aligned to the trigger, but never past the LEFT edge either: on a
+    // phone the dish row's "Add section" button sits at the left, so a 260px
+    // menu right-aligned to it ran off screen. (No change on a laptop, where
+    // the triggers sit at the right and the clamp never kicks in.)
+    right: Math.max(8, Math.min(window.innerWidth - anchorRect.right, window.innerWidth - (width || minWidth || 0) - 8)),
+    maxWidth: 'calc(100vw - 16px)',
     zIndex: 999,
     background: K.surface,
     border: '1px solid ' + K.line,
@@ -1202,30 +1207,30 @@ function DishSectionsEditor(props) {
         {isAdmin && (
           <input type="checkbox" checked={isPicked}
             onChange={function(){ toggleBulk(dish.name); }}
-            title="Select for bulk action"
+            title="Select for bulk action" className="se-r-chk"
             style={{ margin: 0, cursor: 'pointer', flexShrink: 0, width: 16, height: 16, accentColor: K.brand }} />
         )}
         {isAdmin && !isUnassigned && drag && (
           <span {...drag.dragAttrs} {...drag.dragListeners}
-            title="Drag to reorder"
+            title="Drag to reorder" className="se-r-grip"
             style={{ cursor: 'grab', userSelect: 'none', display: 'inline-flex', color: K.textFaint, touchAction: 'none', flexShrink: 0 }}><Icon name="grip" size={16} strokeWidth={2} /></span>
         )}
         {isAdmin ? (
           <button onClick={function(){ cycleDishDiet(dish.name, diet); }} disabled={saving}
-            title={dietLabel + ' — click to mark ' + dietNext}
+            title={dietLabel + ' — click to mark ' + dietNext} className="se-r-diet"
             style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, padding: 0, cursor: saving ? 'wait' : 'pointer',
               background: dietColor || 'transparent',
               border: diet == null ? '1.5px solid ' + K.lineStrong : 'none',
               boxShadow: dietColor ? '0 0 0 3px #FFFFFF, 0 0 0 4px ' + dietColor + '55' : 'none' }} />
         ) : (
           diet != null && (
-            <span title={dietLabel}
+            <span title={dietLabel} className="se-r-diet"
               style={{ width: 14, height: 14, borderRadius: '50%', flexShrink: 0, background: dietColor }} />
           )
         )}
-        <span title={dish.name} style={{ flex: 1, minWidth: 60, color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{hl(dish.name)}</span>
+        <span title={dish.name} className="se-r-name" style={{ flex: 1, minWidth: 60, color: K.text, fontSize: 14.5, fontWeight: 600, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{hl(dish.name)}</span>
         {otherIds.length > 0 && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: 320, justifyContent: 'flex-end' }}>
+          <div className="se-r-others" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxWidth: 320, justifyContent: 'flex-end' }}>
             {otherIds.map(function(id){
               return (
                 <span key={id} title={'Also in "' + (sectionNameById[id] || '') + '"'}
@@ -1242,7 +1247,7 @@ function DishSectionsEditor(props) {
           </div>
         )}
         {isAdmin && (
-          <div style={{ position: 'relative', flexShrink: 0 }}>
+          <div className="se-r-add" style={{ position: 'relative', flexShrink: 0 }}>
             <button onClick={function(e){ setAddPickerFor(addPickerFor === rowKey ? null : rowKey); setAddPickerSearch(''); setAddPickerPos(e.currentTarget.getBoundingClientRect()); }}
               title={isUnassigned ? 'Assign to a section' : 'Also add to another section'} className="se-btn"
               style={ghostPill}><Icon name="plus" size={13} strokeWidth={2.4} /> Add section</button>
@@ -1278,7 +1283,7 @@ function DishSectionsEditor(props) {
         )}
         {isAdmin && (function(){
           return (
-            <div style={{ position: 'relative', flexShrink: 0 }}>
+            <div className="se-r-more" style={{ position: 'relative', flexShrink: 0 }}>
               <button onClick={function(e){ setMenuFor(menuFor === dishMenuKey ? null : dishMenuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions" className="se-btn"
                 style={iconBtn}><Icon name="more" size={18} strokeWidth={2} /></button>
               {menuFor === dishMenuKey && (
@@ -1319,20 +1324,20 @@ function DishSectionsEditor(props) {
     const filteredDishes = searching && dishes.length !== dishesAll.length;
     // V73: drag ref/style applied to outer container; listeners applied to grip handle only.
     return (
-      <div ref={drag ? drag.ref : undefined} className="se-card"
+      <div ref={drag ? drag.ref : undefined} className={'se-card' + (isSub ? ' is-sub' : '')}
         style={{ ...(drag ? drag.style : null), backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', marginBottom: isSub ? 10 : 14, marginLeft: isSub ? 36 : 0, boxShadow: isSub ? 'none' : '0 1px 3px rgba(17,28,51,.10)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', rowGap: 8, gap: 12, padding: isSub ? '13px 4px 13px 18px' : '16px 20px', minHeight: isSub ? 64 : 70, boxSizing: 'border-box' }}>
+        <div className="se-head" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', rowGap: 8, gap: 12, padding: isSub ? '13px 4px 13px 18px' : '16px 20px', minHeight: isSub ? 64 : 70, boxSizing: 'border-box' }}>
           {isAdmin && drag && (
             <span {...drag.dragAttrs} {...drag.dragListeners}
-              title="Drag to reorder"
+              title="Drag to reorder" className="se-h-grip"
               style={{ cursor: 'grab', userSelect: 'none', display: 'inline-flex', color: K.textFaint, touchAction: 'none' }}>
               <Icon name="grip" size={18} strokeWidth={2} />
             </span>
           )}
-          <span style={{ cursor: 'pointer', color: K.textMuted, display: 'inline-flex', padding: 2 }} onClick={function(){ toggleExpand(sec.id); }}>
+          <span className="se-h-chev" style={{ cursor: 'pointer', color: K.textMuted, display: 'inline-flex', padding: 2 }} onClick={function(){ toggleExpand(sec.id); }}>
             <Icon name={isExpanded ? 'chevronD' : 'chevronR'} size={17} strokeWidth={2.2} />
           </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 30, height: 30, padding: '0 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brand, fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', boxSizing: 'border-box' }}>
+          <span className="se-h-num" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 30, height: 30, padding: '0 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brand, fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums', boxSizing: 'border-box' }}>
             {printPos}
           </span>
           {isRenaming ? (
@@ -1345,7 +1350,7 @@ function DishSectionsEditor(props) {
             </>
           ) : (
             <>
-              <span style={{ fontSize: isSub ? 15 : 16.5, fontWeight: isSub ? 600 : 700, color: K.text, flex: 1, minWidth: 140, cursor: 'pointer', lineHeight: 1.3 }} onClick={function(){ toggleExpand(sec.id); }}>{hl(sec.name)}</span>
+              <span className="se-h-name" style={{ fontSize: isSub ? 15 : 16.5, fontWeight: isSub ? 600 : 700, color: K.text, flex: 1, minWidth: 140, cursor: 'pointer', lineHeight: 1.3 }} onClick={function(){ toggleExpand(sec.id); }}>{hl(sec.name)}</span>
               <div className="se-slot-sop" style={{ width: 230, flexShrink: 0, minWidth: 0, display: 'flex', justifyContent: 'flex-end' }}>
                 {sec.sop_category_hint && <span title={'SOP · ' + sec.sop_category_hint} style={{ fontSize: 12, fontWeight: 600, padding: '6px 12px', borderRadius: K.rPill, background: K.okBg, color: K.ok, border: '1px solid ' + K.okBorder, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>SOP · {sec.sop_category_hint}</span>}
               </div>
@@ -1358,7 +1363,7 @@ function DishSectionsEditor(props) {
                   const deptKey = 'dept:' + sec.id;
                   const open = deptMenuFor === deptKey;
                   return (
-                    <div style={{ position: 'relative', flexShrink: 0 }}>
+                    <div className="se-h-dept" style={{ position: 'relative', flexShrink: 0 }}>
                       <button onClick={function(e){ setDeptMenuFor(open ? null : deptKey); setDeptMenuPos(e.currentTarget.getBoundingClientRect()); }}
                         title="Which Menu Builder sidebar tab shows this section" className="se-select"
                         style={{ width: 210, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontFamily: K.fontBody, fontSize: 12.5, height: 34, padding: '0 12px 0 14px', boxSizing: 'border-box',
@@ -1388,12 +1393,12 @@ function DishSectionsEditor(props) {
                   );
                 })()
               )}
-              <div style={{ width: 108, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+              <div className="se-h-count" style={{ width: 108, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
               <span style={{ fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: K.rPill, background: dishesAll.length === 0 ? K.idleBg : K.surfaceAlt, color: dishesAll.length === 0 ? K.textFaint : K.textBody, border: '1px solid ' + (dishesAll.length === 0 ? K.idleBorder : K.line), whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                 {filteredDishes ? dishes.length + ' of ' + dishesAll.length : dishesAll.length} dish{dishesAll.length === 1 ? '' : 'es'}
               </span>
               </div>
-              <div style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
+              <div className="se-h-subs" style={{ width: 140, flexShrink: 0, display: 'flex', justifyContent: 'center' }}>
                 {!isSub && (subsByParent[sec.id] || []).length > 0 && (
                   <span title="Dishes can also live inside this section's subsections" style={{ fontSize: 12.5, fontWeight: 700, padding: '6px 12px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, whiteSpace: 'nowrap' }}>
                     {(subsByParent[sec.id] || []).length} subsection{(subsByParent[sec.id] || []).length === 1 ? '' : 's'}
@@ -1403,7 +1408,7 @@ function DishSectionsEditor(props) {
               {isAdmin && (function(){
                 const menuKey = 'sec:' + sec.id;
                 return (
-                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                  <div className="se-h-more" style={{ position: 'relative', flexShrink: 0 }}>
                     <button onClick={function(e){ setMenuFor(menuFor === menuKey ? null : menuKey); setMenuPos(e.currentTarget.getBoundingClientRect()); }} title="More actions" className="se-btn"
                       style={iconBtn}><Icon name="more" size={19} strokeWidth={2} /></button>
                     {menuFor === menuKey && (
@@ -1499,7 +1504,7 @@ function DishSectionsEditor(props) {
           );
         })()}
         {!isSub && isExpanded && subs.length > 0 && (
-          <div className="se-scroll" style={{ borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, padding: '14px 16px 4px 0', maxHeight: 520, overflowY: 'auto' }}>
+          <div className="se-scroll se-subs" style={{ borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt, padding: '14px 16px 4px 0', maxHeight: 520, overflowY: 'auto' }}>
             {dragOff ? (
               subs.map(function(sub){ return <React.Fragment key={sub.id}>{sectionRow(sub, null, true)}</React.Fragment>; })
             ) : (
@@ -1518,7 +1523,7 @@ function DishSectionsEditor(props) {
           </div>
         )}
         {!isSub && addingSub && (
-          <div style={{ borderTop: '1px solid ' + K.lineSoft, padding: '14px 20px 16px 52px', display: 'flex', gap: 10, flexWrap: 'wrap', background: K.surface }}>
+          <div className="se-addsub" style={{ borderTop: '1px solid ' + K.lineSoft, padding: '14px 20px 16px 52px', display: 'flex', gap: 10, flexWrap: 'wrap', background: K.surface }}>
             <input value={newSubName} onChange={function(e){ setNewSubName(e.target.value); }} placeholder="Subsection name…" autoFocus className="se-search"
               onKeyDown={function(e){ if (e.key === 'Enter') addSection(sec.id); if (e.key === 'Escape') { setAddingSubFor(null); setNewSubName(''); } }}
               style={{ ...textInput, flex: 1, minWidth: 200 }} />
@@ -1553,7 +1558,67 @@ function DishSectionsEditor(props) {
         '.se-menu-item.se-menu-danger:hover:not(:disabled),.se-menu-item.se-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
         '.se-chip{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
         '.se-chip:hover{filter:brightness(.94);transform:translateY(-1px)}' +
-        '.se-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}'
+        '.se-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
+        // PHONE (<=640px) - layout only, every control is the same element as on
+        //    laptop. Section header: grip / chevron / number / name / more on one
+        //    line; SOP, dish-count and subsection pills on the next; the Menu
+        //    Builder tab picker full width under them (it was 5 stacked rows).
+        //    Dish rows: the name gets the full width, "Add section" and the other-
+        //    section pills drop under it. Inline styles need !important.
+        '@media (max-width:640px){' +
+        '.se-hdr{display:grid !important;grid-template-columns:38px minmax(0,1fr) auto;grid-template-areas:"i t b" "c c c";column-gap:10px !important;row-gap:10px !important;padding:14px !important;margin-bottom:12px !important}' +
+        '.se-hdr-ico{grid-area:i;width:38px !important;height:38px !important}' +
+        '.se-hdr-ico svg{width:18px;height:18px}' +
+        '.se-hdr-txt{display:contents}' +
+        '.se-hdr-title{grid-area:t;font-size:21px !important;line-height:1.15;min-width:0}' +
+        '.se-hdr-chips{grid-area:c;margin-top:0 !important;gap:6px !important}' +
+        '.se-hdr-chips > span{font-size:11.5px !important;padding:3px 10px !important}' +
+        '.se-hdr-sp{display:none}' +
+        '.se-hdr-add{grid-area:b;padding:10px 14px !important;font-size:13px !important}' +
+        '.se-sbar{margin-bottom:14px !important}' +
+        '.se-sico{left:16px !important}' +
+        '.se-sinput{height:48px !important;font-size:14.5px !important;padding-left:44px !important}' +
+        '.se-sbox:not(.is-on) .se-sinput{padding-right:16px !important}' +
+        '.se-kbd{display:none}' +
+        '.se-chips{gap:8px !important;margin-top:10px !important}' +
+        '.se-chip{height:34px !important;padding:0 13px !important;font-size:13px !important}' +
+        '.se-hint{flex-basis:100%;margin-left:0 !important;font-size:12.5px !important;line-height:1.45}' +
+        '.se-card{margin-bottom:10px !important}' +
+        '.se-card.is-sub{margin-left:12px !important;margin-bottom:8px !important}' +
+        '.se-subs{padding:10px 10px 2px 0 !important}' +
+        '.se-head{gap:8px !important;row-gap:8px !important;padding:12px 8px 12px 12px !important;min-height:0 !important}' +
+        '.se-head > *{order:1}' +
+        '.se-head::after{content:"";order:3;flex-basis:100%;height:0}' +
+        '.se-head > .se-h-more{order:2;margin-left:auto}' +
+        '.se-head > .se-slot-sop,.se-head > .se-h-count,.se-head > .se-h-subs{order:4;width:auto !important;flex:0 1 auto !important;justify-content:flex-start !important}' +
+        '.se-head > .se-slot-sop:empty,.se-head > .se-h-subs:empty{display:none !important}' +
+        '.se-head > .se-h-dept{order:5;flex:1 1 100% !important}' +
+        '.se-head > .se-h-dept > .se-select{width:100% !important}' +
+        '.se-h-name{flex:1 1 0 !important;min-width:0 !important;font-size:15.5px !important}' +
+        '.se-card.is-sub .se-h-name{font-size:14.5px !important}' +
+        '.se-h-num{min-width:26px !important;height:26px !important;font-size:12px !important}' +
+        '.se-head > .se-slot-sop > span,.se-h-count > span,.se-h-subs > span{font-size:11.5px !important;padding:4px 10px !important}' +
+        '.se-head > input{flex:1 1 100% !important}' +
+        '.se-row{display:grid !important;grid-template-columns:auto auto auto minmax(0,1fr) auto;column-gap:0 !important;row-gap:0 !important;align-items:center !important;padding:11px 6px 11px 12px !important}' +
+        '.se-r-chk{grid-column:1;grid-row:1;margin-right:10px !important}' +
+        '.se-r-grip{grid-column:2;grid-row:1;margin-right:8px}' +
+        '.se-r-diet{grid-column:3;grid-row:1;margin-right:10px !important}' +
+        '.se-r-name{grid-column:4;grid-row:1;font-size:14px !important;-webkit-line-clamp:3 !important}' +
+        '.se-r-more{grid-column:5;grid-row:1}' +
+        '.se-r-others{grid-column:4 / 6;grid-row:2;justify-content:flex-start !important;max-width:none !important;margin-top:7px;padding-right:6px}' +
+        '.se-r-add{grid-column:4 / 6;grid-row:3;justify-self:start;margin-top:7px}' +
+        '.se-r-add > .se-btn{padding:6px 12px !important;font-size:12px !important}' +
+        '.se-addsub{padding:12px !important}' +
+        '.se-addsub > input{min-width:0 !important;flex-basis:100% !important}' +
+        '.se-un{margin-top:16px !important}' +
+        '.se-un-head{padding:12px 12px !important;gap:10px !important}' +
+        '.se-un-intro{padding:12px 14px 4px !important}' +
+        '.se-un-search{padding:8px 14px 12px !important}' +
+        '.se-un-empty{padding:8px 14px 14px !important}' +
+        '.se-bulk{padding:10px 12px !important;gap:8px !important}' +
+        '.se-bulk select{max-width:100%;min-width:0;flex:1 1 140px}' +
+        '.se-modal{padding:22px 18px 18px !important}' +
+        '}'
       }</style>
 
       {loadError && (
@@ -1568,32 +1633,32 @@ function DishSectionsEditor(props) {
       )}
 
       {/* Header card: title, live counts, and the Add-section control */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 22px', backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: '0 1px 3px rgba(17,28,51,.10)', marginBottom: 14, flexWrap: 'wrap' }}>
-        <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <div className="se-hdr" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '18px 22px', backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, boxShadow: '0 1px 3px rgba(17,28,51,.10)', marginBottom: 14, flexWrap: 'wrap' }}>
+        <span className="se-hdr-ico" style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
           <Icon name="layers" size={21} strokeWidth={1.9} />
         </span>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>Dish catalogue</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+        <div className="se-hdr-txt" style={{ minWidth: 0 }}>
+          <div className="se-hdr-title" style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>Dish catalogue</div>
+          <div className="se-hdr-chips" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{topSections.length} sections</span>
             {sections.length > topSections.length && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{sections.length - topSections.length} subsections</span>}
             <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder }}>{allDishNames.length} dishes</span>
             {unassignedList.length > 0 && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.dangerBg, color: K.danger, border: '1px solid ' + K.dangerBorder }}>{unassignedList.length} unassigned</span>}
           </div>
         </div>
-        <div style={{ flex: 1 }} />
+        <div className="se-hdr-sp" style={{ flex: 1 }} />
         {isAdmin && (
-          <button onClick={function(){ setAddError(''); setNewSectionName(''); setAddingSection(true); }} className="se-btn" style={brandBtn(false)}>
+          <button onClick={function(){ setAddError(''); setNewSectionName(''); setAddingSection(true); }} className="se-btn se-hdr-add" style={brandBtn(false)}>
             <Icon name="plus" size={15} strokeWidth={2.4} /> Add section
           </button>
         )}
       </div>
 
       {/* Smart search — sections, subsections and dishes in one box */}
-      <div style={{ marginBottom: 18 }}>
-        <div style={{ position: 'relative' }}>
-          <span style={{ position: 'absolute', left: 20, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={20} strokeWidth={2} /></span>
-          <input ref={searchRef} value={searchQ} onChange={function(e){ setSearchQ(e.target.value); }} className="se-search"
+      <div className="se-sbar" style={{ marginBottom: 18 }}>
+        <div className={'se-sbox' + (searching ? ' is-on' : '')} style={{ position: 'relative' }}>
+          <span className="se-sico" style={{ position: 'absolute', left: 20, top: '50%', transform: 'translateY(-50%)', color: K.textMuted, display: 'inline-flex', pointerEvents: 'none' }}><Icon name="search" size={20} strokeWidth={2} /></span>
+          <input ref={searchRef} value={searchQ} onChange={function(e){ setSearchQ(e.target.value); }} className="se-search se-sinput"
             onKeyDown={function(e){ if (e.key === 'Escape') { setSearchQ(''); e.currentTarget.blur(); } }}
             placeholder="Search sections, subsections or dishes…"
             style={{ width: '100%', height: 54, padding: '0 108px 0 54px', borderRadius: K.rPill, border: '1px solid ' + K.lineStrong, background: K.surface, fontFamily: K.fontBody, fontSize: 16, color: K.text, boxSizing: 'border-box', boxShadow: '0 1px 3px rgba(17,28,51,.10)' }} />
@@ -1602,11 +1667,11 @@ function DishSectionsEditor(props) {
               <button onClick={function(){ setSearchQ(''); if (searchRef.current) searchRef.current.focus(); }} className="se-btn" title="Clear search (Esc)"
                 style={{ ...ghostPill, padding: '8px 14px', fontSize: 12.5 }}><Icon name="close" size={13} strokeWidth={2.4} /> Clear</button>
             ) : (
-              <span title="Press / to jump here" style={{ fontSize: 12, fontWeight: 700, color: K.textMuted, padding: '5px 10px', borderRadius: K.rSm, background: K.idleBg, border: '1px solid ' + K.idleBorder, fontFamily: 'monospace' }}>/</span>
+              <span title="Press / to jump here" className="se-kbd" style={{ fontSize: 12, fontWeight: 700, color: K.textMuted, padding: '5px 10px', borderRadius: K.rSm, background: K.idleBg, border: '1px solid ' + K.idleBorder, fontFamily: 'monospace' }}>/</span>
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+        <div className="se-chips" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
           {[['all', 'All', topSections.length], ['filled', 'With dishes', filledCount], ['empty', 'Empty', emptyCount]].map(function(c){
             const on = statusFilter === c[0];
             return (
@@ -1617,7 +1682,7 @@ function DishSectionsEditor(props) {
               </button>
             );
           })}
-          <span style={{ fontSize: 13.5, color: K.textMuted, marginLeft: 4 }}>
+          <span className="se-hint" style={{ fontSize: 13.5, color: K.textMuted, marginLeft: 4 }}>
             {searching
               ? <><b style={{ color: K.text }}>{visibleTop.length}</b> section{visibleTop.length === 1 ? '' : 's'} · <b style={{ color: K.text }}>{dishMatchTotal}</b> dish{dishMatchTotal === 1 ? '' : 'es'} match “{searchQ.trim()}”{dragOff ? ' · drag-reorder is off while searching' : ''}</>
               : <>Words can be in any order — e.g. “paneer tikka” finds “Tikka Paneer”.{statusFilter !== 'all' ? ' · drag-reorder is off while filtering' : ''}</>}
@@ -1635,7 +1700,7 @@ function DishSectionsEditor(props) {
 
       {/* V73: bulk-move toolbar */}
       {isAdmin && bulkSel.size > 0 && (
-        <div style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 14, padding: '12px 18px', background: K.brandSoft, border: '1px solid ' + K.brandBorder, borderRadius: K.rMd, boxShadow: '0 6px 18px rgba(17,28,51,.14)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div className="se-bulk" style={{ position: 'sticky', top: 0, zIndex: 20, marginBottom: 14, padding: '12px 18px', background: K.brandSoft, border: '1px solid ' + K.brandBorder, borderRadius: K.rMd, boxShadow: '0 6px 18px rgba(17,28,51,.14)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 14, fontWeight: 800, color: K.brand }}>{bulkSel.size} selected</span>
           <span style={{ fontSize: 13.5, color: K.textMuted }}>· Add to:</span>
           <select value=""
@@ -1695,8 +1760,8 @@ function DishSectionsEditor(props) {
 
       {/* Unassigned bucket */}
       {hasLoadedOnce && unassignedShown.length > 0 && (
-        <div style={{ backgroundColor: K.surface, border: '1px solid ' + K.dangerBorder, borderRadius: K.rLg, marginTop: 24, overflow: 'hidden', boxShadow: '0 1px 3px rgba(17,28,51,.10)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', background: K.dangerBg }}>
+        <div className="se-un" style={{ backgroundColor: K.surface, border: '1px solid ' + K.dangerBorder, borderRadius: K.rLg, marginTop: 24, overflow: 'hidden', boxShadow: '0 1px 3px rgba(17,28,51,.10)' }}>
+          <div className="se-un-head" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', background: K.dangerBg }}>
             <span style={{ cursor: 'pointer', color: K.danger, display: 'inline-flex', padding: 2 }} onClick={function(){ toggleExpand('__unassigned__'); }}>
               <Icon name={(expanded.has('__unassigned__') || searching) ? 'chevronD' : 'chevronR'} size={17} strokeWidth={2.2} />
             </span>
@@ -1709,17 +1774,17 @@ function DishSectionsEditor(props) {
             var filtered = q ? unassignedShown.filter(function(d){ return d.name.toLowerCase().indexOf(q) !== -1; }) : unassignedShown;
             return (
             <div style={{ borderTop: '1px solid ' + K.dangerBorder }}>
-              <div style={{ padding: '14px 20px 6px 44px', fontSize: 13, color: K.textMuted, lineHeight: 1.5 }}>
+              <div className="se-un-intro" style={{ padding: '14px 20px 6px 44px', fontSize: 13, color: K.textMuted, lineHeight: 1.5 }}>
                 These dishes exist in the master library but aren't in any section — they'll show under "Extras" in Menu Builder until assigned.
               </div>
-              <div style={{ padding: '8px 20px 12px 44px', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="se-un-search" style={{ padding: '8px 20px 12px 44px', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <input type="text" value={unassignedSearch} onChange={function(e){ setUnassignedSearch(e.target.value); }} className="se-search"
                   placeholder={'Search ' + unassignedList.length + ' unassigned dishes…'}
                   style={{ ...textInput, width: '100%', maxWidth: 360, padding: '10px 14px', fontSize: 13.5 }} />
                 {q && <span style={{ fontSize: 13, color: K.danger, fontWeight: 600 }}>{filtered.length} / {unassignedShown.length}</span>}
               </div>
               {filtered.length === 0 ? (
-                <div style={{ padding: '8px 20px 16px 44px', fontSize: 13.5, color: K.textMuted, fontStyle: 'italic' }}>No dishes match "{unassignedSearch.trim()}"</div>
+                <div className="se-un-empty" style={{ padding: '8px 20px 16px 44px', fontSize: 13.5, color: K.textMuted, fontStyle: 'italic' }}>No dishes match "{unassignedSearch.trim()}"</div>
               ) : (
                 <div className="se-scroll" style={{ maxHeight: 440, overflowY: 'auto', borderTop: '1px solid ' + K.lineSoft, background: K.surfaceAlt }}>
                   {filtered.map(function(d, di){ return <React.Fragment key={d.name}>{dishRow(d, '__unassigned__', di, filtered.length)}</React.Fragment>; })}
@@ -1737,7 +1802,7 @@ function DishSectionsEditor(props) {
       {isAdmin && addingSection && (
         <div onClick={function(){ if (!saving) { setAddingSection(false); setNewSectionName(''); setAddError(''); } }}
           style={{ ...modalShell, zIndex: 1000 }}>
-          <div onClick={function(e){ e.stopPropagation(); }} style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
+          <div onClick={function(e){ e.stopPropagation(); }} className="se-modal" style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -1784,7 +1849,7 @@ function DishSectionsEditor(props) {
       {/* Merge modal */}
       {mergeModal && (
         <div style={{ ...modalShell, zIndex: 1000 }} onClick={function(){ setMergeModal(null); setMergeTargetId(''); }}>
-          <div onClick={function(e){ e.stopPropagation(); }} style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
+          <div onClick={function(e){ e.stopPropagation(); }} className="se-modal" style={{ ...modalCard, padding: '28px 30px 24px', width: '100%', maxWidth: 520 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
               <span style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.warnBg, color: K.warn, border: '1px solid ' + K.warnBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="shuffle" size={21} strokeWidth={1.9} /></span>
               <div style={{ ...KT.sectionHead, fontSize: 24, color: K.text, minWidth: 0, overflowWrap: 'anywhere' }}>Merge "{mergeModal.sourceName}"</div>
@@ -1817,7 +1882,7 @@ function DishSectionsEditor(props) {
       {/* Dish merge modal (duplicate dish NAMES, not sections) */}
       {dishMergeOpen && (
         <div onClick={closeDishMerge} style={{ ...modalShell, zIndex: 1001 }}>
-          <div onClick={function(e){ e.stopPropagation(); }}
+          <div onClick={function(e){ e.stopPropagation(); }} className="se-modal"
             style={{ ...modalCard, padding: '28px 30px 24px', maxWidth: 560, width: '100%', maxHeight: '90vh', overflow: 'auto' }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 18, gap: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
