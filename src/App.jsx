@@ -37,6 +37,7 @@ import { DeptView } from './components/DeptView.jsx';
 import { StaffView } from './components/StaffView.jsx';
 import { ActivityLog } from './components/ActivityLog.jsx';
 import { NotificationCenter, isKitchenRole } from './components/NotificationCenter.jsx';
+import { useInstallApp } from './components/InstallApp.jsx';
 
 // Heavier, not-needed-on-first-paint screens — code-split so the initial bundle
 // (login + dashboard) doesn't have to parse every admin/kitchen screen up front.
@@ -135,6 +136,9 @@ export default function App() {
   // on every load just meant reaching for the toggle first thing.
   const [tabletSidebarOpen,setTabletSidebarOpen] = useState(true);
   const T2 = s => T(s, lang);
+  // "Install app" in the account menu (see components/InstallApp.jsx). Hidden
+  // when already installed or when the browser offers no way to install.
+  const installApp = useInstallApp(T2);
   // Shown for the moment a code-split screen's chunk is still downloading
   // (React.lazy below) — first visit to a given tab only, cached after. Declared
   // this early so it's in scope for both the section-tablet and desktop render paths.
@@ -1708,7 +1712,7 @@ export default function App() {
     </div>
   );
   // Login
-  if(!currentUser) return <>{updateBannerNode}<LoginScreen empDb={empDb} onLogin={handleLogin} lang={lang} forceLogoutMsg={forceLogoutMsg}/></>;  // Staff self-service
+  if(!currentUser) return <>{updateBannerNode}{installApp.sheetNode}<LoginScreen empDb={empDb} onLogin={handleLogin} lang={lang} forceLogoutMsg={forceLogoutMsg} onInstallApp={installApp.visible?installApp.onInstall:null}/></>;  // Staff self-service
   if(showStaffView) return <StaffView user={currentUser} onLogout={handleLogout} lang={lang}/>;
   // ── SECTION TABLET INTERCEPT ──
   if(currentUser && currentUser.role && (currentUser.role === 'section_tablet' || currentUser.role.startsWith('section_'))) {
@@ -1743,7 +1747,7 @@ export default function App() {
       // of the same product looked like different apps.
       <div className="kh-scope" style={{position:"relative",display:"flex",height:"100vh",background:K.shellBg,overflow:"hidden"}}>
         {offlineBannerNode}
-        {updateBannerNode}
+        {updateBannerNode}{installApp.sheetNode}
         {/* Same page artwork as the admin shell, spanning the whole window so it
             shows behind the floating sidebar's rounded corners rather than a
             flat gap. BASE_URL, not a bare "/", because vite sets base:'/Fnbapp/'. */}
@@ -1878,6 +1882,12 @@ export default function App() {
                     style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
                     <Icon name="lock" size={15}/>{T2("Reset PIN")}
                   </button>
+                  {installApp.visible&&(
+                    <button className="ash-menu-item kh-rip" onPointerDown={ripple} onClick={()=>{setUserMenuOpen(false);installApp.onInstall();}}
+                      style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
+                      <Icon name="download" size={15}/>{T2("Install app")}
+                    </button>
+                  )}
                   <button className="ash-menu-item is-danger kh-rip" onPointerDown={ripple} onClick={()=>{setUserMenuOpen(false);handleLogout();}}
                     style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
                     <Icon name="logout" size={15}/>{T("Sign out",lang)}
@@ -2066,7 +2076,7 @@ export default function App() {
   return (
     <div className="ash-shell" style={{display:"flex",height:"100vh",fontFamily:"var(--font-body)",background:K.shellBg,overflow:"hidden",flexDirection:"column",position:"relative"}}>
       {offlineBannerNode}
-      {updateBannerNode}
+      {updateBannerNode}{installApp.sheetNode}
 
       {/* Page artwork spans the WHOLE window, not just the content column, so the
           floating sidebar sits on it. Behind the sidebar's rounded corners you
@@ -2309,6 +2319,12 @@ export default function App() {
                 style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
                 <Icon name="lock" size={15}/>{T2("Reset PIN")}
               </button>
+              {installApp.visible&&(
+                <button className="ash-menu-item kh-rip" onPointerDown={ripple} onClick={()=>{setUserMenuOpen(false);installApp.onInstall();}}
+                  style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
+                  <Icon name="download" size={15}/>{T2("Install app")}
+                </button>
+              )}
               <button className="ash-menu-item is-danger kh-rip" onPointerDown={ripple} onClick={()=>{setUserMenuOpen(false);handleLogout();}}
                 style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"9px 12px",borderRadius:8,border:"none",background:"transparent",color:K.textBody,fontSize:13,cursor:"pointer",textAlign:"left"}}>
                 <Icon name="logout" size={15}/>{T("Sign out",lang)}

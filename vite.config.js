@@ -30,6 +30,9 @@ export default defineConfig({
         injectionPoint: undefined,
       },
       manifest: {
+        // Explicit app identity. Same value Chrome already derived from start_url,
+        // so phones that installed the app earlier keep the same installed app.
+        id: '/Fnbapp/',
         name: 'Ambria FnB Operations',
         short_name: 'Ambria FnB',
         description: 'Kitchen operations, dispatch and prep tracking for Ambria Cuisines',

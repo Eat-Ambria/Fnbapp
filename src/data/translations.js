@@ -3,6 +3,13 @@
 
 // ─── TRANSLATIONS ─────────────────────────────────────────────────
 const HI = {
+  // INSTALL APP (PWA)
+  "Install app":"ऐप इंस्टॉल करें","Install app on this device":"इस डिवाइस पर ऐप इंस्टॉल करें",
+  "Open Ambria FnB straight from your home screen":"Ambria FnB को सीधे होम स्क्रीन से खोलें",
+  "Tap the Share button in Safari":"Safari में Share बटन दबाएँ",
+  "Scroll down and tap “Add to Home Screen”":"नीचे स्क्रॉल करके “Add to Home Screen” दबाएँ",
+  "Tap “Add” — the Ambria FnB icon appears on your home screen":"“Add” दबाएँ — Ambria FnB का आइकन होम स्क्रीन पर आ जाएगा",
+  "Got it":"ठीक है",
   // NAV
   "Dashboard":"डैशबोर्ड","Event Calendar":"इवेंट कैलेंडर","Team & Attendance":"टीम व हाज़िरी",
   "Kitchen":"रसोई","Menu":"मेनू पैकेज","Transport & Dispatch":"ट्रांसपोर्ट व डिस्पैच",

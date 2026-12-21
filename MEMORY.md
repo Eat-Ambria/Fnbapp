@@ -1928,3 +1928,14 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   container rule (>=1002px) spans .kh-an-cal across both columns via
   .kh-an-row:not(:has(> .kh-an-rail)); day cells there are 96px min and the grid
   shows 2 event chips per day (shownEvs slice(0,2), was 1 - display only).
+- (Install app / PWA, 21 Dec) The app was already an installable PWA (manifest +
+  push-only src/sw.js); only an in-app entry point was missing. src/lib/pwaInstall.js
+  captures beforeinstallprompt at module load (imported from main.jsx BEFORE React
+  mounts - the event fires once, early) and does NOT preventDefault, so Chrome's own
+  mini-infobar still appears as before. useInstallApp (components/InstallApp.jsx)
+  -> visible only for mode prompt (Chromium) or ios (iPhone/iPad tab: steps sheet);
+  hidden when standalone/installed. Entry points: login screen + both account menus
+  in App.jsx. sheetNode is rendered next to updateBannerNode, never inside the menu
+  (closing the menu would unmount it). Manifest got id:'/Fnbapp/' = the id Chrome
+  already derived from start_url, so existing installs are the same app.
+  Do NOT add offline caching / a fetch handler to sw.js - see V96 note in sw.js.

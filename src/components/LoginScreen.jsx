@@ -11,7 +11,7 @@ import { isOfflineError } from '../lib/db.js';
 import { safeArr } from '../utils/helpers.js';
 import { staffAuthEmail, staffAuthPassword, classifyAuthError } from '../lib/staffAuth.js';
 
-function LoginScreen({ empDb, onLogin, lang="en", forceLogoutMsg=null }) {
+function LoginScreen({ empDb, onLogin, lang="en", forceLogoutMsg=null, onInstallApp=null }) {
   const T2 = s => T(s, lang);
   const [empId,  setEmpId]  = useState("");
   const [pin,    setPin]    = useState("");
@@ -171,6 +171,16 @@ function LoginScreen({ empDb, onLogin, lang="en", forceLogoutMsg=null }) {
           style={{width:"100%",marginTop:24,padding:"14px",borderRadius:14,background:(!empId||pin.length<4)?C.border:`linear-gradient(135deg, ${C.gold}, #1A46C4)`,color:(!empId||pin.length<4)?C.muted:"#fff",border:"none",fontSize:15,fontWeight:700,cursor:(!empId||pin.length<4)?"not-allowed":"pointer",fontFamily:"var(--font-display)",letterSpacing:1.5,boxShadow:(!empId||pin.length<4)?"none":`0 4px 16px rgba(212,180,74,.3)`}}>
           {loading?T2("Signing in…"):T2("Sign In →")}
         </button>
+
+        {/* Only when this browser can actually install the app (App.jsx passes
+            null once installed / when there is no way to) — see InstallApp.jsx. */}
+        {onInstallApp&&(
+          <button type="button" onClick={onInstallApp} onPointerDown={ripple} className="kh-rip"
+            style={{width:"100%",marginTop:12,padding:"11px 14px",borderRadius:14,background:"transparent",border:`1px solid ${C.border}`,color:C.text,
+              fontSize:13.5,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+            <Icon name="download" size={16} strokeWidth={1.9}/>{T2("Install app on this device")}
+          </button>
+        )}
 
         <div style={{textAlign:"center",marginTop:20,fontSize:11,color:C.faint,letterSpacing:.5}}>
           Ambria Cuisines · Get Your Venue Events Pvt Ltd
