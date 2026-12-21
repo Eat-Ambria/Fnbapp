@@ -225,7 +225,17 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               )}
             </div>
 
-            <div style={{ border: "1px solid #000", padding: "10px 14px 12px" }}>
+            {/* breakInside/pageBreakInside avoid: without this, a reminder
+                list that doesn't fully fit in the space left on the page
+                gets fragmented by the browser's print pagination — its
+                border only wraps the portion on the current page and the
+                remaining items render unboxed below the page-break gap
+                (the exact bug a live render surfaced). Forcing the whole
+                box to move to the next page as a unit when it doesn't fit
+                is the fix; it only gives up and fragments anyway if the
+                box alone is taller than a full page, which a short
+                checklist never is. */}
+            <div style={{ border: "1px solid #000", padding: "10px 14px 12px", breakInside: "avoid", pageBreakInside: "avoid" }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("Keep in mind")}</div>
               {rem.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No reminders set for this section yet.")}</div>

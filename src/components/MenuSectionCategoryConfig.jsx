@@ -35,6 +35,8 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
   var [reminders, setReminders] = React.useState({}); // category_key -> [{id,label}]
   var [newReminderText, setNewReminderText] = React.useState({}); // category_key -> draft text
   var [savingSection, setSavingSection] = React.useState(null);
+  var [editingKey, setEditingKey] = React.useState(null); // "categoryKey:id" of the reminder row being edited, or null
+  var [editText, setEditText] = React.useState("");
 
   React.useEffect(function () {
     if (!open) return;
@@ -106,6 +108,31 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
     } catch (e) { alert(PT("Delete failed: ") + e.message); }
   }
 
+  function startEditReminder(categoryKey, row) {
+    setEditingKey(categoryKey + ":" + row.id);
+    setEditText(row.label);
+  }
+
+  function cancelEditReminder() {
+    setEditingKey(null);
+    setEditText("");
+  }
+
+  async function saveEditReminder(categoryKey, row) {
+    var text = editText.trim();
+    if (!text || text === row.label) { cancelEditReminder(); return; }
+    try {
+      var res = await supabase.from("service_menu_category_checklist").update({ label: text }).eq("id", row.id).select();
+      if (res.error) throw res.error;
+      setReminders(function (r) {
+        return Object.assign({}, r, {
+          [categoryKey]: (r[categoryKey] || []).map(function (x) { return x.id === row.id ? Object.assign({}, x, { label: text }) : x; })
+        });
+      });
+      cancelEditReminder();
+    } catch (e) { alert(PT("Save failed: ") + e.message); }
+  }
+
   if (!open) return null;
 
   var shellStyle = embedded ? {} : { position: "fixed", inset: 0, zIndex: 9999, background: "rgba(12,20,16,.5)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", overflowY: "auto" };
@@ -157,9 +184,26 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
                       <div style={{ fontSize: 12.5, fontWeight: 700, color: C.text, marginBottom: 6 }}>{PT(cat.label)}</div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 6 }}>
                         {rows.map(function (r) {
+                          var rowKey = cat.key + ":" + r.id;
+                          if (editingKey === rowKey) {
+                            return (
+                              <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                <input type="text" autoFocus value={editText}
+                                  onChange={function (e) { setEditText(e.target.value); }}
+                                  onKeyDown={function (e) { if (e.key === "Enter") saveEditReminder(cat.key, r); if (e.key === "Escape") cancelEditReminder(); }}
+                                  style={Object.assign({}, fld, { flex: 1, padding: "5px 7px" })} />
+                                <button onClick={function () { saveEditReminder(cat.key, r); }}
+                                  style={{ border: "none", background: "transparent", color: C.gold, cursor: "pointer", fontSize: 13 }}>✓</button>
+                                <button onClick={cancelEditReminder}
+                                  style={{ border: "none", background: "transparent", color: C.muted, cursor: "pointer", fontSize: 13 }}>✕</button>
+                              </div>
+                            );
+                          }
                           return (
                             <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                               <span style={{ flex: 1, fontSize: 12, color: C.text }}>{r.label}</span>
+                              <button onClick={function () { startEditReminder(cat.key, r); }}
+                                style={{ border: "none", background: "transparent", color: C.muted, cursor: "pointer", fontSize: 12 }}>✎</button>
                               <button onClick={function () { deleteReminder(cat.key, r); }}
                                 style={{ border: "none", background: "transparent", color: C.muted, cursor: "pointer", fontSize: 13 }}>✕</button>
                             </div>
