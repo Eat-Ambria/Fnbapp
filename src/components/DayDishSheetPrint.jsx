@@ -172,7 +172,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
   // doesn't paginate correctly for print without this).
   return createPortal(
     <div className="dds-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } }"}</style>
+      <style>{"@keyframes dds-spin { to { transform: rotate(360deg); } } @page { size: A4; margin: 10mm; } @media print { body * { visibility: hidden !important; } .dds-print-root, .dds-print-root * { visibility: visible !important; } .dds-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .dds-no-print { display: none !important; } } .dds-fn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 20px; } @media screen and (max-width: 768px) { .dds-fn-grid { grid-template-columns: 1fr; } }"}</style>
       <div className="dds-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden", marginRight: "auto" }}>
           <button onClick={function () { setPrintLang("en"); }}
@@ -364,7 +364,15 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // page with no heading" bug this chunking exists to prevent. Fixed
           // by pinning the grid to this exact number of columns below
           // (not auto-fit), so the layout can never actually use a different
-          // column count than this cost math assumes.
+          // column count than this cost math assumes. This is for PRINT only
+          // — the .dds-fn-grid CSS class (in the <style> tag above) hardcodes
+          // the same "3" for real pages/PDFs, but drops to 1 column on-screen
+          // below 768px so a phone's narrow on-screen preview (before the
+          // user actually prints) doesn't squeeze each function's manpower
+          // badge down to an unreadable, overflowing sliver. @media print
+          // always wins regardless of viewport width, so the real printed
+          // page is unaffected and still exactly GRID_COLUMNS wide. If this
+          // constant ever changes, update the "3" in that CSS class too.
           var GRID_COLUMNS = 3;
           // Groups one function's dish list for this section by PACKAGE
           // SECTION (the order that function's own package defines),
@@ -510,7 +518,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                   return (
                 <div key={g.cat.id + '-' + ci} className="dds-pdf-page" style={{ marginBottom: 20, breakBefore: isVeryFirstChunk ? "auto" : "page" }}>
                   {renderHeader(g.cat.icon + " " + PT(g.cat.name) + (ci > 0 ? " (" + PT("Page") + " " + (ci + 1) + ")" : ""))}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + GRID_COLUMNS + ", 1fr)", gap: "14px 20px" }}>
+                  <div className="dds-fn-grid">
                     {chunk.map(function (entry) {
                       var ev = entry.ev, groups = entry.groups;
                       var vc = anaGp(ev.venue);
