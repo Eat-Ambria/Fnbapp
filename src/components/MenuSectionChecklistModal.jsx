@@ -29,10 +29,13 @@ import { useMenuSectionCategoryData, buildHeaderInfo } from "../utils/useMenuSec
 // fact with no value (no sub-venue on record, no session on this contract,
 // ...) is dropped, never shown as a placeholder.
 function HeaderInfoChips({ info, PT }) {
+  // Sub-Venue/Venue/Session are real admin-entered names/labels — translations.js
+  // already carries Hindi forms for every real venue/sub-venue/session value
+  // this app uses, so these go through PT() too, not just the chip labels.
   var chips = [
-    { label: "Sub-Venue", value: info.subVenue },
-    { label: "Venue", value: info.venue },
-    { label: "Session", value: info.session },
+    { label: "Sub-Venue", value: PT(info.subVenue) },
+    { label: "Venue", value: PT(info.venue) },
+    { label: "Session", value: PT(info.session) },
     { label: "Pax", value: info.pax },
   ].filter(function (c) { return c.value; });
   if (chips.length === 0) return null;

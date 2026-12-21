@@ -31,10 +31,18 @@ function prettyDate(d) {
 // sub-venue on record, no session on this contract, ...) is dropped rather
 // than printed as "—"/"N/A".
 function HeaderInfoBox({ info, PT }) {
+  // Sub-Venue/Venue/Session are real admin-entered names/labels, not just
+  // translator-chrome strings — translations.js already carries Hindi forms
+  // for every real venue, sub-venue and session value this app uses
+  // (same PT(venue)/PT(session) convention DayDishSheetPrint.jsx's own
+  // sessionLabelFor call site uses), so these go through PT() too, not just
+  // the cell LABELS. Pax is a plain number and the Live By/Function time is
+  // a clock string ("7:00 PM") — neither is ever translated anywhere in this
+  // app, so both stay as-is.
   var cellsRaw = [
-    { label: "Sub-Venue", value: info.subVenue, wide: true },
-    { label: "Venue", value: info.venue },
-    { label: "Session", value: info.session },
+    { label: "Sub-Venue", value: PT(info.subVenue), wide: true },
+    { label: "Venue", value: PT(info.venue) },
+    { label: "Session", value: PT(info.session) },
     { label: "Pax", value: info.pax },
     { label: info.liveByLabel, value: info.liveByValue },
   ].filter(function (c) { return c.value; });
@@ -114,7 +122,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               <div style={{ fontSize: 30, fontWeight: 700 }}>{PT(cat.label)}</div>
               <div style={{ textAlign: "right", fontSize: 11.5, color: "#444" }}>
                 <div style={{ fontWeight: 700 }}>{event.guest || event.name}</div>
-                <div style={{ marginTop: 2 }}>{event.venue}{event.date ? " · " + prettyDate(event.date) : ""}</div>
+                <div style={{ marginTop: 2 }}>{PT(event.venue)}{event.date ? " · " + prettyDate(event.date) : ""}</div>
               </div>
             </div>
 
