@@ -1887,3 +1887,44 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   "no base yield" note); kg box is a brandSoft well, white + brand ring on
   focus; a CSS chevron follows the name only when the name div has [title]
   (set only when it can open ingredients); status chips get a currentColor dot.
+- (Analytics phone) Analytics markup now carries kh-ancal* (calendar: -head,
+  -nav, -t, -prev, -today, -next, -leg, -wd, -cell, -tile, -dots), kh-andate*
+  (the picked-date card - hidden on phone at the user's request, laptop keeps it),
+  kh-ancomb, kh-anfn-t, kh-anempty, kh-ansum*, kh-anlbl, kh-ansecgrid/kh-ansec*
+  and reuses Planning's .kh-plfnlist/.kh-plfn* on the function rows (an inner
+  .kh-plfnlist.kh-anfnlist wrapper with the same gap 10 as its parent, so the
+  laptop look is pixel-identical). .kh-anfnlist:empty needs display:none
+  !important - the inline display:flex beat it. KModal gained an optional
+  className prop (added to the scrim); the Analytics section sheet passes
+  "kh-anm" and its rows are .kh-anm-row.is-<status>(.is-open) - all unscoped
+  CSS (portalled). The phone chevron replaces the "-"/"+" glyph by font-size 0
+  + a CSS mask; laptop still shows the glyph.
+- (Analytics phone) Function rows also open a KSheet (state anFnSheet, set only
+  when isPhone; cleared when leaving the tab) rendered after .kh-anfnlist when
+  selId===anFnSheet. It reads the same perfs/done/started/byS/avgDelta values
+  as the summary card; its section rows call setAnSecModal(cid), whose KModal
+  (z 10000) opens above the sheet (z 1000).
+- (Event Day phone) Station "Collect from store" card: classes kh-edss (wrapper),
+  kh-edssc(.is-run/.is-done), -h, -ico, -txt (display:contents on phone), -t, -m,
+  -go (Go Collect and Done), -send, -timer, -prog; its strip is kh-edcs(.is-all)
+  with -edge/-ico/-t/-bar/-pct/-sp/-y/-x. NOT kh-edst: that class already exists
+  on Event Day dish tiles (.kh-dishcard .kh-edst) and a phone rule on it would
+  have hit them. Also: a CSS escape inside KITCHEN_CSS must be written "\\00B7"
+  in the source - a single backslash + digit is an octal escape, which is a
+  syntax error in a template literal and blanks the whole app.
+- (Event Day / Prep Day phone) Dish tile names (.kh-edname / .kh-pdname) are no
+  longer line-clamped to 2 lines - the clamp cut long names and the Base badge.
+  The badge span is inline-block + nowrap so it wraps as a unit; tile icons went
+  46 -> 42px to give the text room.
+- (Kitchen Hub laptop) The shell Expand button joins the Kitchen tab row via
+  CSS only (theme.js, above the 1024px drawer block): when .ash-hdrrow holds
+  #kh-hdr-slot as a DIRECT child (only the desktop kitchen row does) and the slot
+  is :empty, the row folds to height 0 and the button sits at margin-top 18px
+  (12px at <=1024px, matching .kh-shellscroll padding) with .kh-hubtabs given
+  padding-left 54px. If the shell padding or the KTabs pill height (42px)
+  changes, these numbers must follow. SOPs portals into the slot, so it keeps
+  the normal row.
+- (Planning laptop) With no date picked the .kh-an-rail is not rendered, so a
+  container rule (>=1002px) spans .kh-an-cal across both columns via
+  .kh-an-row:not(:has(> .kh-an-rail)); day cells there are 96px min and the grid
+  shows 2 event chips per day (shownEvs slice(0,2), was 1 - display only).

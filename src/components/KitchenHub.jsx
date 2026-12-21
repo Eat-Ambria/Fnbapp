@@ -1308,7 +1308,9 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const anaGp=v=>ANA_VP[v]||{code:"EV",c:"#2563EB"};
   const [usageLogs, setUsageLogs] = useState([]);
   const [analyticsExp, setAnalyticsExp] = useState(new Set());
-  const [anSecModal, setAnSecModal] = useState(null); // Analytics: the section (cid) whose dishes are open in a modal
+  const [anSecModal, setAnSecModal] = useState(null);
+  const [anFnSheet, setAnFnSheet] = useState(null); // Analytics (phone): the function open in a sheet
+  useEffect(()=>{ if(tab!=="analytics") setAnFnSheet(null); },[tab]); // Analytics: the section (cid) whose dishes are open in a modal
   function toggleAnalyticsDish(n){setAnalyticsExp(p=>{const s=new Set(p);s.has(n)?s.delete(n):s.add(n);return s;});}
   function fetchUsageLogs(evIds){fetchAllRows(()=>supabase.from('ingredient_usage_log').select('*').in('event_id',evIds)).then(data=>setUsageLogs(data||[])).catch(()=>setUsageLogs([]));}
   // dbLoad('kitchen_tracking', ...) now only boots the last 3 days (see
@@ -7069,7 +7071,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         if(dt===planSelDate && !isRange){ setPlanSelDate(null); setPlanRangeEnd(null); setPlanEvId(null); return; }
                         setPlanSelDate(dt); setPlanRangeEnd(null); setPlanEvId(makeCombinedId(dt));
                       }
-                      const shownEvs = evs2.slice(0,1);
+                      const shownEvs = evs2.slice(0,2);
                       // Phone width: a text chip (venue dot + guest name) has
                       // no room to breathe in a ~50px cell — the actual
                       // source of a janky mobile calendar, not the grid
@@ -8305,34 +8307,34 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 const nextMo=()=>{if(calMo===11){setCalMo(0);setCalYr(y=>y+1);}else setCalMo(m=>m+1);};
                 const todayS=TODAY;
                 return(
-                <div style={{borderRadius:20,border:`1px solid ${K.cardWarmLine}`,backgroundColor:K.cardWarm,
+                <div className="kh-ancal" style={{borderRadius:20,border:`1px solid ${K.cardWarmLine}`,backgroundColor:K.cardWarm,
                   boxShadow:K.shadowCard,overflow:"hidden",marginBottom:14}}>
                   {/* Same chrome as the Planning calendar — two pickers that do
                       the same job should not be two different controls. The
                       legend sits above the grid it is the key to. */}
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,
+                  <div className="kh-ancal-head" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,
                     padding:"16px 20px",flexWrap:"wrap"}}>
-                    <div style={{display:"flex",alignItems:"center",gap:10}}>
-                      <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
+                    <div className="kh-ancal-nav" style={{display:"flex",alignItems:"center",gap:10}}>
+                      <button onClick={prevMo} className="kh-calnav kh-tapmin kh-ancal-prev" aria-label={T2("Previous month")}
                         style={{width:32,height:32,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                           cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                         <Icon name="chevronL" size={15} strokeWidth={2.1}/>
                       </button>
-                      <div style={{...type.sectionHead,fontSize:21,color:K.hdrTitle,minWidth:168,textAlign:"center"}}>
+                      <div className="kh-ancal-t" style={{...type.sectionHead,fontSize:21,color:K.hdrTitle,minWidth:168,textAlign:"center"}}>
                         {T2(MO_N[calMo])} {calYr}
                       </div>
-                      <button onClick={nextMo} className="kh-calnav kh-tapmin" aria-label={T2("Next month")}
+                      <button onClick={nextMo} className="kh-calnav kh-tapmin kh-ancal-next" aria-label={T2("Next month")}
                         style={{width:32,height:32,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
                           cursor:"pointer",color:K.textBody,display:"flex",alignItems:"center",justifyContent:"center"}}>
                         <Icon name="chevronR" size={15} strokeWidth={2.1}/>
                       </button>
                       <button onClick={()=>{setCalYr(new Date().getFullYear());setCalMo(new Date().getMonth());setAnalyticsDate(todayS);setAnalyticsEvId(null);setAnalyticsExp(new Set());}}
-                        className="kh-calnav"
+                        className="kh-calnav kh-ancal-today"
                         style={{marginLeft:8,padding:"7px 18px",borderRadius:999,background:"#FFFFFF",
                           border:`1px solid ${K.cardWarmLine}`,color:K.textBody,fontFamily:K.fontBody,
                           fontSize:13,fontWeight:600,cursor:"pointer"}}>{T2("Today")}</button>
                     </div>
-                    <div style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center"}}>
+                    <div className="kh-ancal-leg" style={{display:"flex",gap:14,flexWrap:"wrap",alignItems:"center"}}>
                       {Object.entries(ANA_VP).map(([v,p])=>(
                         <div key={v} style={{display:"flex",alignItems:"center",gap:6}}>
                           <div style={{width:8,height:8,borderRadius:"50%",background:p.c,flexShrink:0}}/>
@@ -8355,7 +8357,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       swatches) was wider than one-seventh of the available
                       width. Every other calendar in this codebase already
                       uses minmax(0,1fr) for this reason. */}
-                  <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",
+                  <div className="kh-ancal-wd" style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",background:"#F4F2EC",
                     borderTop:`1px solid ${K.cardWarmLine}`,borderBottom:`1px solid ${K.cardWarmLine}`}}>
                     {DY.map(d=><div key={d} style={{textAlign:"center",fontFamily:K.fontBody,fontSize:12,
                       fontWeight:600,color:K.hdrMeta,padding:"9px 0"}}>{T2(d)}</div>)}
@@ -8366,20 +8368,20 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       const hasTracked=evs2.some(e=>Object.keys(ktA[e.id]||{}).filter(k=>!k.startsWith("__")).length>0);
                       return(
                         <div key={i} onClick={()=>{if(!dt)return;setAnalyticsDate(dt);setAnalyticsEvId(null);setAnalyticsExp(new Set());}}
-                          className={dt?"kh-calcell":undefined}
+                          className={dt?"kh-calcell kh-ancal-cell":"kh-ancal-cell"}
                           style={{height:58,padding:4,cursor:dt?"pointer":"default",minWidth:0,overflow:"hidden",
                             borderBottom:`1px solid ${K.lineSoft}`,borderRight:(i%7)<6?`1px solid ${K.lineSoft}`:"none",
                             opacity:cell.c?1:.28}}>
                           {/* Inset tile, not a flooded cell: tracked days run in
                               blocks, and edge-to-edge they merged across the
                               hairlines into one green slab. */}
-                          <div style={{height:"100%",borderRadius:10,padding:"5px 8px",overflow:"hidden",
+                          <div className="kh-ancal-tile" style={{height:"100%",borderRadius:10,padding:"5px 8px",overflow:"hidden",
                             background:isS?K.sageSel:isT?"#F6EFDD":hasTracked?K.okBg:"transparent",
                             border:`1px solid ${isT&&!isS?K.goldSoft:hasTracked&&!isS?K.okBorder:"transparent"}`}}>
                             <div style={{fontFamily:K.fontBody,fontSize:14,fontVariantNumeric:"tabular-nums",
                               fontWeight:isT||isS?700:500,
                               color:isS?K.sageText:isT?K.gold:hasTracked?K.ok:K.textBody}}>{cell.d}</div>
-                            {vCols.length>0&&<div style={{display:"flex",gap:3,marginTop:4}}>{vCols.slice(0,4).map((col,ci)=><div key={ci} style={{width:6,height:6,borderRadius:"50%",background:col}}/>)}</div>}
+                            {vCols.length>0&&<div className="kh-ancal-dots" style={{display:"flex",gap:3,marginTop:4}}>{vCols.slice(0,4).map((col,ci)=><div key={ci} style={{width:6,height:6,borderRadius:"50%",background:col}}/>)}</div>}
                           </div>
                         </div>
                       );
@@ -8399,13 +8401,13 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 return(
                 <div className="kh-an-rail" style={{minWidth:0,display:"flex",flexDirection:"column",gap:14}}>
                   {dObj&&(
-                    <div style={{padding:"18px 22px",borderRadius:18,backgroundColor:K.cardWarm,
+                    <div className="kh-andate" style={{padding:"18px 22px",borderRadius:18,backgroundColor:K.cardWarm,
                       border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard}}>
-                      <div style={{fontFamily:K.fontBody,fontSize:13,fontWeight:600,color:K.hdrMeta}}>{T2(WD[dObj.getDay()])}</div>
-                      <div style={{...type.sectionHead,fontSize:25,color:K.hdrTitle,marginTop:3}}>
+                      <div className="kh-andate-wd" style={{fontFamily:K.fontBody,fontSize:13,fontWeight:600,color:K.hdrMeta}}>{T2(WD[dObj.getDay()])}</div>
+                      <div className="kh-andate-t" style={{...type.sectionHead,fontSize:25,color:K.hdrTitle,marginTop:3}}>
                         {dObj.getDate()} {T2(MO_L[dObj.getMonth()])} {dObj.getFullYear()}
                       </div>
-                      <div style={{display:"flex",alignItems:"center",gap:8,marginTop:9,color:K.hdrMeta}}>
+                      <div className="kh-andate-m" style={{display:"flex",alignItems:"center",gap:8,marginTop:9,color:K.hdrMeta}}>
                         <Icon name="calendar" size={15} strokeWidth={1.9}/>
                         <span style={{fontFamily:K.fontBody,fontSize:13}}>
                           {nEv} {nEv===1?T2("function"):T2("functions")}
@@ -8423,7 +8425,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   <div style={{display:"flex",flexDirection:"column",gap:10}}>
                     {hasCombined&&(
                       <button onClick={()=>{setAnalyticsEvId("__combined");setAnalyticsExp(new Set());}}
-                        className="kh-rip" onPointerDown={ripple}
+                        className="kh-rip kh-ancomb" onPointerDown={ripple}
                         style={{display:"flex",alignItems:"center",gap:10,width:"100%",padding:"14px 18px",borderRadius:16,
                           cursor:"pointer",textAlign:"left",background:K.brand,color:"#FFFFFF",boxShadow:K.shadowCard,
                           border:`2px solid ${selId==="__combined"?K.gold:"transparent"}`}}>
@@ -8431,18 +8433,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <span style={{fontFamily:K.fontBody,fontSize:14.5,fontWeight:700}}>{T2("Combined — all functions")}</span>
                       </button>
                     )}
+                    <div className="kh-plfnlist kh-anfnlist" style={{display:"flex",flexDirection:"column",gap:10}}>
                     {dateEvs.map(ev=>{const isSel=selId===ev.id;const tracked=Object.keys(ktA[ev.id]||{}).filter(k=>!k.startsWith("__")).length;const mc=menuArr(ev).length;const vc=anaGp(ev.venue);return(
-                      <button key={ev.id} onClick={()=>{setAnalyticsEvId(ev.id);setAnalyticsExp(new Set());}}
-                        className="kh-fncard kh-rip" onPointerDown={ripple}
+                      <button key={ev.id} onClick={()=>{setAnalyticsEvId(ev.id);setAnalyticsExp(new Set());if(isPhone)setAnFnSheet(ev.id);}}
+                        className={"kh-fncard kh-rip kh-plfn"+(isSel?" is-sel":"")} onPointerDown={ripple}
                         style={{display:"flex",alignItems:"center",gap:12,width:"100%",padding:"14px 16px 14px 0",
                           borderRadius:14,cursor:"pointer",textAlign:"left",overflow:"hidden",
                           background:isSel?K.sageSel:"#FFFFFF",color:K.textBody,
                           border:`1px solid ${isSel?K.sageBorder:K.cardWarmLine}`}}>
-                        <span style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
-                        <div style={{minWidth:0,flex:1,paddingLeft:4}}>
-                          <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
+                        <span className="kh-plfn-sp" style={{width:5,alignSelf:"stretch",background:vc.c,flexShrink:0}}/>
+                        <div className="kh-plfn-b" style={{minWidth:0,flex:1,paddingLeft:4}}>
+                          <div className="kh-plfn-n" style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle,
                             overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{ev.guest||T2("Function")}</div>
-                          <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
+                          <div className="kh-plfn-m" style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:6,
                             fontFamily:K.fontBody,fontSize:12,color:K.hdrMeta}}>
                             <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="users" size={13} strokeWidth={1.9}/>{ev.pax} {T2("pax")}</span>
                             <span style={{display:"inline-flex",alignItems:"center",gap:5}}><Icon name="plate" size={13} strokeWidth={1.9}/>{mc} {T2("dishes")}</span>
@@ -8450,7 +8453,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           {/* How much of this function has data is the whole
                               point of the Analytics picker, so it gets its own
                               line rather than a tail on the dish count. */}
-                          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:5}}>
+                          <div className="kh-anfn-t" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:5}}>
                             {tracked>0
                               ? <span style={{padding:"3px 9px",borderRadius:999,fontFamily:K.fontBody,fontSize:11,fontWeight:600,
                                   background:K.okBg,color:K.ok,border:`1px solid ${K.okBorder}`}}>{tracked} {T2("tracked")}</span>
@@ -8461,17 +8464,154 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             </span>
                           </div>
                         </div>
-                        <span style={{flexShrink:0,padding:"4px 10px",borderRadius:8,fontFamily:K.fontBody,
+                        <span className="kh-plfn-c" style={{flexShrink:0,padding:"4px 10px",borderRadius:8,fontFamily:K.fontBody,
                           fontSize:10.5,fontWeight:700,letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{vc.code}</span>
-                        <span style={{flexShrink:0,color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={15} strokeWidth={2.1}/></span>
+                        <span className="kh-plfn-x" style={{flexShrink:0,color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={15} strokeWidth={2.1}/></span>
                       </button>
                     );})}
+                    </div>
+                    {/* Phone: a tapped function opens in a sheet (the row still selects
+                        it, so everything under the list follows as before). Its
+                        numbers are the same perfs the summary card below is built from. */}
+                    {isPhone && anFnSheet && selId===anFnSheet && (()=>{
+                      const ev = dateEvs.find(e=>e.id===anFnSheet);
+                      if(!ev) return null;
+                      const vc = anaGp(ev.venue);
+                      const evDishes = menuArr(ev);
+                      const tracked = Object.keys(ktA[ev.id]||{}).filter(k=>!k.startsWith("__")).length;
+                      const notStarted = perfs.filter(p=>p.status==="not_started").length;
+                      const donePct = perfs.length>0 ? Math.round(done.length/perfs.length*100) : 0;
+                      const dLbl = (()=>{ try { return new Date(ev.date+"T00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",weekday:"short"}); } catch { return ev.date; } })();
+                      const timing = [];
+                      if(done.length>0) timing.push({n:(avgDelta>0?"+":"")+fS(avgDelta),l:T2("Avg step delta"),t:avgDelta>0?"danger":"ok",i:"clock"});
+                      if(totalOver>0||totalUnder>0) timing.push({n:totalUnder+" / "+totalOver,l:T2("Under / over"),t:"brand",i:"sliders"});
+                      if(avgStoreT!=null) timing.push({n:fS(avgStoreT),l:T2("Avg store collection"),t:"idle",i:"box"});
+                      const closeSheet = ()=>setAnFnSheet(null);
+                      const secHead = (t)=>(<div style={{fontFamily:K.fontBody,fontSize:11,fontWeight:700,letterSpacing:.6,
+                        textTransform:"uppercase",color:K.hdrMeta,margin:"0 0 9px"}}>{t}</div>);
+                      return(
+                        <KSheet phone onClose={closeSheet} closeLabel={T2("Close")}
+                          media={<span style={{width:"100%",height:"100%",display:"flex",alignItems:"center",justifyContent:"center",
+                            background:vc.c+"1A",color:vc.c}}><Icon name="chart" size={21} strokeWidth={1.9}/></span>}
+                          title={ev.guest||T2("Function")}
+                          sub={dLbl}
+                          right={<span style={{padding:"3px 9px",borderRadius:7,fontFamily:K.fontBody,fontSize:10.5,fontWeight:700,
+                            letterSpacing:.4,background:vc.c+"1A",color:vc.c}}>{vc.code}</span>}>
+                          <div className="kh-anfm" style={{padding:"14px 16px 0",display:"flex",flexDirection:"column",gap:18,fontFamily:K.fontBody}}>
+                            <div style={{display:"grid",gridTemplateColumns:"repeat(3, minmax(0,1fr))",gap:8}}>
+                              {[{i:"users",n:(+ev.pax||0).toLocaleString(),l:T2("pax")},
+                                {i:"plate",n:evDishes.length,l:T2("dishes")},
+                                {i:"check",n:tracked,l:T2("tracked")}].map(f=>(
+                                <div key={f.i} style={{minWidth:0,padding:"11px 12px",borderRadius:14,background:K.cardWarm,
+                                  border:`1px solid ${K.cardWarmLine}`}}>
+                                  <span style={{color:K.textFaint,display:"flex"}}><Icon name={f.i} size={15} strokeWidth={1.9}/></span>
+                                  <div style={{fontSize:19,fontWeight:700,color:K.hdrTitle,lineHeight:1.1,marginTop:7,
+                                    fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{f.n}</div>
+                                  <div style={{fontSize:11.5,color:K.hdrMeta,marginTop:2}}>{f.l}</div>
+                                </div>
+                              ))}
+                            </div>
+                            <div style={{display:"flex",alignItems:"center",gap:10,padding:"10px 12px",borderRadius:14,
+                              background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,borderLeft:`4px solid ${vc.c}`}}>
+                              <span style={{color:vc.c,display:"flex",flexShrink:0}}><Icon name="building" size={16} strokeWidth={1.9}/></span>
+                              <div style={{minWidth:0}}>
+                                <div style={{fontSize:11,color:K.hdrMeta}}>{T2("Venue")}</div>
+                                <div style={{fontSize:13.5,fontWeight:600,color:K.hdrTitle,overflowWrap:"anywhere"}}>{ev.venue||"—"}</div>
+                              </div>
+                            </div>
+                            {perfs.length===0 ? (
+                              <div style={{padding:"18px 14px",borderRadius:14,border:`1px dashed ${K.cardWarmLine}`,background:K.cardWarm,
+                                textAlign:"center",fontSize:12.5,color:K.hdrMeta,lineHeight:1.45}}>
+                                {T2("Select an event above. Complete dishes in Prep Day or Event Day to see full analytics.")}
+                              </div>
+                            ) : (<>
+                            {/* Same counts as the summary card under the list. */}
+                            <div>
+                              {secHead(T2("Kitchen progress"))}
+                              <div style={{padding:"12px 14px",borderRadius:14,background:K.cardWarm,border:`1px solid ${K.cardWarmLine}`}}>
+                                <div style={{display:"flex",alignItems:"baseline",gap:7}}>
+                                  <span style={{fontSize:24,fontWeight:700,lineHeight:1,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{done.length}</span>
+                                  <span style={{fontSize:13,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>/ {perfs.length} {T2("Dishes done")}</span>
+                                  <span style={{marginLeft:"auto",fontSize:12.5,fontWeight:700,color:K.brand,fontVariantNumeric:"tabular-nums"}}>{donePct}%</span>
+                                </div>
+                                <div style={{display:"flex",height:6,borderRadius:99,background:K.cardWarmLine,marginTop:9,overflow:"hidden"}}>
+                                  <span style={{width:(perfs.length?done.length/perfs.length*100:0)+"%",background:K.ok}}/>
+                                  <span style={{width:(perfs.length?started.length/perfs.length*100:0)+"%",background:K.warn}}/>
+                                </div>
+                                <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8,fontSize:11.5,color:K.hdrMeta}}>
+                                  <span><b style={{color:K.ok}}>{done.length}</b> {T2("done")}</span>
+                                  <span><b style={{color:K.warn}}>{started.length}</b> {T2("in progress")}</span>
+                                  <span><b style={{color:K.hdrTitle}}>{notStarted}</b> {T2("not started")}</span>
+                                </div>
+                              </div>
+                            </div>
+                            {timing.length>0 && (
+                              <div>
+                                {secHead(T2("Timing"))}
+                                <div style={{display:"grid",gridAutoFlow:"column",gridAutoColumns:"minmax(0,1fr)",gap:8}}>
+                                  {timing.map(s=>{const tn=tone(s.t);return(
+                                    <div key={s.l} style={{position:"relative",minWidth:0,padding:"10px 10px 9px",borderRadius:13,background:tn.bg,border:`1px solid ${tn.border}`}}>
+                                      <span style={{position:"absolute",top:9,right:9,color:tn.fg,display:"flex"}}><Icon name={s.i} size={13} strokeWidth={1.9}/></span>
+                                      <div style={{fontSize:16,fontWeight:700,lineHeight:1.1,color:tn.fg,fontVariantNumeric:"tabular-nums",whiteSpace:"nowrap",paddingRight:14}}>{s.n}</div>
+                                      <div style={{fontSize:10.5,color:K.hdrMeta,marginTop:3,lineHeight:1.2}}>{s.l}</div>
+                                    </div>);})}
+                                </div>
+                              </div>
+                            )}
+                            {/* Each section opens its own dish sheet (the same KModal the
+                                section list below opens), on top of this one. */}
+                            <div>
+                              {secHead(T2("Dishes by Section"))}
+                              <div style={{borderRadius:14,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",overflow:"hidden"}}>
+                                {Object.entries(byS).map(([cid,sec],si,arr)=>{
+                                  const dn=sec.ds.filter(d=>d.isDone).length;
+                                  const pr=sec.ds.filter(d=>d.status==="in_progress").length;
+                                  return(
+                                    <button key={cid} type="button" onClick={()=>setAnSecModal(cid)}
+                                      style={{display:"grid",gridTemplateColumns:"30px minmax(0,1fr) auto 14px",alignItems:"center",columnGap:10,rowGap:6,
+                                        width:"100%",padding:"10px 12px",background:"transparent",border:"none",textAlign:"left",cursor:"pointer",
+                                        borderBottom:si<arr.length-1?`1px solid ${K.lineSoft}`:"none",fontFamily:K.fontBody}}>
+                                      <span style={{width:30,height:30,borderRadius:9,background:K.sageBg,border:`1px solid ${K.sageBorder}`,
+                                        display:"flex",alignItems:"center",justifyContent:"center",fontSize:14,lineHeight:1}}>{sec.ic}</span>
+                                      <span style={{minWidth:0,fontSize:13.5,fontWeight:600,color:K.hdrTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{sec.n}</span>
+                                      <span style={{fontSize:12,fontWeight:600,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>{dn}/{sec.ds.length}</span>
+                                      <span style={{color:K.textFaint,display:"flex"}}><Icon name="chevronR" size={14} strokeWidth={2.1}/></span>
+                                      <span style={{gridColumn:"2 / 4",display:"flex",height:4,borderRadius:99,overflow:"hidden",background:K.lineSoft}}>
+                                        {dn>0&&<span style={{width:(dn/sec.ds.length*100)+"%",background:K.ok}}/>}
+                                        {pr>0&&<span style={{width:(pr/sec.ds.length*100)+"%",background:K.warn}}/>}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            </>)}
+                            <div style={{position:"sticky",bottom:0,margin:"0 -16px",padding:"12px 16px 14px",background:K.surface,
+                              borderTop:`1px solid ${K.lineSoft}`,display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:8}}>
+                              <button type="button" className="kh-rip" onPointerDown={ripple}
+                                onClick={()=>{ closeSheet(); requestAnimationFrame(()=>{ const el=document.querySelector(".kh-an-below"); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }); }}
+                                style={{minHeight:48,display:"flex",alignItems:"center",justifyContent:"center",gap:8,
+                                  borderRadius:14,background:K.brand,color:"#FFFFFF",border:"none",cursor:"pointer",
+                                  fontFamily:K.fontBody,fontSize:14,fontWeight:700}}>
+                                {T2("View full analytics")}<Icon name="chevronR" size={15} strokeWidth={2.2}/>
+                              </button>
+                              <button type="button" className="kh-rip" onPointerDown={ripple} onClick={closeSheet}
+                                style={{minHeight:48,padding:"0 18px",display:"flex",alignItems:"center",justifyContent:"center",gap:7,borderRadius:14,
+                                  background:"#FFFFFF",color:K.hdrTitle,border:`1px solid ${K.cardWarmLine}`,cursor:"pointer",
+                                  fontFamily:K.fontBody,fontSize:13,fontWeight:600}}>
+                                {T2("Close")}
+                              </button>
+                            </div>
+                          </div>
+                        </KSheet>
+                      );
+                    })()}
                   </div>
                 </div>);
               })()}
             {/* Third cell of .kh-an-row: under the calendar, beside the functions rail (see theme.js). */}
             <div className="kh-an-below">
-            {perfs.length===0&&<div style={{padding:"40px 20px",textAlign:"center",borderRadius:14,border:`1.5px solid ${C.border}`,background:C.surface}}><div style={{fontSize:40,marginBottom:12}}>📊</div><div style={{fontSize:14,color:C.muted}}>{T2("Select an event above. Complete dishes in Prep Day or Event Day to see full analytics.")}</div></div>}
+            {perfs.length===0&&<div className="kh-anempty" style={{padding:"40px 20px",textAlign:"center",borderRadius:14,border:`1.5px solid ${C.border}`,background:C.surface}}><div style={{fontSize:40,marginBottom:12}}>📊</div><div style={{fontSize:14,color:C.muted}}>{T2("Select an event above. Complete dishes in Prep Day or Event Day to see full analytics.")}</div></div>}
             {perfs.length>0&&(<>
             {/* —— Summary Cards —— */}
             {/* One warm card: the headline (dishes done, with a progress bar) on the
@@ -8485,13 +8625,13 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               if(totalOver>0||totalUnder>0) tiles.push({n:totalUnder+" / "+totalOver,l:"Under / over",t:"brand",i:"sliders"});
               if(avgStoreT!=null) tiles.push({n:fS(avgStoreT),l:"Avg store collection",t:"idle",i:"box"});
               return(
-              <div style={{padding:"16px 20px",borderRadius:18,backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
+              <div className="kh-ansum" style={{padding:"16px 20px",borderRadius:18,backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,
                 boxShadow:K.shadowCard,marginBottom:20,display:"flex",alignItems:"center",gap:20,flexWrap:"wrap"}}>
                 <span style={{width:46,height:46,borderRadius:14,flexShrink:0,background:K.brand,color:K.hdrBadgeIcon,
                   display:"flex",alignItems:"center",justifyContent:"center"}}>
                   <Icon name="check" size={21} strokeWidth={1.9}/>
                 </span>
-                <div style={{flex:"1 1 260px",minWidth:220}}>
+                <div className="kh-ansum-txt" style={{flex:"1 1 260px",minWidth:220}}>
                   <div style={{display:"flex",alignItems:"baseline",gap:8}}>
                     <span style={{fontFamily:K.fontBody,fontSize:26,fontWeight:700,lineHeight:1,color:K.hdrTitle,fontVariantNumeric:"tabular-nums"}}>{done.length}</span>
                     <span style={{fontFamily:K.fontBody,fontSize:14,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>/ {perfs.length} {T2("Dishes done")}</span>
@@ -8505,7 +8645,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   </div>
                 </div>
                 {tiles.length>0&&(
-                  <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+                  <div className="kh-ansum-stats" style={{display:"flex",gap:10,flexWrap:"wrap"}}>
                     {tiles.map(s=>{const tn=tone(s.t);return(
                       <div key={s.l} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 14px",borderRadius:13,
                         background:tn.bg,border:`1px solid ${tn.border}`}}>
@@ -8520,22 +8660,22 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
               </div>);
             })()}
             {/* —— Section Breakdown —— */}
-            <div style={{...type.label,fontSize:11,color:K.hdrMeta,marginBottom:10,letterSpacing:.7}}>{T2("Dishes by Section")}</div>
+            <div className="kh-anlbl" style={{...type.label,fontSize:11,color:K.hdrMeta,marginBottom:10,letterSpacing:.7}}>{T2("Dishes by Section")}</div>
             {/* Section tiles, four to a row (.kh-secgrid in theme.js); a tile opens its dishes in a modal. */}
-            <div className="kh-secgrid" style={{marginBottom:20}}>
+            <div className="kh-secgrid kh-ansecgrid" style={{marginBottom:20}}>
               {Object.entries(byS).map(([cid,sec])=>{
                 const dn=sec.ds.filter(d=>d.isDone).length;
                 const pr=sec.ds.filter(d=>d.status==="in_progress").length;
                 const idl=sec.ds.length-dn-pr;
                 const ov=sec.ds.reduce((s,d)=>s+d.overC,0);const un=sec.ds.reduce((s,d)=>s+d.underC,0);const secOpen=anSecModal===cid;return(
-                <div key={cid} style={{borderRadius:16,border:`1px solid ${K.cardWarmLine}`,
+                <div key={cid} className="kh-ansec" style={{borderRadius:16,border:`1px solid ${K.cardWarmLine}`,
                   backgroundColor:K.cardWarm,boxShadow:K.shadowCard,overflow:"hidden"}}>
                   <div onClick={()=>setAnSecModal(cid)} role="button" tabIndex={0}
                     onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setAnSecModal(cid);}}}
-                    className="kh-secrow"
+                    className="kh-secrow kh-ansec-row"
                     style={{padding:"14px 16px",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"stretch",gap:12,height:"100%"}}>
-                    <div style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
-                      <span style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.sageBg,
+                    <div className="kh-ansec-h" style={{display:"flex",alignItems:"center",gap:12,minWidth:0}}>
+                      <span className="kh-ansec-i" style={{width:36,height:36,borderRadius:11,flexShrink:0,background:K.sageBg,
                         border:`1px solid ${K.sageBorder}`,fontSize:17,lineHeight:1,
                         display:"flex",alignItems:"center",justifyContent:"center"}}>{sec.ic}</span>
                       <div style={{minWidth:0}}>
@@ -8543,19 +8683,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                             ten headings in ten different colours and no way to
                             tell which mattered. It belongs on the progress bar,
                             where it labels a quantity. */}
-                        <div style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle}}>{sec.n}</div>
+                        <div className="kh-ansec-n" style={{fontFamily:K.fontBody,fontSize:14,fontWeight:700,color:K.hdrTitle}}>{sec.n}</div>
                         {/* Done/in-progress/not-started as three numbers, not
                             one bare "X/Y done" -- a section mid-prep with real
                             overruns piling up used to look identical to one
                             nobody has touched yet (both just read "0%"). */}
-                        <div style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
+                        <div className="kh-ansec-ct" style={{fontFamily:K.fontBody,fontSize:11.5,color:K.hdrMeta,marginTop:2,fontVariantNumeric:"tabular-nums"}}>
                           <b style={{color:K.ok}}>{dn}</b> {T2("done")} · <b style={{color:K.warn}}>{pr}</b> {T2("in progress")} · <b>{idl}</b> {T2("not started")}
                         </div>
                       </div>
                     </div>
-                    <div style={{display:"flex",flexDirection:"column",gap:8,marginTop:"auto"}}>
+                    <div className="kh-ansec-f" style={{display:"flex",flexDirection:"column",gap:8,marginTop:"auto"}}>
                       {/* Three-segment bar replaces the single done-only fill. */}
-                      <div style={{display:"flex",height:7,borderRadius:999,overflow:"hidden",background:K.lineSoft}}>
+                      <div className="kh-ansec-bar" style={{display:"flex",height:7,borderRadius:999,overflow:"hidden",background:K.lineSoft}}>
                         {dn>0&&<span style={{width:(dn/sec.ds.length*100)+"%",background:K.ok}}/>}
                         {pr>0&&<span style={{width:(pr/sec.ds.length*100)+"%",background:K.warn}}/>}
                       </div>
@@ -8564,19 +8704,19 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                           and only shown once something has actually been
                           logged, instead of a dead "—0 —0" on an idle section. */}
                       {(ov>0||un>0)
-                        ? <div style={{fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,background:K.warnBg,border:`1px solid ${K.warnBorder}`,borderRadius:8,padding:"4px 9px"}}>
+                        ? <div className="kh-ansec-tm" style={{fontFamily:K.fontBody,fontSize:11,color:K.hdrMeta,background:K.warnBg,border:`1px solid ${K.warnBorder}`,borderRadius:8,padding:"4px 9px"}}>
                             ⏱ <b style={{color:K.hdrTitle}}>{ov+un}</b> {T2("steps timed")} — <b style={{color:K.danger}}>{ov} {T2("over")}</b> · <b style={{color:K.ok}}>{un} {T2("under")}</b>
                           </div>
-                        : <div style={{fontFamily:K.fontBody,fontSize:10.5,color:K.hdrMeta,fontStyle:"italic"}}>{T2("No timing logged yet")}</div>}
+                        : <div className="kh-ansec-tm0" style={{fontFamily:K.fontBody,fontSize:10.5,color:K.hdrMeta,fontStyle:"italic"}}>{T2("No timing logged yet")}</div>}
                     </div>
                   </div>
-                  <KModal open={secOpen} onClose={()=>setAnSecModal(null)} toneName="brand" iconTone="brand" icon="chart"
+                  <KModal open={secOpen} onClose={()=>setAnSecModal(null)} toneName="brand" iconTone="brand" icon="chart" className="kh-anm"
                     width={680} confirmLabel={T2("Close")} title={<span>{sec.ic} {sec.n}</span>}
                     subhead={<span style={{fontFamily:K.fontBody,fontSize:13,color:K.hdrMeta,fontVariantNumeric:"tabular-nums"}}>
                       {dn} {T2("done")} · {pr} {T2("in progress")} · {idl} {T2("not started")}
                       {(ov>0||un>0)&&<> · {ov+un} {T2("steps timed")} (<span style={{color:K.danger,fontWeight:700}}>{ov} {T2("over")}</span> · <span style={{color:K.ok,fontWeight:700}}>{un} {T2("under")}</span>)</>}
                     </span>}
-                    body={<div style={{maxHeight:"62vh",overflowY:"auto",whiteSpace:"normal",paddingBottom:4}}>
+                    body={<div className="kh-anm-body" style={{maxHeight:"62vh",overflowY:"auto",whiteSpace:"normal",paddingBottom:4}}>
                     {sec.ds.sort((a,b)=>{const o={done:0,in_progress:1,not_started:2};return o[a.status]-o[b.status];}).map(p=>{
                       const isOpen=analyticsExp.has(p.name);
                       const usageLog=(usageLogs||[]).find(l=>l.dish_name===p.name);
@@ -8584,14 +8724,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       const stLabel=p.status==="done"?"✅":p.status==="in_progress"?"⏳":"⏸";
                       return(
                       // Full strength in the modal: dimming not-started rows (opacity .6 + faint text) left them unreadable on its pale plate; the ⏸/⏳/✅ mark already says the status.
-                      <div key={p.name} style={{marginTop:6,borderRadius:8,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF"}}>
-                        <div onClick={()=>{if(p.hasData)toggleAnalyticsDish(p.name);}} style={{padding:"10px 12px",cursor:p.hasData?"pointer":"default",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+                      <div key={p.name} className={"kh-anm-row is-"+p.status+(isOpen?" is-open":"")} style={{marginTop:6,borderRadius:8,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF"}}>
+                        <div className="kh-anm-rh" onClick={()=>{if(p.hasData)toggleAnalyticsDish(p.name);}} style={{padding:"10px 12px",cursor:p.hasData?"pointer":"default",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
                           <div style={{minWidth:0,flex:1}}>
-                            <div style={{fontSize:12,fontWeight:600,color:K.hdrTitle}}>{stLabel} {p.name}</div>
+                            <div className="kh-anm-n" style={{fontSize:12,fontWeight:600,color:K.hdrTitle}}>{stLabel} {p.name}</div>
                             {/* Steps-logged count shown even mid-prep, not only
                                 once a dish is fully Done -- a half-logged dish
                                 used to show nothing here beyond its icon. */}
-                            <div style={{fontSize:11,color:K.hdrMeta,marginTop:2}}>
+                            <div className="kh-anm-m" style={{fontSize:11,color:K.hdrMeta,marginTop:2}}>
                               {p.hasData?`${p.stepsLogged}/${p.stepsTotal} ${T2("steps logged")} · `:""}{p.isDone&&p.totalT!=null?T2("Total")+": "+fS(p.totalT)+" · ":""}{T2("Expected")}: {fS(p.expT)||"—"}
                             </div>
                             {/* Qty made + ingredient-usage variance, logged once
@@ -8599,7 +8739,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 words now, replacing the "📊 3/6 +—" / "-+ yield"
                                 shorthand this used to show unlabelled. */}
                             {us&&(us.varIngs.length>0||us.yieldQty!=null)&&(
-                              <div style={{fontSize:10.5,color:C.muted,marginTop:4,background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 8px",display:"flex",gap:10,flexWrap:"wrap"}}>
+                              <div className="kh-anm-us" style={{fontSize:10.5,color:C.muted,marginTop:4,background:C.bg,border:`1px solid ${C.border}`,borderRadius:7,padding:"4px 8px",display:"flex",gap:10,flexWrap:"wrap"}}>
                                 {us.yieldQty!=null&&<span>⚖️ {T2("Made")} <b style={{color:C.text}}>{us.yieldQty} {us.yieldUnit||""}</b></span>}
                                 {us.varIngs.length>0
                                   ? <span>🥘 <b style={{color:C.amber}}>{us.varIngs.length}/{us.total}</b> {T2("ingredients off target")} ({T2("avg")} {us.avgAbs}%{us.worst?` · ${T2("worst")} ${us.worst.name} ${us.worst.pct>0?"+":""}${us.worst.pct}%`:""})</span>
@@ -8607,14 +8747,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               </div>
                             )}
                           </div>
-                          <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
+                          <div className="kh-anm-r" style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
                             {p.status==="not_started"
                               ? <span style={{padding:"2px 8px",borderRadius:6,fontSize:9.5,fontWeight:700,color:C.muted,background:C.bg,border:`1px solid ${C.border}`,whiteSpace:"nowrap"}}>{T2("not started")}</span>
                               : p.hasData&&<div style={{padding:"3px 8px",borderRadius:6,fontSize:10,fontWeight:700,whiteSpace:"nowrap",background:p.delta>5?C.redBg:p.delta<-5?C.greenBg:C.surface,border:`1px solid ${p.delta>5?C.redBorder:p.delta<-5?C.greenBorder:C.border}`,color:p.delta>5?C.red:p.delta<-5?C.green:C.muted}}>{p.delta>0?"+":""}{fS(p.delta)}</div>}
-                            {p.hasData&&<span style={{fontSize:12,color:C.faint}}>{isOpen?"+":"—"}</span>}
+                            {p.hasData&&<span className="kh-anm-tog" style={{fontSize:12,color:C.faint}}>{isOpen?"+":"—"}</span>}
                           </div>
                         </div>
-                        {isOpen&&<div style={{padding:"0 12px 10px",borderTop:`1px solid ${C.borderLight}`}}>
+                        {isOpen&&<div className="kh-anm-x" style={{padding:"0 12px 10px",borderTop:`1px solid ${C.borderLight}`}}>
                           {p.storeT!=null&&<div style={{padding:"6px 0",fontSize:11,color:C.muted}}>⏱ Store: <b style={{color:C.gold}}>{fS(p.storeT)}</b></div>}
                           {p.sPerfs.map((sp,si)=>{
                             if(sp.hs){return(

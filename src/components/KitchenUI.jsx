@@ -284,7 +284,7 @@ function ModalWatermark() {
 // "n selected" label + day chip row).
 function KModal({ open, toneName = "danger", icon = "alert", iconTone, title, subhead, body,
                   confirmLabel, confirmIcon, cancelLabel = "Cancel",
-                  onConfirm, confirmDisabled, onClose, width = 500, zIndex = 10000 }) {
+                  onConfirm, confirmDisabled, onClose, width = 500, zIndex = 10000, className = "" }) {
   const t = tone(iconTone || toneName);
   React.useEffect(() => {
     if (!open) return;
@@ -300,7 +300,7 @@ function KModal({ open, toneName = "danger", icon = "alert", iconTone, title, su
   const isDanger = onConfirm && toneName === "danger";
 
   return createPortal(
-    <div onClick={onClose} role="presentation" className="kh-modal-scrim"
+    <div onClick={onClose} role="presentation" className={"kh-modal-scrim" + (className ? " " + className : "")}
       style={{ position: "fixed", inset: 0, zIndex, background: K.modalScrim,
         display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div role="alertdialog" aria-modal="true" onClick={e => e.stopPropagation()} className="kh-modal-card"

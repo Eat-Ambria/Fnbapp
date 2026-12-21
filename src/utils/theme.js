@@ -1009,6 +1009,18 @@ const KITCHEN_CSS = `
   .kh-an-fullbelow .kh-an-rail { grid-row: 1; }
   .kh-an-fullbelow .kh-an-below { grid-column: 1 / -1; }
 }
+/* Planning, wide panel: with no date picked there is no rail, so the
+   calendar takes the whole row instead of leaving the rail's 366px column
+   empty; its day cells grow and the event chips read larger. Picking a date
+   brings the rail back beside it as before. */
+@container (min-width: 1002px) {
+  .kh-an-fullbelow > .kh-an-row:not(:has(> .kh-an-rail)) > .kh-an-cal { grid-column: 1 / -1; }
+  .kh-an-fullbelow .kh-plcal .kh-calcellbox { min-height: 96px; }
+  .kh-an-fullbelow .kh-plcal .kh-calcellbox > div { padding: 6px 7px !important; }
+  .kh-an-fullbelow .kh-plcal .kh-calchips > div { padding: 4px 8px !important; }
+  .kh-an-fullbelow .kh-plcal .kh-calchips span { font-size: 12px !important; }
+  .kh-an-fullbelow .kh-plcal-wd > div { padding: 11px 0 !important; font-size: 13px !important; }
+}
 /* Analytics "Dishes by Section": tiles, four to a row where the column is wide
    enough (~190px a tile), stepping down as the panel narrows. Each tile opens
    that section's dishes in a modal. Sized off the .kh-an container — remember
@@ -1727,6 +1739,27 @@ const KITCHEN_CSS = `
 .ash-sidebar-backdrop { display: none; }
 .ash-ico-wide { display: flex; }
 .ash-ico-narrow { display: none; }
+/* Kitchen Hub, laptop, sidebar shut: the Expand button used to sit alone on a
+   row of its own above the tab strip (Kitchen Hub has no header plate, and its
+   #kh-hdr-slot is empty outside SOPs). That row is folded away and the button
+   joins the tab strip as its first pill, same height and shape as the tabs.
+   Only when the slot is empty - SOPs' "Back to Recipes" keeps the normal row -
+   and never on a phone, where the slot carries the title. */
+@media (min-width: 641px) {
+  .ash-hdrrow:has(> .ash-iconbtn):has(> #kh-hdr-slot:empty) { height: 0; padding-top: 0 !important; overflow: visible;
+    align-items: flex-start !important; }
+  .ash-hdrrow:has(> .ash-iconbtn):has(> #kh-hdr-slot:empty) > .ash-iconbtn { margin-top: 18px; }
+  /* Kitchen Hub only (its row is the one holding #kh-hdr-slot directly): the
+     button wears the tab pill - same size, shape and colours - on both rows. */
+  .ash-hdrrow:has(> #kh-hdr-slot) > .ash-iconbtn { width: 42px !important; height: 42px !important; border-radius: 999px !important;
+    background: #FFFFFF !important; border-color: ${K.tabBarLine} !important; color: ${K.tabIdleText} !important; }
+  .ash-hdrrow:has(> #kh-hdr-slot) > .ash-iconbtn:hover { background: ${K.surfaceHover} !important; color: ${K.text} !important; }
+  .ash-hdrrow:has(> .ash-iconbtn):has(> #kh-hdr-slot:empty) ~ .kh-shellscroll .kh-hubtabs { padding-left: 54px; }
+}
+/* The compact shell (<= 1024px) pads the page 12px instead of 18px. */
+@media (min-width: 641px) and (max-width: 1024px) {
+  .ash-hdrrow:has(> .ash-iconbtn):has(> #kh-hdr-slot:empty) > .ash-iconbtn { margin-top: 12px; }
+}
 @media (max-width: 1024px) {
   .ash-shell .ash-sidebar {
     position: fixed !important;
@@ -1957,11 +1990,11 @@ const KITCHEN_CSS = `
   .kh-scope .kh-pdgrid > .kh-pdcard { margin-bottom: 0 !important; border-radius: 14px !important; display: flex; flex-direction: column; min-width: 0; }
   .kh-scope .kh-pdcard > .kh-pdhead { flex: 1 1 auto; flex-direction: column; align-items: center !important; text-align: center;
     gap: 6px !important; padding: 10px 6px 9px !important; box-sizing: border-box; }
-  .kh-scope .kh-pdcard .kh-pdimg { width: 46px !important; height: 46px !important; border-radius: 12px !important; font-size: 20px !important; }
+  .kh-scope .kh-pdcard .kh-pdimg { width: 42px !important; height: 42px !important; border-radius: 12px !important; font-size: 19px !important; }
   .kh-scope .kh-pdcard .kh-pdtxt { flex: 1 1 auto !important; width: 100%; display: flex; flex-direction: column; align-items: center; }
   .kh-scope .kh-pdcard .kh-pdname { font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.25 !important;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal !important; word-break: break-word; }
-  .kh-scope .kh-pdcard .kh-pdname > span { margin-left: 4px !important; font-size: 8.5px !important; padding: 0 4px !important; }
+    overflow-wrap: break-word !important; word-break: normal; hyphens: auto; }
+  .kh-scope .kh-pdcard .kh-pdname > span { display: inline-block; margin-left: 4px !important; font-size: 8.5px !important; padding: 0 4px !important; white-space: nowrap; vertical-align: 1px; }
   .kh-scope .kh-pdcard .kh-pdsub { font-size: 10.5px !important; margin-top: 2px !important; line-height: 1.3; }
   .kh-scope .kh-pdcard .kh-pdst { margin-left: 0 !important; }
   .kh-scope .kh-pdcard .kh-pdst > span { font-size: 9.5px !important; padding: 2px 7px !important; gap: 3px !important; }
@@ -1975,10 +2008,14 @@ const KITCHEN_CSS = `
   .kh-scope .kh-dishgrid > .kh-dishcard { border-radius: 14px !important; min-width: 0; }
   .kh-scope .kh-dishcard > .kh-edhead { flex: 1 1 auto; align-items: center; text-align: center; gap: 6px !important; padding: 10px 6px 9px !important; }
   .kh-scope .kh-dishcard .kh-edrow1 { flex-direction: column; gap: 6px !important; width: 100%; }
-  .kh-scope .kh-dishcard .kh-edimg { width: 46px !important; height: 46px !important; border-radius: 12px !important; font-size: 20px !important; }
+  .kh-scope .kh-dishcard .kh-edimg { width: 42px !important; height: 42px !important; border-radius: 12px !important; font-size: 19px !important; }
   .kh-scope .kh-dishcard .kh-edtxt { width: 100%; }
+  /* The whole dish name shows - no two-line clamp ("Corn and Sweet Pepper...",
+     "White Sauce (Base)" losing its Base badge). Tiles in a row stretch to the
+     tallest and the pills sit at the bottom, so the row still lines up. */
   .kh-scope .kh-dishcard .kh-edname { font-size: 12.5px !important; font-weight: 600 !important; line-height: 1.25 !important;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal !important; word-break: break-word; }
+    overflow-wrap: break-word !important; word-break: normal; hyphens: auto; }
+  .kh-scope .kh-dishcard .kh-edname > span { display: inline-block; margin-top: 2px; white-space: nowrap; vertical-align: 1px; }
   .kh-scope .kh-dishcard .kh-edsub { font-size: 10.5px !important; margin-top: 2px !important; line-height: 1.3; }
   .kh-scope .kh-dishcard .kh-edchev { display: none !important; }
   .kh-scope .kh-dishcard .kh-edst { flex-direction: column; flex-wrap: nowrap !important; gap: 4px !important; margin-top: auto; width: 100%; }
@@ -2355,7 +2392,154 @@ const KITCHEN_CSS = `
   .kh-scope .kh-pltile-bar { grid-area: bar; display: flex; height: 4px; border-radius: 999px; overflow: hidden; background: ${K.lineSoft}; }
   .kh-scope .kh-pltile-bar > i { display: block; height: 100%; }
   .kh-scope .kh-pltile-bar > i + i { opacity: .55; }
+  /* Analytics tab on a phone (kh-an*). Same language as Planning: the month
+     title on one line with prev / Today / next on the right and the venue key
+     as one scrollable line; centred, shorter day cells; a compact date card
+     with the function count as a chip; the functions as one list panel
+     (reuses .kh-plfnlist / .kh-plfn); the summary as a headline plus equal
+     stat tiles; sections as one list panel with a chevron per row. */
+  .kh-scope .kh-ancal { border-radius: 18px !important; margin-bottom: 0 !important; }
+  .kh-scope .kh-ancal-head { display: block !important; padding: 12px 12px 10px 16px !important; }
+  .kh-scope .kh-ancal-nav { gap: 6px !important; }
+  .kh-scope .kh-ancal-t { order: 0; flex: 1 1 auto; min-width: 0 !important; text-align: left !important; font-size: 20px !important;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kh-scope .kh-ancal-prev { order: 1; }
+  .kh-scope .kh-ancal-today { order: 2; margin-left: 0 !important; min-height: 38px; padding: 0 14px !important; flex-shrink: 0; }
+  .kh-scope .kh-ancal-next { order: 3; }
+  .kh-scope .kh-ancal-prev, .kh-scope .kh-ancal-next { width: 38px !important; height: 38px !important; min-width: 38px; flex-shrink: 0; }
+  .kh-scope .kh-ancal-leg { flex-wrap: nowrap !important; gap: 8px !important; margin-top: 10px; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; }
+  .kh-scope .kh-ancal-leg::-webkit-scrollbar { display: none; }
+  .kh-scope .kh-ancal-leg > div { flex-shrink: 0; gap: 4px !important; }
+  .kh-scope .kh-ancal-leg span { font-size: 11px !important; }
+  .kh-scope .kh-ancal-wd > div { padding: 7px 0 !important; font-size: 11px !important; }
+  .kh-scope .kh-ancal-cell { height: 48px !important; padding: 3px !important; }
+  .kh-scope .kh-ancal-tile { display: flex; flex-direction: column; align-items: center; padding: 5px 0 0 !important; border-radius: 9px !important; }
+  .kh-scope .kh-ancal-tile > div:first-child { font-size: 13.5px !important; line-height: 1.2; }
+  .kh-scope .kh-ancal-dots { gap: 2px !important; margin-top: 4px !important; }
+  .kh-scope .kh-ancal-dots > div { width: 5px !important; height: 5px !important; }
+  /* The picked-date card is not shown on a phone: the calendar already
+     highlights the date and the list below shows its functions. */
+  .kh-scope .kh-andate { display: none !important; }
+  .kh-scope .kh-ancomb { min-height: 48px; padding: 12px 14px !important; border-radius: 14px !important; }
+  .kh-scope .kh-anfn-t { margin-top: 4px !important; gap: 4px 9px !important; }
+  .kh-scope .kh-anfn-t > span { font-size: 11px !important; }
+  .kh-scope .kh-anfn-t > span:first-child { padding: 1px 8px !important; }
+  .kh-scope .kh-anfn-t svg { width: 12px; height: 12px; }
+  .kh-scope .kh-anfnlist:empty { display: none !important; }
+  .kh-scope .kh-anempty { padding: 24px 18px !important; border-radius: 16px !important; background: ${K.cardWarm} !important;
+    border: 1px dashed ${K.cardWarmLine} !important; }
+  .kh-scope .kh-anempty > div:first-child { font-size: 30px !important; margin-bottom: 8px !important; }
+  .kh-scope .kh-anempty > div:last-child { font-size: 13px !important; line-height: 1.45; color: ${K.hdrMeta} !important; }
+  .kh-scope .kh-ansum { display: grid !important; grid-template-columns: 40px minmax(0,1fr); gap: 12px !important; align-items: center !important;
+    padding: 14px !important; border-radius: 16px !important; margin-bottom: 16px !important; }
+  .kh-scope .kh-ansum > span:first-child { width: 40px !important; height: 40px !important; border-radius: 12px !important; }
+  .kh-scope .kh-ansum > span:first-child svg { width: 18px; height: 18px; }
+  .kh-scope .kh-ansum-txt { min-width: 0 !important; }
+  .kh-scope .kh-ansum-txt > div:first-child > span:first-child { font-size: 24px !important; }
+  .kh-scope .kh-ansum-txt > div:first-child > span:last-child { font-size: 13px !important; }
+  .kh-scope .kh-ansum-txt > div:nth-child(2) { margin-top: 8px !important; }
+  .kh-scope .kh-ansum-txt > div:last-child { margin-top: 5px !important; font-size: 11.5px !important; }
+  .kh-scope .kh-ansum-stats { grid-column: 1 / -1; display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 6px !important; }
+  .kh-scope .kh-ansum-stats > div { position: relative; display: block !important; min-width: 0; padding: 9px 8px 8px 10px !important; border-radius: 12px !important; }
+  .kh-scope .kh-ansum-stats > div > span { position: absolute; top: 8px; right: 8px; }
+  .kh-scope .kh-ansum-stats > div > span svg { width: 13px; height: 13px; }
+  .kh-scope .kh-ansum-stats > div > div > div:first-child { font-size: 16px !important; padding-right: 14px; white-space: nowrap; }
+  .kh-scope .kh-ansum-stats > div > div > div:last-child { font-size: 10.5px !important; white-space: normal !important; line-height: 1.2; margin-top: 3px !important; }
+  .kh-scope .kh-anlbl { margin: 2px 2px 8px !important; }
+  .kh-scope .kh-ansecgrid { grid-template-columns: minmax(0,1fr) !important; gap: 0 !important; background: ${K.surface};
+    border: 1px solid ${K.cardWarmLine}; border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px rgba(17,28,51,.05), 0 6px 18px rgba(17,28,51,.06);
+    margin-bottom: 16px !important; }
+  .kh-scope .kh-ansec { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important;
+    border-bottom: 1px solid ${K.lineSoft} !important; min-width: 0; }
+  .kh-scope .kh-ansec:last-child { border-bottom: 0 !important; }
+  .kh-scope .kh-ansec-row { display: grid !important; grid-template-columns: 36px minmax(0,1fr) 15px; grid-template-areas: "i t x" ". f f";
+    column-gap: 12px; row-gap: 8px !important; align-items: center; height: auto !important; padding: 12px 12px 12px 14px !important; }
+  .kh-scope .kh-ansec-row::after { content: ""; grid-area: x; width: 15px; height: 15px; background: ${K.textFaint};
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .kh-scope .kh-ansec-row:active { background: ${K.sageBg}; }
+  .kh-scope .kh-ansec-h { display: contents !important; }
+  .kh-scope .kh-ansec-i { grid-area: i; }
+  .kh-scope .kh-ansec-h > div { grid-area: t; min-width: 0; }
+  .kh-scope .kh-ansec-n { font-size: 14.5px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kh-scope .kh-ansec-ct { margin-top: 1px !important; font-size: 11.5px !important; line-height: 1.35; }
+  .kh-scope .kh-ansec-f { grid-area: f; align-items: flex-start; gap: 6px !important; margin-top: 0 !important; min-width: 0; }
+  .kh-scope .kh-ansec-bar { align-self: stretch; height: 5px !important; }
+  .kh-scope .kh-ansec-tm { padding: 2px 9px !important; border-radius: 999px !important; font-size: 11px !important; }
+  .kh-scope .kh-ansec-tm0 { font-size: 11px !important; }
+  /* Analytics section sheet (KModal className="kh-anm", portalled to <body>,
+     so unscoped): a bottom sheet; each dish a card with a status strip on
+     the left (green done, amber in progress, grey not started) and a
+     chevron that turns when its steps are open. */
+  .kh-anm { align-items: flex-end !important; padding: 0 !important; }
+  .kh-anm .kh-modal-card { max-width: none !important; border-radius: 22px 22px 0 0 !important; border-bottom: 0 !important;
+    animation: kh-anm-up .28s cubic-bezier(.2,.8,.2,1) both; }
+  .kh-anm .kh-modal-card::before { content: ""; position: absolute; z-index: 3; top: 8px; left: 50%; width: 38px; height: 4px;
+    margin-left: -19px; border-radius: 999px; background: ${K.lineStrong}; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) { gap: 12px !important; padding: 24px 16px 0 !important; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) > span:first-child { width: 40px !important; height: 40px !important; border-radius: 12px !important; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) > span:first-child svg { width: 19px; height: 19px; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) > div > div:first-child { font-size: 20px !important; line-height: 1.2; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) > div > div:last-child { margin-top: 4px !important; line-height: 1.45; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(2) > div > div:last-child span { font-size: 12px !important; }
+  .kh-anm .kh-modal-x { top: 16px !important; right: 14px !important; }
+  .kh-anm .kh-modal-card > div:last-child > div:nth-child(3) { padding: 10px 12px 0 !important; }
+  .kh-anm .kh-modal-card > div:last-child > div:last-child { padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
+  .kh-anm .kh-modal-card > div:last-child > div:last-child > button { flex: 1 1 auto; justify-content: center; min-height: 46px; }
+  .kh-anm-body { max-height: 60vh !important; max-height: 60dvh !important; overscroll-behavior: contain; padding-bottom: 2px !important; }
+  .kh-anm-row { position: relative; overflow: hidden; margin-top: 8px !important; border-radius: 14px !important; }
+  .kh-anm-row:first-child { margin-top: 0 !important; }
+  .kh-anm-row::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: ${K.lineStrong}; }
+  .kh-anm-row.is-done::before { background: ${K.ok}; }
+  .kh-anm-row.is-in_progress::before { background: ${K.warn}; }
+  .kh-anm-rh { min-height: 58px; padding: 11px 12px 11px 16px !important; gap: 10px !important; }
+  .kh-anm-n { font-size: 14px !important; line-height: 1.3; }
+  .kh-anm-m { margin-top: 3px !important; font-size: 11.5px !important; line-height: 1.4; }
+  .kh-anm-us { margin-top: 6px !important; padding: 5px 9px !important; border-radius: 9px !important; font-size: 11px !important; gap: 4px 10px !important; }
+  .kh-anm-r { gap: 6px !important; }
+  .kh-anm-r > :not(.kh-anm-tog) { padding: 3px 9px !important; border-radius: 999px !important; font-size: 11px !important; }
+  .kh-anm-tog { display: inline-block; width: 16px; height: 16px; font-size: 0 !important; background: ${K.textFaint};
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s ease; }
+  .kh-anm-row.is-open .kh-anm-tog { transform: rotate(180deg); }
+  .kh-anm-x { padding: 2px 12px 12px 16px !important; }
+  .kh-anm-x > div { padding-top: 7px !important; padding-bottom: 7px !important; font-size: 12px !important; }
+  .kh-anm-x > div span, .kh-anm-x > div div { font-size: 11.5px !important; }
+  /* Event Day station > Collect from store card on a phone: title across the
+     top (up to two lines, so the station name is never cut), the meta line
+     under it with the Go Collect / Done button beside it instead of on a row
+     of its own, and the "N of M collected" strip as two short lines (the count,
+     then bar + % + target). Send to transport, when it shows, gets its own
+     full-width row. */
+  .kh-scope .kh-edss { padding: 10px 10px 2px !important; }
+  .kh-scope .kh-edssc { padding: 12px !important; border-radius: 16px !important; margin-bottom: 8px !important;
+    box-shadow: 0 1px 2px rgba(17,28,51,.05) !important; }
+  .kh-scope .kh-edssc-h { display: grid !important; grid-template-columns: 36px minmax(0,1fr) auto; grid-template-areas: "i t t" "i m b";
+    column-gap: 10px !important; row-gap: 6px !important; align-items: center !important; }
+  .kh-scope .kh-edssc-ico { grid-area: i; width: 36px !important; height: 36px !important; border-radius: 11px !important; }
+  .kh-scope .kh-edssc-ico svg { width: 18px; height: 18px; }
+  .kh-scope .kh-edssc-txt { display: contents !important; }
+  .kh-scope .kh-edssc-t { grid-area: t; min-width: 0; font-size: 14px !important; line-height: 1.25;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .kh-scope .kh-edssc-m { grid-area: m; min-width: 0; margin-top: 0 !important; font-size: 11.5px !important; gap: 2px 4px !important; line-height: 1.3; }
+  .kh-scope .kh-edssc-go { grid-area: b; min-height: 40px !important; padding: 8px 14px !important; border-radius: 12px !important; font-size: 13px !important; }
+  .kh-scope .kh-edssc-send { grid-column: 1 / -1; order: 5; flex: 1 1 100%; justify-content: center; min-height: 44px; padding: 10px 14px !important; }
+  .kh-scope .kh-edssc-timer { margin-top: 8px !important; }
+  .kh-scope .kh-edssc-prog { margin-top: 10px !important; }
+  .kh-scope .kh-edcs { display: grid !important; grid-template-columns: 26px minmax(0,1fr) auto auto 16px; grid-template-areas: "i t t t x" "i b p y x";
+    column-gap: 10px !important; row-gap: 6px; align-items: center; padding: 9px 12px !important; border-radius: 12px !important; }
+  .kh-scope .kh-edcs.is-all { grid-template-areas: "i t t t x" "i y y y x"; padding-left: 15px !important; }
+  .kh-scope .kh-edcs-ico { grid-area: i; width: 26px !important; height: 26px !important; border-radius: 8px !important; }
+  .kh-scope .kh-edcs-t { grid-area: t; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px !important; }
+  .kh-scope .kh-edcs-bar { grid-area: b; min-width: 0 !important; max-width: none !important; }
+  .kh-scope .kh-edcs-pct { grid-area: p; min-width: 0 !important; font-size: 12px !important; }
+  .kh-scope .kh-edcs-y::before { content: "\\00B7"; margin-right: 6px; color: ${K.textFaint}; }
+  .kh-scope .kh-edcs.is-all .kh-edcs-y::before { content: none; }
+  .kh-scope .kh-edcs-sp { display: none !important; }
+  .kh-scope .kh-edcs-y { grid-area: y; font-size: 10px !important; }
+  .kh-scope .kh-edcs-x { grid-area: x; }
 }
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) { .kh-anm-tog { transition: none; } }
+@keyframes kh-anm-up { from { transform: translateY(48px); opacity: .5; } to { transform: none; opacity: 1; } }
 @media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
   .kh-scope .kh-sopm-panel { animation: kh-sopm-up .3s cubic-bezier(.2,.8,.2,1); }
 }

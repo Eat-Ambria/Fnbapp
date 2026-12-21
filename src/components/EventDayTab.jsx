@@ -1022,15 +1022,15 @@ function EventDayTab({
               const agg = aggSecIngredients(items);
               const yieldLbl = agg.totalKg > 0 ? `${T2("target")} ${agg.totalKg.toFixed(1).replace(/\.0$/,"")} kg` : `${items.length} ${T2("dishes")}`;
               return (
-                <div style={{ background: K.surfaceAlt, borderTop: `1px solid ${K.lineSoft}`, padding: "14px 18px 6px" }}>
-                  <div style={{ padding: 14, borderRadius: K.rLg, border: `1px solid ${ssDone?K.okBorder:ssStarted?K.warnBorder:K.line}`, background: K.surface, boxShadow: K.shadowCard, marginBottom: 10 }}>
-                    <div style={{ display: "flex", gap: 13, alignItems: "center", flexWrap: "wrap" }}>
-                      <div style={{ width: 42, height: 42, borderRadius: K.rMd, background: ssDone?K.okBg:ssStarted?K.warnBg:K.accentSoft, color: ssDone?K.ok:ssStarted?K.warn:K.accent, border: `1px solid ${ssDone?K.okBorder:ssStarted?K.warnBorder:K.accentBorder}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                <div className="kh-edss" style={{ background: K.surfaceAlt, borderTop: `1px solid ${K.lineSoft}`, padding: "14px 18px 6px" }}>
+                  <div className={"kh-edssc"+(ssDone?" is-done":ssStarted?" is-run":"")} style={{ padding: 14, borderRadius: K.rLg, border: `1px solid ${ssDone?K.okBorder:ssStarted?K.warnBorder:K.line}`, background: K.surface, boxShadow: K.shadowCard, marginBottom: 10 }}>
+                    <div className="kh-edssc-h" style={{ display: "flex", gap: 13, alignItems: "center", flexWrap: "wrap" }}>
+                      <div className="kh-edssc-ico" style={{ width: 42, height: 42, borderRadius: K.rMd, background: ssDone?K.okBg:ssStarted?K.warnBg:K.accentSoft, color: ssDone?K.ok:ssStarted?K.warn:K.accent, border: `1px solid ${ssDone?K.okBorder:ssStarted?K.warnBorder:K.accentBorder}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                         <Icon name={ssDone?"check":"store"} size={20} strokeWidth={ssDone?2.4:1.9}/>
                       </div>
-                      <div style={{ flex: 1, minWidth: 180 }}>
-                        <div style={{ fontSize: isTablet?16:14.5, fontWeight: 700, color: K.hdrTitle }}>{T2("Collect from store")} — {T2(m.color ? (RECIPE_DB.cats.find(c=>c.id===sec)?.name || sec) : sec)}</div>
-                        <div style={{ fontSize: isTablet?13:12, color: K.hdrMeta, marginTop: 3, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                      <div className="kh-edssc-txt" style={{ flex: 1, minWidth: 180 }}>
+                        <div className="kh-edssc-t" style={{ fontSize: isTablet?16:14.5, fontWeight: 700, color: K.hdrTitle }}>{T2("Collect from store")} — {T2(m.color ? (RECIPE_DB.cats.find(c=>c.id===sec)?.name || sec) : sec)}</div>
+                        <div className="kh-edssc-m" style={{ fontSize: isTablet?13:12, color: K.hdrMeta, marginTop: 3, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
                           <span>{T2("One lot for all")} {items.length} {T2("dishes")}</span>
                           <span style={{ color: K.textFaint }}>·</span>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="clock" size={12} strokeWidth={2}/>30m</span>
@@ -1043,7 +1043,7 @@ function EventDayTab({
                           and `secReady > 0` fired on the first ready dish, which
                           invited half-empty loads. A station travels as one lot. */}
                       {secAllDone && (
-                        <KButton variant="brand" icon="truck" onClick={() => {
+                        <KButton variant="brand" icon="truck" className="kh-edssc-send" onClick={() => {
                           // The station's DISHES, not its raw ingredients — what
                           // goes on the van is cooked food. Grouped BY FUNCTION:
                           // a transport row carries a guest, venue and pax, so
@@ -1112,15 +1112,15 @@ function EventDayTab({
                           {T2("Send to transport")}
                         </KButton>
                       )}
-                      {!ssStarted && !ssDone && <KButton variant="accent" onClick={() => ssWrite(sec, { start: Date.now() })} style={{ padding: "12px 20px", minHeight: 44 }}>▶ {T2("Go Collect")}</KButton>}
+                      {!ssStarted && !ssDone && <KButton variant="accent" className="kh-edssc-go" onClick={() => ssWrite(sec, { start: Date.now() })} style={{ padding: "12px 20px", minHeight: 44 }}>▶ {T2("Go Collect")}</KButton>}
                       {/* Done closes the run AND ticks every row. Before this it
                           only stamped `end`, so a finished collection could sit
                           at "0 of 26 collected — 0%", which then made the dish
                           progress below it look stalled too. */}
-                      {ssStarted && !ssDone && <KButton variant="accent" icon="check" onClick={() => ssWrite(sec, { end: Date.now(), items_done: markAllCollected(agg.items) })} style={{ padding: "12px 20px", minHeight: 44, background: K.ok, boxShadow: "0 4px 14px rgba(18,154,108,.3)" }}>{T2("Done")}</KButton>}
+                      {ssStarted && !ssDone && <KButton variant="accent" icon="check" className="kh-edssc-go" onClick={() => ssWrite(sec, { end: Date.now(), items_done: markAllCollected(agg.items) })} style={{ padding: "12px 20px", minHeight: 44, background: K.ok, boxShadow: "0 4px 14px rgba(18,154,108,.3)" }}>{T2("Done")}</KButton>}
                     </div>
                     {ssStarted && !ssDone && (
-                      <div style={{ marginTop: 10 }}>
+                      <div className="kh-edssc-timer" style={{ marginTop: 10 }}>
                         <KProgress pct={Math.min(100, Math.round(ssEl/1800*100))} toneName={ssOverdue?"danger":"warn"} h={6}/>
                         <div style={{ fontSize: 11.5, color: ssOverdue?K.danger:K.warn, fontWeight: 700, marginTop: 5 }}>⏱ {Math.floor(ssEl/60)}m {ssEl%60}s / 30m{ssOverdue?` — ${T2("Overdue")}`:""}</div>
                       </div>
@@ -1167,38 +1167,38 @@ function EventDayTab({
                       });
                       const orderedCats = INGR_CATEGORY_ORDER.filter(c => byCat[c] && byCat[c].length > 0);
                       return (
-                        <div style={{ marginTop: 12 }}>
+                        <div className="kh-edssc-prog" style={{ marginTop: 12 }}>
                           {/* Progress strip — click to expand the ingredient list */}
                           {/* Done is its own state, not a full-width green bar.
                               A bar pinned at 100% across a whole screen says
                               nothing that the word "collected" doesn't say
                               better, and the track is capped so it never
                               stretches into a metre of colour. */}
-                          <div className="kh-listrow kh-rip" onPointerDown={ripple} onClick={() => setSecIngrOpen(p => ({ ...p, [sec]: !listOpen }))}
+                          <div className={"kh-listrow kh-rip kh-edcs"+(pct === 100 ? " is-all" : "")} onPointerDown={ripple} onClick={() => setSecIngrOpen(p => ({ ...p, [sec]: !listOpen }))}
                                style={{ position: "relative", overflow: "hidden", display: "flex", alignItems: "center", gap: 13, padding: pct === 100 ? "12px 16px 12px 19px" : "12px 16px",
                                  background: pct === 100 ? `linear-gradient(100deg, ${K.brandBg} 0%, rgba(231,241,234,.4) 44%, ${K.surface} 78%)` : K.surfaceAlt,
                                  border: `1px solid ${pct === 100 ? K.brandBorder : K.line}`, borderRadius: K.rMd, cursor: "pointer" }}>
-                            {pct === 100 && <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, background: K.brand }}/>}
-                            <span style={{ width: 28, height: 28, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+                            {pct === 100 && <span className="kh-edcs-edge" style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 4, background: K.brand }}/>}
+                            <span className="kh-edcs-ico" style={{ width: 28, height: 28, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                               background: pct === 100 ? K.brand : K.surface, color: pct === 100 ? "#fff" : K.accent, border: `1px solid ${pct === 100 ? K.brand : K.line}` }}>
                               <Icon name={pct === 100 ? "check" : "store"} size={15} strokeWidth={pct === 100 ? 2.6 : 2}/>
                             </span>
-                            <div style={{ fontSize: isTablet?14:13, fontWeight: 700, color: pct === 100 ? K.brand : K.hdrTitle, whiteSpace: "nowrap", flexShrink: 0 }}>
+                            <div className="kh-edcs-t" style={{ fontSize: isTablet?14:13, fontWeight: 700, color: pct === 100 ? K.brand : K.hdrTitle, whiteSpace: "nowrap", flexShrink: 0 }}>
                               {pct === 100
                                 ? <>{T2("All collected")} <span style={{ color: K.textMuted, fontWeight: 500 }}>· {total}</span></>
                                 : <>{collected} {T2("of")} {total} {T2("collected")}</>}
                             </div>
                             {pct < 100 && (
                               <>
-                                <div style={{ flex: 1, minWidth: 60, maxWidth: 320 }}>
+                                <div className="kh-edcs-bar" style={{ flex: 1, minWidth: 60, maxWidth: 320 }}>
                                   <KProgress pct={pct} toneName={pct > 0 ? "warn" : "idle"} h={8}/>
                                 </div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: K.hdrMeta, minWidth: 38, textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{pct}%</div>
+                                <div className="kh-edcs-pct" style={{ fontSize: 13, fontWeight: 700, color: K.hdrMeta, minWidth: 38, textAlign: "right", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{pct}%</div>
                               </>
                             )}
-                            <div style={{ flex: 1, minWidth: 8 }}/>
-                            <div style={{ ...type.label, fontSize: 10.5, color: K.textMuted, whiteSpace: "nowrap", flexShrink: 0 }}>{yieldLbl}</div>
-                            <span style={{ color: K.textFaint, flexShrink: 0, display: "flex", transition: "transform .2s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)" }}><Icon name="chevronD" size={16}/></span>
+                            <div className="kh-edcs-sp" style={{ flex: 1, minWidth: 8 }}/>
+                            <div className="kh-edcs-y" style={{ ...type.label, fontSize: 10.5, color: K.textMuted, whiteSpace: "nowrap", flexShrink: 0 }}>{yieldLbl}</div>
+                            <span className="kh-edcs-x" style={{ color: K.textFaint, flexShrink: 0, display: "flex", transition: "transform .2s", transform: listOpen && !isPhone ? "rotate(180deg)" : "rotate(0deg)" }}><Icon name="chevronD" size={16}/></span>
                           </div>
                           {/* Phone: the list opens in a bottom sheet (KSheet); elsewhere
                               KSheet returns it inline, as before. Closing runs the
