@@ -584,7 +584,17 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                   // documented "function spills onto an unmarked
                                   // continuation page" bug. title= keeps the full
                                   // text available on hover/inspection.
-                                  <div title={bd} style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bd}</div>
+                                  //
+                                  // overflow/text-overflow/white-space must live on
+                                  // the inner (block) span, not this flex row: a
+                                  // flex container doesn't apply text-overflow to
+                                  // its own overflowing content, so a long badge's
+                                  // text used to render past this box's own border
+                                  // uncontained instead of getting clipped with an
+                                  // ellipsis. Caught live in a Day Sheet PDF.
+                                  <div title={bd} style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center" }}>
+                                    <span style={{ flex: 1, minWidth: 0, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bd}</span>
+                                  </div>
                                 )}
                               </div>
                             );
