@@ -904,7 +904,20 @@ const KITCHEN_CSS = `
     max-width: none !important; max-height: 94vh !important; max-height: 94dvh !important;
     border-radius: 22px 22px 0 0 !important; border-bottom: none !important;
     background: #FBFCFA !important; animation: dash-sheet-up .28s cubic-bezier(.22,1,.36,1) both;
+    /* iPhone: a date input keeps its own minimum width and ignores width:100%,
+       so it pushed the form wider than the sheet and the whole sheet could be
+       dragged sideways (blank strip on one side, Date / Save cut off on the
+       other). No sideways scroll here, and the fields below stay in their
+       column. */
+    overflow-x: hidden !important; overscroll-behavior-x: none;
   }
+  .kh-fm-scrim { overflow: hidden !important; }
+  .kh-formgrid > * { min-width: 0; }
+  .kh-fm input[type=date], .kh-fm input[type=time] {
+    -webkit-appearance: none; appearance: none; display: block; width: 100% !important;
+    min-width: 0 !important; max-width: 100%; box-sizing: border-box; text-align: left;
+  }
+  .kh-fm input[type=date]::-webkit-date-and-time-value, .kh-fm input[type=time]::-webkit-date-and-time-value { text-align: left; margin: 0; }
   .kh-fm > div[aria-hidden="true"]:first-child { display: none !important; }
   .kh-fm-head {
     position: sticky !important; top: 0; z-index: 3 !important;

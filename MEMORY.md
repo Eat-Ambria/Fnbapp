@@ -1739,3 +1739,17 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   flex:"0 1 auto" and pager marginTop:14 - pager right under the list,
   still 6 per page. Dashboard.jsx is CRLF: normalise line endings in scripted
   edits.
+
+### 2026-12-21 - iPhone: Edit Function sheet slid sideways
+- Real iPhone (live site): the Dashboard add/edit sheet (.kh-fm) showed a
+  blank strip on the left with Date / Save cut off on the right, plus a
+  horizontal scroll bar. iOS input[type=date] keeps its own minimum width
+  and ignores width:100%, so the form overflowed and the overflow:auto sheet
+  could be panned / rubber-banded sideways.
+- Fix (theme.js, <=640 kh-fm block): .kh-fm overflow-x hidden +
+  overscroll-behavior-x none; .kh-fm-scrim overflow hidden; .kh-formgrid > *
+  min-width 0; date/time inputs appearance none, width 100%, min-width 0,
+  text-align left (+ ::-webkit-date-and-time-value left).
+- Windows Playwright WebKit does NOT reproduce iOS date-input sizing; to test,
+  force input[type=date]{min-width:300px} and check scrollWidth==clientWidth.
+
