@@ -28,6 +28,69 @@ function dietRank(name) {
   return v === 'veg' ? 0 : v === 'egg' ? 1 : v === 'nonveg' ? 3 : 2;
 }
 
+// Canvas-based text measurement for the manpower badge's page-budget cost
+// (see MANPOWER_BADGE_* and BADGE_COLUMN_PX in the component below) — this
+// component only ever renders client-side (createPortal into document.body,
+// triggered from a button click), so `document` is always available here;
+// the canvas itself is created lazily (not at module-eval time) and reused.
+var _ddsMeasureCtx = null;
+function textWidthPx(text, font) {
+  if (!_ddsMeasureCtx) _ddsMeasureCtx = document.createElement('canvas').getContext('2d');
+  _ddsMeasureCtx.font = font;
+  return _ddsMeasureCtx.measureText(text == null ? '' : text).width;
+}
+var BADGE_BREAKDOWN_FONT = '10px Georgia, "Times New Roman", serif';
+var BADGE_LABEL_FONT = '700 8px Georgia, "Times New Roman", serif';
+var BADGE_COUNT_FONT = '700 15px Georgia, "Times New Roman", serif';
+// Greedy word-wrap simulation, mirroring the real CSS wrap this badge's text
+// actually gets (word-boundary wrapping + wordBreak:"break-word" for an
+// unbreakably long token) — estimates how many lines `text` will take at
+// `availWidthPx`. The real rendered span has NO visual line cap (a reported
+// "still truncated" bug after an earlier fix only allowed a few lines —
+// this badge's text matters for kitchen operations and can't be cut off
+// just because the real list of dishes/crew happens to be long), so
+// `maxLines` here is a defensive SANITY ceiling on the cost estimate only
+// (keeps one pathological badge from charging an unbounded page-budget cost
+// if admin-configured manpower rules ever produce an absurd breakdown list)
+// — it is never reached in any real case checked, and reaching it would
+// only under-estimate this one row's cost a little, never hide any text.
+function wrapLineCount(text, availWidthPx, maxLines) {
+  if (!text) return 1;
+  // No room at all for the text — assume the WORST (so this can never
+  // under-cost a row), not the best, the opposite of what an earlier
+  // version of this function did here.
+  if (availWidthPx <= 0) return maxLines;
+  var words = text.split(' ');
+  var lines = 1, cur = '';
+  for (var i = 0; i < words.length; i++) {
+    var w = words[i];
+    var wWidth = textWidthPx(w, BADGE_BREAKDOWN_FONT);
+    if (wWidth > availWidthPx) {
+      // An unbreakable token (e.g. the "+Conti/Desserts"-style lent-counter
+      // suffix, which has no spaces) wider than one whole line — the real
+      // span's wordBreak:"break-word" splits it mid-word across several
+      // lines rather than overflowing one line, so estimate that many
+      // lines for it (ceil), not just one. Whatever partial line was
+      // already in progress is charged too (over-count, never under-count,
+      // same headroom-over-exact philosophy as every other estimate here).
+      if (cur) lines++;
+      lines += Math.max(0, Math.ceil(wWidth / availWidthPx) - 1);
+      cur = '';
+      if (lines >= maxLines) return maxLines;
+      continue;
+    }
+    var test = cur ? cur + ' ' + w : w;
+    if (textWidthPx(test, BADGE_BREAKDOWN_FONT) <= availWidthPx || !cur) {
+      cur = test;
+    } else {
+      lines++;
+      if (lines >= maxLines) return maxLines;
+      cur = w;
+    }
+  }
+  return lines;
+}
+
 // hi: this print run is in Hindi — Devanagari glyphs sit visibly smaller
 // than Latin ones at the same px, so Hindi prints get their own, larger
 // font sizes here (see HEADER_PX's own comment for the matching budget).
@@ -317,7 +380,38 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // few spare px above that, same headroom-over-exact philosophy as
           // every other per-unit constant in this file's own budget (a
           // missing-font fallback runs a line or two taller than Georgia).
+          //
+          // That 30.25px is actually the LABEL+COUNT side's own height (the
+          // stacked "6 / CHINESE" block), not the breakdown-text side — a
+          // single short breakdown line is shorter than that, so the row's
+          // real height is dominated by the label side up to about 2 wrapped
+          // breakdown lines before the breakdown side becomes the taller
+          // one. The breakdown text now WRAPS, with NO visual cap, instead
+          // of being forced onto a fixed number of lines — a chef reading a
+          // PRINTED page can't hover a title= tooltip to recover text that
+          // got cut off, so losing ANY of it isn't acceptable (reported
+          // live, twice, on two different Day Sheets: once when it was
+          // forced to a single line, and again — same complaint — when an
+          // earlier version of this very fix still capped it at a handful
+          // of lines via -webkit-line-clamp; breakdown lists come from
+          // admin-configured manpower rules in ManpowerRulesConfig.jsx and
+          // aren't bounded in code, so ANY fixed visual cap can reopen this
+          // same complaint for a function with enough rules/borrowed
+          // entries). Each entry's own wrapped line count is estimated
+          // per-function (not a flat guess) via canvas measureText against
+          // this badge's real available width — see wrapLineCount/
+          // textWidthPx and their call site in fnEntriesFor below.
+          // MANPOWER_BADGE_MAX_LINES is NOT a visual cap (nothing in the
+          // render below uses it as one) — it only bounds the COST
+          // ESTIMATE, as a defensive sanity ceiling in case an admin ever
+          // configures a genuinely absurd rule set; reaching it would only
+          // under-cost that one row a little (same risk class as any other
+          // estimate in this file), never hide any of the real text, which
+          // always renders in full regardless of this constant.
           var MANPOWER_BADGE_PX = 39;
+          var MANPOWER_BADGE_FREE_LINES = 2; // the label+count side's own height already absorbs up to this many breakdown lines for free (measured live: a 3rd line is the first to actually grow the row, from ~30px to ~39px)
+          var MANPOWER_BADGE_EXTRA_LINE_PX = 13; // per line beyond the free ones — measured live at ~11px/line, carrying the same missing-font-fallback headroom as every other per-unit cost here
+          var MANPOWER_BADGE_MAX_LINES = 20; // cost-estimate sanity ceiling only — see comment above; never actually reached by any real Day Sheet checked
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
           // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
@@ -374,6 +468,16 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           // page is unaffected and still exactly GRID_COLUMNS wide. If this
           // constant ever changes, update the "3" in that CSS class too.
           var GRID_COLUMNS = 3;
+          // The grid column's real PRINTED width in px: A4 (210mm minus the
+          // @page rule's 2x10mm margin = 190mm ≈718px at 96dpi) minus this
+          // view's own horizontal padding ("30px 24px", 24 each side) minus
+          // (GRID_COLUMNS-1) column gaps (gap: "14px 20px" — 20 is the
+          // column gap), split across GRID_COLUMNS equal columns. Confirmed
+          // against a live print-media measurement: 210px, exact to the
+          // pixel. Used only to estimate how many lines a badge's breakdown
+          // text will wrap to (below) — if GRID_COLUMNS, the page margin, or
+          // this view's own padding ever changes, this silently drifts too.
+          var BADGE_COLUMN_PX = (718 - 2 * 24 - (GRID_COLUMNS - 1) * 20) / GRID_COLUMNS;
           // Groups one function's dish list for this section by PACKAGE
           // SECTION (the order that function's own package defines),
           // falling back to the dish's own CATALOGUE section (via
@@ -429,7 +533,47 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             });
             return groups;
           }
-          function fnEntriesFor(g) {
+          // Computes the SAME {cell, bd} the badge actually renders (see the
+          // render call site below, which reuses entry.badgeInfo instead of
+          // recomputing it) — doing this once, here, means the text this
+          // function's own cost estimate wraps against and the text that
+          // actually gets rendered can never drift apart.
+          function badgeInfoFor(ev, counterKey, counterMeta, lentToCounters) {
+            if (!counterMeta) return null;
+            var cell = effectiveCellFor(mpRowsByEvent[ev.id] || {}, counterKey);
+            var bdParts = (cell.breakdown || []).map(function (b) {
+              var txt = breakdownText(b);
+              return b.borrowed ? txt + " " + PT("(shared)") : txt;
+            });
+            var hasShareableBase = (cell.breakdown || []).some(function (b) { return b.kind === 'base' && (+b.headcount || 0) > 0; });
+            if (lentToCounters.length && hasShareableBase) bdParts.push("+" + lentToCounters.map(PT).join("/"));
+            var bd = bdParts.join(", ");
+            var extraPx = 0;
+            if (bd) {
+              var labelText = PT(counterMeta.label);
+              // +letterSpacing*chars approximates the label's CSS letter-spacing
+              // (".3px"), which canvas measureText doesn't itself account for.
+              // Most MANPOWER_COUNTERS labels are English, but a few (e.g.
+              // "Chinese"/"Tandoor"/"Chaat"/"Other") DO have HI translations
+              // in printLang="hi" mode (unlike the breakdown text itself,
+              // which really is English-only) — Devanagari falls back to a
+              // substitute font canvas and the real DOM should normally
+              // match, but AVAIL_WIDTH_SAFETY_PX below gives this estimate
+              // a little room for that, and for this whole label-width
+              // approximation in general, same headroom-over-exact
+              // philosophy as every other per-unit cost in this file.
+              var labelW = Math.max(
+                textWidthPx(String(cell.total), BADGE_COUNT_FONT),
+                textWidthPx(labelText.toUpperCase(), BADGE_LABEL_FONT) + labelText.length * 0.3
+              ) + 16; // label box's own "2px 8px" padding, horizontal
+              var AVAIL_WIDTH_SAFETY_PX = 6;
+              var availW = Math.max(0, BADGE_COLUMN_PX - labelW - 1 /* border between */ - 16 /* breakdown box's own padding */ - AVAIL_WIDTH_SAFETY_PX);
+              var lineCount = wrapLineCount(bd, availW, MANPOWER_BADGE_MAX_LINES);
+              extraPx = Math.max(0, lineCount - MANPOWER_BADGE_FREE_LINES) * MANPOWER_BADGE_EXTRA_LINE_PX;
+            }
+            return { cell: cell, bd: bd, extraPx: extraPx };
+          }
+          function fnEntriesFor(g, counterKey, counterMeta, lentToCounters) {
             return (dateEvs || []).map(function (ev) {
               var fnDishes = g.items.filter(function (dish) {
                 return contributingEvsForDish(dish).some(function (e) { return e.id === ev.id; });
@@ -447,7 +591,8 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               // just for a different reason than the cases already guarded
               // against there.
               var totalLines = groups.reduce(function (s, gr) { return s + gr.items.length; }, 0);
-              return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines };
+              var badgeInfo = (!mpLoading && !mpLoadError) ? badgeInfoFor(ev, counterKey, counterMeta, lentToCounters) : null;
+              return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines, badgeInfo: badgeInfo };
             }).filter(Boolean);
           }
           function rowsOf(entries, cols) {
@@ -455,23 +600,27 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
             for (var i = 0; i < entries.length; i += cols) rows.push(entries.slice(i, i + cols));
             return rows;
           }
-          function rowCost(row, extraFixedPx) {
-            return row.reduce(function (max, entry) { return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX + extraFixedPx); }, 0);
+          // Each entry's own manpower-badge cost (0 for an unmapped group or
+          // a badge-less entry, MANPOWER_BADGE_PX + its own wrapped-line
+          // extra otherwise) — see MANPOWER_BADGE_PX's own comment above.
+          function rowCost(row) {
+            return row.reduce(function (max, entry) {
+              var badgeExtra = entry.badgeInfo ? (MANPOWER_BADGE_PX + entry.badgeInfo.extraPx) : 0;
+              return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX + badgeExtra);
+            }, 0);
           }
           // isDocFirstGroup: true only for orderedGroups[0] — its own first
           // chunk is the only one that's actually the document's very first
           // physical page (see FUNCTIONS_PER_PAGE_BUDGET_FIRST's own comment
           // above); every other chunk, in this group or any later one, uses
-          // the LATER budget instead. extraFixedPx: this group's own
-          // manpower-badge cost (0 for an unmapped group, MANPOWER_BADGE_PX
-          // otherwise) — see MANPOWER_BADGE_PX's own comment above.
-          function chunkFnEntries(entries, isDocFirstGroup, extraFixedPx) {
+          // the LATER budget instead.
+          function chunkFnEntries(entries, isDocFirstGroup) {
             var rows = rowsOf(entries, GRID_COLUMNS);
             var chunks = [];
             var cur = [];
             var curCost = 0;
             rows.forEach(function (row) {
-              var cost = rowCost(row, extraFixedPx);
+              var cost = rowCost(row);
               var budget = (isDocFirstGroup && chunks.length === 0) ? FUNCTIONS_PER_PAGE_BUDGET_FIRST : FUNCTIONS_PER_PAGE_BUDGET_LATER;
               // The grid's own row gap only applies BETWEEN rows already
               // sharing a chunk — not charged for a row that starts a
@@ -507,7 +656,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                 var lentToCounters = counterKey ? countersBorrowingFrom(counterKey).map(function (k) {
                   return (MANPOWER_COUNTERS.filter(function (c) { return c.key === k; })[0] || { label: k }).label;
                 }) : [];
-                var chunks = chunkFnEntries(fnEntriesFor(g), gi === 0, counterMeta ? MANPOWER_BADGE_PX : 0);
+                var chunks = chunkFnEntries(fnEntriesFor(g, counterKey, counterMeta, lentToCounters), gi === 0);
                 return chunks.map(function (chunk, ci) {
                   // Always just gi===0 && ci===0 — every group is guaranteed
                   // at least one chunk (every group in orderedGroups has at
@@ -535,7 +684,7 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                         // function's list from a browser-chosen break if the
                         // estimate ever runs a little over.
                         <div key={ev.id} style={{ minWidth: 0, breakInside: "avoid" }}>
-                          {counterMeta && !mpLoading && !mpLoadError && (function () {
+                          {entry.badgeInfo && (function () {
                             // Echoes the page's own FCell header language
                             // (bordered box, bold number + small uppercase
                             // label) rather than inventing a new shape — see
@@ -543,65 +692,43 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                             // Counter" mapping for where counterKey comes
                             // from, and MANPOWER_BADGE_PX's own comment for
                             // why this never shows for an unmapped section.
-                            // effectiveCellFor (not a raw row lookup) folds in
-                            // any base crew this counter borrows from another
-                            // (conti <- chinese) — see that function's own
-                            // comment for why reading the raw cell alone
-                            // under-counts a borrowing counter's real
-                            // headcount.
-                            var cell = effectiveCellFor(mpRowsByEvent[ev.id] || {}, counterKey);
-                            var bdParts = (cell.breakdown || []).map(function (b) {
-                              // b.borrowed entries already carry their own
-                              // label (e.g. "2 Chinese snacks crew") — that
-                              // alone tells a Conti-page reader which crew
-                              // this is; "(shared)" just flags it's not
-                              // Conti-exclusive headcount, without repeating
-                              // the lender's name the label already gives.
-                              var txt = breakdownText(b);
-                              return b.borrowed ? txt + " " + PT("(shared)") : txt;
-                            });
-                            // On the LENDING page (e.g. Chinese), nothing in
-                            // its own breakdown otherwise says this same crew
-                            // also covers another counter's work shown on a
-                            // different Day Sheet page — one compact "+Conti"
-                            // item flags that, instead of a longer sentence
-                            // that risks overflowing this single-line badge.
-                            // Gated on THIS function's own cell actually
-                            // having a nonzero base entry (not just on
-                            // lentToCounters being structurally non-empty) —
-                            // a small/base-less function can have its base
-                            // rule return 0 staff (or be unconfigured
-                            // entirely), in which case there's no shared crew
-                            // to flag for THIS function, however the page as
-                            // a whole is set up.
-                            var hasShareableBase = (cell.breakdown || []).some(function (b) { return b.kind === 'base' && (+b.headcount || 0) > 0; });
-                            if (lentToCounters.length && hasShareableBase) bdParts.push("+" + lentToCounters.map(PT).join("/"));
-                            var bd = bdParts.join(", ");
+                            // cell/bd come from badgeInfoFor — the SAME call
+                            // fnEntriesFor already made to cost this badge's
+                            // page-budget, reused here (not recomputed) so
+                            // the text costed and the text rendered can
+                            // never drift apart.
+                            var cell = entry.badgeInfo.cell, bd = entry.badgeInfo.bd;
                             return (
                               <div style={{ display: "flex", border: "1px solid #000", marginBottom: 5 }}>
-                                <div style={{ padding: "2px 8px", borderRight: bd ? "1px solid #000" : "none", textAlign: "center", flexShrink: 0 }}>
+                                <div style={{ padding: "2px 8px", borderRight: bd ? "1px solid #000" : "none", textAlign: "center", flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "center" }}>
                                   <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.15 }}>{cell.total}</div>
                                   <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".3px", color: "#555", textTransform: "uppercase", whiteSpace: "nowrap" }}>{PT(counterMeta.label)}</div>
                                 </div>
                                 {bd && (
-                                  // Forced to a single line (ellipsis, not wrap) —
-                                  // same defensive reasoning as the group-heading
-                                  // timing text below: a wrapped 2nd line here
-                                  // would silently bust MANPOWER_BADGE_PX's fixed
-                                  // per-function cost and reopen this file's own
-                                  // documented "function spills onto an unmarked
-                                  // continuation page" bug. title= keeps the full
-                                  // text available on hover/inspection.
+                                  // WRAPS, with NO visual cap, rather than being
+                                  // forced onto one truncated line (or even a
+                                  // fixed few lines) — a chef reading a PRINTED
+                                  // page can't hover a title= tooltip to recover
+                                  // text that got cut off, so losing ANY of it
+                                  // isn't acceptable (this is the full list of
+                                  // dishes/crew a shared station needs to know
+                                  // about). The page-budget cost this wrapping
+                                  // takes is pre-estimated per function in
+                                  // badgeInfoFor/wrapLineCount above, not guessed
+                                  // as a flat single-line cost, and has no small
+                                  // fixed ceiling either — see MANPOWER_BADGE_*
+                                  // for how.
                                   //
-                                  // overflow/text-overflow/white-space must live on
-                                  // the inner (block) span, not this flex row: a
-                                  // flex container doesn't apply text-overflow to
-                                  // its own overflowing content, so a long badge's
-                                  // text used to render past this box's own border
-                                  // uncontained instead of getting clipped with an
-                                  // ellipsis. Caught live in a Day Sheet PDF.
+                                  // overflow/word-break must live on the inner
+                                  // (block) span, not this flex row: a flex
+                                  // container doesn't apply text-overflow/wrap
+                                  // control to its own overflowing content, so a
+                                  // long badge's text used to render past this
+                                  // box's own border uncontained instead of
+                                  // wrapping onto a new line. Caught live in a
+                                  // Day Sheet PDF.
                                   <div title={bd} style={{ flex: 1, minWidth: 0, padding: "2px 8px", fontSize: 10, color: "#333", display: "flex", alignItems: "center" }}>
-                                    <span style={{ flex: 1, minWidth: 0, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bd}</span>
+                                    <span style={{ flex: 1, minWidth: 0, display: "block", wordBreak: "break-word" }}>{bd}</span>
                                   </div>
                                 )}
                               </div>
