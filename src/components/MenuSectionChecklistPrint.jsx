@@ -8,6 +8,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
+import { dishLabel } from "../data/recipeData.js";
 import { MENU_CATEGORIES } from "../lib/serviceMenuCategories.js";
 import { useMenuSectionCategoryData, buildHeaderInfo } from "../utils/useMenuSectionCategoryData.js";
 
@@ -53,7 +54,15 @@ function HeaderInfoBox({ info, PT }) {
 }
 
 export function MenuSectionChecklistPrint({ event, onClose, lang }) {
-  var PT = function (s) { return T(s, lang || "en"); };
+  // The app chrome (Close/Print, the title bar) follows whichever language
+  // the screen that opened this is already in; the PRINTED page content is a
+  // separate, explicit choice — same reasoning DayDishSheetPrint.jsx's own
+  // printLang gives: the service team may want to hand a Hindi copy to staff
+  // regardless of which language the tablet that opened this print happens
+  // to be set to. Defaults to English, picked per print.
+  var T2 = function (s) { return T(s, lang || "en"); };
+  var [printLang, setPrintLang] = React.useState("en");
+  var PT = function (s) { return T(s, printLang); };
   var { loading, err, byCategory, reminders } = useMenuSectionCategoryData(event);
 
   if (!event) return null;
@@ -62,16 +71,26 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
     <div className="mscp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
       <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .mscp-print-root, .mscp-print-root * { visibility: visible !important; } .mscp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mscp-no-print { display: none !important; } .mscp-page + .mscp-page { page-break-before: always; } }"}</style>
       <div className="mscp-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
-        <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{PT("Menu by Section")} — {event.guest || event.name}</div>
-        <button onClick={onClose} style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>{PT("Close")}</button>
+        <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{T2("Menu by Section")} — {event.guest || event.name}</div>
+        <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden" }}>
+          <button onClick={function () { setPrintLang("en"); }}
+            style={{ padding: "7px 14px", border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "en" ? "#8A70C8" : "#FFFFFF", color: printLang === "en" ? "#fff" : "#374867" }}>
+            English
+          </button>
+          <button onClick={function () { setPrintLang("hi"); }}
+            style={{ padding: "7px 14px", border: "none", borderLeft: "1px solid #E8E3D6", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "hi" ? "#8A70C8" : "#FFFFFF", color: printLang === "hi" ? "#fff" : "#374867" }}>
+            हिंदी
+          </button>
+        </div>
+        <button onClick={onClose} style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>{T2("Close")}</button>
         <button onClick={function () { window.print(); }} disabled={loading || !!err}
           style={{ padding: "8px 16px", borderRadius: 8, background: (loading || err) ? "#C9BEDD" : "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: (loading || err) ? "not-allowed" : "pointer" }}>
-          🖨 {PT("Print")}
+          🖨 {T2("Print")}
         </button>
       </div>
 
-      {loading && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#555", fontStyle: "italic" }}>{PT("Loading…")}</div>}
-      {!loading && err && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#B42318" }}>{PT("Could not load: ")}{err}</div>}
+      {loading && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#555", fontStyle: "italic" }}>{T2("Loading…")}</div>}
+      {!loading && err && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#B42318" }}>{T2("Could not load: ")}{err}</div>}
 
       {/* A category with nothing on the menu AND no standing reminders has
           nothing to print — skip its page entirely rather than hand over a
@@ -83,7 +102,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
           return (byCategory[cat.key] || []).length > 0 || (reminders[cat.key] || []).length > 0;
         });
         if (printable.length === 0) {
-          return <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#777", fontStyle: "italic" }}>{PT("Nothing to print yet — no menu items or reminders for any section.")}</div>;
+          return <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#777", fontStyle: "italic" }}>{T2("Nothing to print yet — no menu items or reminders for any section.")}</div>;
         }
         return printable.map(function (cat) {
           var groups = byCategory[cat.key] || [];
@@ -117,7 +136,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
                           {g.hasTime && <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {g.time}</span>}
                         </div>
                         <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, lineHeight: 1.6 }}>
-                          {g.dishes.map(function (d) { return <li key={d}>{d}</li>; })}
+                          {g.dishes.map(function (d) { return <li key={d}>{dishLabel(d, printLang)}</li>; })}
                         </ul>
                       </div>
                     );
@@ -127,12 +146,23 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
             </div>
 
             <div style={{ border: "1px solid #000", padding: "10px 14px 12px" }}>
-              <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 6 }}>{PT("Keep in mind")}</div>
+              <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("Keep in mind")}</div>
               {rem.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No reminders set for this section yet.")}</div>
               ) : (
-                <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.8 }}>
-                  {rem.map(function (r, i) { return <li key={i}>{"☐"} {r}</li>; })}
+                // 2-column so the right half of the page (otherwise empty
+                // below a short single-column list) is put to use — each
+                // item's own checkbox+text stays whole in one column
+                // (breakInside:avoid) rather than splitting mid-item.
+                <ul style={{ margin: 0, padding: 0, listStyle: "none", columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
+                  {rem.map(function (r, i) {
+                    return (
+                      <li key={i} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", display: "flex", alignItems: "flex-start", gap: 8, fontSize: 16, lineHeight: 1.5, marginBottom: 9 }}>
+                        <span style={{ fontSize: 19, lineHeight: 1, flexShrink: 0 }}>☐</span>
+                        <span>{r}</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
