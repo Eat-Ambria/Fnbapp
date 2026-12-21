@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { topSectionIdFor, computeMenuByCategory } from './serviceMenuCategories.js';
+import { topSectionIdFor, computeMenuByCategory, attachGroupTimings } from './serviceMenuCategories.js';
 
 describe('topSectionIdFor', function () {
   it('returns the section itself when it has no parent', function () {
@@ -123,5 +123,94 @@ describe('computeMenuByCategory', function () {
   it('every one of the 6 fixed categories is always present, even with no data', function () {
     var out = computeMenuByCategory([], {}, {}, {});
     expect(Object.keys(out).sort()).toEqual(['assembly_menu', 'beverages', 'chaat', 'main_course', 'pass_around_snacks', 'pre_dining_live']);
+  });
+});
+
+describe('attachGroupTimings', function () {
+  var groups = [
+    { sectionId: 'galouti', label: 'Galouti Counter', sortOrder: 10, dishes: ['Beetroot Galouti'] },
+    { sectionId: 'kebab', label: 'Kebab Counter', sortOrder: 20, dishes: ['Corn Kebab'] },
+    { sectionId: 'dimsum', label: 'Dimsum Counter', sortOrder: 30, dishes: ['Paneer Momo'] },
+    { sectionId: 'pizza', label: 'Pizza & Garlic Bread', sortOrder: 40, dishes: ['Pizza Section'] },
+    { sectionId: 'south', label: 'South Indian', sortOrder: 50, dishes: ['Tomato Chutney'] },
+  ];
+  function resolverFor(byLabel) {
+    return function (label) { return byLabel[label] || ''; };
+  }
+
+  it('sorts timed groups ascending by start time, earliest first', function () {
+    var out = attachGroupTimings(groups, resolverFor({
+      'Galouti Counter': '7:00 PM', 'Kebab Counter': '6:30 PM', 'Dimsum Counter': '7:30 PM',
+    }));
+    expect(out.map(function (g) { return g.label; })).toEqual([
+      'Kebab Counter', 'Galouti Counter', 'Dimsum Counter', 'Pizza & Garlic Bread', 'South Indian',
+    ]);
+  });
+
+  it('a start-end range sorts by its start time', function () {
+    var out = attachGroupTimings(groups, resolverFor({
+      'South Indian': '6:00 PM\u201311:00 PM', 'Galouti Counter': '7:00 PM',
+    }));
+    expect(out[0].label).toBe('South Indian');
+    expect(out[0].time).toBe('6:00 PM\u201311:00 PM');
+  });
+
+  it('groups with no mapped timing sort after every timed group, keeping their relative sort_order among each other', function () {
+    var out = attachGroupTimings(groups, resolverFor({ 'Galouti Counter': '7:00 PM' }));
+    expect(out.map(function (g) { return g.label; })).toEqual([
+      'Galouti Counter', 'Kebab Counter', 'Dimsum Counter', 'Pizza & Garlic Bread', 'South Indian',
+    ]);
+    expect(out[1].hasTime).toBe(false);
+    expect(out[1].time).toBe('');
+  });
+
+  it('no group has a mapped timing: order is unchanged from input (stable sort)', function () {
+    var out = attachGroupTimings(groups, resolverFor({}));
+    expect(out.map(function (g) { return g.label; })).toEqual(groups.map(function (g) { return g.label; }));
+    expect(out.every(function (g) { return !g.hasTime; })).toBe(true);
+  });
+
+  it('an unparsable time string is treated as no time, never a guessed sort position', function () {
+    var out = attachGroupTimings(groups, resolverFor({ 'Galouti Counter': 'TBD' }));
+    var galouti = out.filter(function (g) { return g.label === 'Galouti Counter'; })[0];
+    expect(galouti.hasTime).toBe(true); // a non-empty string IS shown as the time text...
+    expect(galouti.timeSortMinutes).toBe(null); // ...but never sorted as if it were parseable
+  });
+
+  it('does not mutate the input groups array or its objects', function () {
+    var original = JSON.parse(JSON.stringify(groups));
+    attachGroupTimings(groups, resolverFor({ 'Kebab Counter': '7:00 PM' }));
+    expect(groups).toEqual(original);
+  });
+
+  it('with no resolver, every group comes back with no time, no crash', function () {
+    var out = attachGroupTimings(groups, null);
+    expect(out.every(function (g) { return !g.hasTime && g.time === ''; })).toBe(true);
+  });
+
+  it('a post-midnight group (e.g. windup at 1:00 AM) sorts AFTER a late-evening group, given the function start as an anchor', function () {
+    var out = attachGroupTimings(groups, resolverFor({
+      'Galouti Counter': '7:00 PM', 'Kebab Counter': '11:30 PM', 'Dimsum Counter': '1:00 AM',
+    }), '6:00 PM');
+    expect(out.map(function (g) { return g.label; })).toEqual([
+      'Galouti Counter', 'Kebab Counter', 'Dimsum Counter', 'Pizza & Garlic Bread', 'South Indian',
+    ]);
+    expect(out[2].time).toBe('1:00 AM'); // the displayed label is untouched by the wraparound fix
+  });
+
+  it('without a function-start anchor, a post-midnight time is NOT wrapped (sorts as the earliest clock time, matching pre-anchor behavior)', function () {
+    var out = attachGroupTimings(groups, resolverFor({
+      'Galouti Counter': '7:00 PM', 'Dimsum Counter': '1:00 AM',
+    }));
+    expect(out[0].label).toBe('Dimsum Counter');
+  });
+
+  it('a function starting after midnight (anchor itself post-midnight) does not wrap a same-early-morning group that is still later than the anchor', function () {
+    var out = attachGroupTimings(groups, resolverFor({
+      'Galouti Counter': '1:00 AM', 'Kebab Counter': '2:00 AM',
+    }), '12:30 AM');
+    expect(out.map(function (g) { return g.label; })).toEqual([
+      'Galouti Counter', 'Kebab Counter', 'Dimsum Counter', 'Pizza & Garlic Bread', 'South Indian',
+    ]);
   });
 });

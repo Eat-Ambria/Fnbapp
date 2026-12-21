@@ -7,7 +7,35 @@
 // documents elsewhere in this app).
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase.js";
-import { MENU_CATEGORIES, computeMenuByCategory } from "../lib/serviceMenuCategories.js";
+import { MENU_CATEGORIES, computeMenuByCategory, attachGroupTimings } from "../lib/serviceMenuCategories.js";
+import { TIMING_FIELD_GROUPS, buildSectionTimingLookup, buildSectionParentByChildName, resolveTimingField, formatSectionTiming } from "../lib/sectionTimingMap.js";
+import { subVenueFor, sessionLabelFor } from "./useManpowerPlanData.js";
+
+// Shared by MenuSectionChecklistModal.jsx and MenuSectionChecklistPrint.jsx so
+// the two keep showing the exact same venue/sub-venue/session/pax/"when does
+// this page go live" facts (the two-copies-of-one-fact trap KNOWN_ISSUES.md
+// warns about elsewhere in this app) — each still renders its own cells/JSX,
+// since the on-screen K-themed view and the black-ink print sheet reasonably
+// use different markup for the same values.
+// `groups`: one category's own groups, already timing-sorted by
+// attachGroupTimings — its first entry is the earliest-timed one if any
+// group on this page has a mapped timing at all, so "Live By" always means
+// *this page's* earliest counter, not the function as a whole. Falls back to
+// the function's own start time (labeled "Function") when nothing on this
+// page has a timing mapped — never a guessed time.
+export function buildHeaderInfo(event, groups) {
+  var ev = event || {};
+  var earliest = (groups || [])[0];
+  var hasLiveBy = !!(earliest && earliest.hasTime);
+  return {
+    subVenue: subVenueFor(ev),
+    venue: ev.venue || '',
+    session: sessionLabelFor(ev),
+    pax: ev.pax ? String(ev.pax) : '',
+    liveByLabel: hasLiveBy ? 'Live By' : 'Function',
+    liveByValue: hasLiveBy ? earliest.time : (ev.time || ''),
+  };
+}
 
 export function useMenuSectionCategoryData(event) {
   var [loading, setLoading] = useState(true);
@@ -28,11 +56,19 @@ export function useMenuSectionCategoryData(event) {
     var cancelled = false;
     setLoading(true);
     setErr("");
+    // event_function_plans columns: same TIMING_FIELD_GROUPS-driven column
+    // list KitchenHub.jsx's own Day Sheet timings fetch uses, just scoped to
+    // this one event (Menu by Section is always one function, never a
+    // whole-day sheet) rather than a batch of ids.
+    var timingCols = ["event_id"].concat(TIMING_FIELD_GROUPS.map(function (g) { return g.id; }))
+      .concat(TIMING_FIELD_GROUPS.filter(function (g) { return g.end; }).map(function (g) { return g.end; }));
     Promise.all([
       supabase.from("event_items").select("dish_name").eq("event_id", event.id),
       supabase.from("dish_catalogue_sections").select("id, name, parent_section_id, sort_order"),
       supabase.from("service_menu_category_map").select("section_id, category_key"),
       supabase.from("service_menu_category_checklist").select("category_key, label, sort_order").order("sort_order"),
+      supabase.from("section_timing_map").select("section_label, timing_field"),
+      supabase.from("event_function_plans").select(timingCols.join(",")).eq("event_id", event.id).maybeSingle(),
     ]).then(function (res) {
       if (cancelled) return;
       var firstError = res.map(function (r) { return r && r.error; }).filter(Boolean)[0];
@@ -42,6 +78,13 @@ export function useMenuSectionCategoryData(event) {
       (res[1].data || []).forEach(function (s) { sectionsById[s.id] = s; });
       var categoryMapBySection = {};
       (res[2].data || []).forEach(function (r) { categoryMapBySection[r.section_id] = r.category_key; });
+      var sectionTimingMap = buildSectionTimingLookup(res[4].data);
+      var sectionParentByChildName = buildSectionParentByChildName(sectionsById);
+      var fpRow = res[5].data || null;
+      function resolveTime(label) {
+        var fieldId = resolveTimingField(label, sectionTimingMap, sectionParentByChildName);
+        return fieldId ? formatSectionTiming(fpRow, fieldId) : '';
+      }
 
       var uniqueDishNames = Array.from(new Set(dishNames));
       return supabase.from("dish_section_links").select("dish_name, section_id").in("dish_name", uniqueDishNames.length ? uniqueDishNames : ['']).then(function (linkRes) {
@@ -52,7 +95,10 @@ export function useMenuSectionCategoryData(event) {
           if (!r.dish_name || !r.section_id) return;
           (dishSectionsMap[r.dish_name] = dishSectionsMap[r.dish_name] || []).push({ section_id: r.section_id });
         });
-        setByCategory(computeMenuByCategory(uniqueDishNames, dishSectionsMap, sectionsById, categoryMapBySection));
+        var byCat = computeMenuByCategory(uniqueDishNames, dishSectionsMap, sectionsById, categoryMapBySection);
+        var functionStartTime = fpRow && fpRow.function_start_time;
+        Object.keys(byCat).forEach(function (cat) { byCat[cat] = attachGroupTimings(byCat[cat], resolveTime, functionStartTime); });
+        setByCategory(byCat);
         var rem = {};
         MENU_CATEGORIES.forEach(function (c) { rem[c.key] = []; });
         (res[3].data || []).forEach(function (r) { if (rem[r.category_key]) rem[r.category_key].push(r.label); });

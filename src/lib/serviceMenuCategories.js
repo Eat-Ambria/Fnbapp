@@ -79,3 +79,60 @@ export function computeMenuByCategory(dishNames, dishSectionsMap, sectionsById, 
   });
   return out;
 }
+
+// "7:00 PM" -> 420, minutes since midnight; null for anything unparsable —
+// never a guessed sort position, same "never guess a time" rule
+// sectionTimingMap.js's own formatSectionTiming follows. A start–end range
+// (the en dash "–" formatSectionTiming joins with) sorts by its START time.
+function timeStringToMinutes(t) {
+  var first = String(t || '').split('\u2013')[0];
+  var m = /^\s*(\d{1,2}):(\d{2})\s*([AP]M)\s*$/i.exec(first);
+  if (!m) return null;
+  var h = parseInt(m[1], 10) % 12;
+  if (/pm/i.test(m[3])) h += 12;
+  return h * 60 + parseInt(m[2], 10);
+}
+
+// Attaches a `time`/`hasTime` label to each of one category's groups — via
+// `resolveTime(label) -> "7:00 PM"|"7:00 PM\u201312:00 AM"|''`, which the
+// caller builds from sectionTimingMap.js's resolveTimingField +
+// formatSectionTiming against this one function's own event_function_plans
+// row — and re-sorts the groups so the printed/on-screen page reads in the
+// order counters actually go live: earliest-timed group first; any group
+// with no admin-mapped timing sorts after every timed one, keeping its
+// existing sort_order-based position relative to the other untimed groups
+// (Array#sort is stable, so a `0`-vs-`0`/Infinity-vs-Infinity comparison
+// never reorders two groups that were already in the right relative order).
+// `functionStartTime` (optional, e.g. event_function_plans.function_start_time
+// verbatim, same "7:00 PM" shape) anchors post-midnight wraparound: wedding
+// functions routinely run their windup/jaimala/phera/valet-end counters past
+// midnight (e.g. "01:00 AM"), which — read as a bare clock time — is the
+// SMALLEST minutes-since-midnight value of the night, sorting it first
+// instead of last. Any resolved time earlier in the clock than the
+// function's own start is assumed to be that same post-midnight stretch and
+// bumped a day forward for sorting purposes only (`time`/the displayed label
+// stay exactly as resolved). Omit `functionStartTime` when it isn't known
+// yet (e.g. the Function Plan hasn't been filled in) — no anchor just means
+// no wraparound correction, same as before this existed.
+// Pure — the Supabase/admin-mapping machinery lives in the caller
+// (useMenuSectionCategoryData.js) — so this stays independently testable
+// like every other function in this file.
+export function attachGroupTimings(groups, resolveTime, functionStartTime) {
+  var anchor = functionStartTime ? timeStringToMinutes(functionStartTime) : null;
+  var withTimes = (groups || []).map(function (g) {
+    var time = resolveTime ? (resolveTime(g.label) || '') : '';
+    var mins = time ? timeStringToMinutes(time) : null;
+    if (mins != null && anchor != null && mins < anchor) mins += 24 * 60;
+    return Object.assign({}, g, {
+      time: time,
+      hasTime: !!time,
+      timeSortMinutes: mins,
+    });
+  });
+  withTimes.sort(function (a, b) {
+    var am = a.timeSortMinutes == null ? Infinity : a.timeSortMinutes;
+    var bm = b.timeSortMinutes == null ? Infinity : b.timeSortMinutes;
+    return am - bm;
+  });
+  return withTimes;
+}

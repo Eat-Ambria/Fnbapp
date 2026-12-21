@@ -9,7 +9,48 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { T } from "../data/translations.js";
 import { MENU_CATEGORIES } from "../lib/serviceMenuCategories.js";
-import { useMenuSectionCategoryData } from "../utils/useMenuSectionCategoryData.js";
+import { useMenuSectionCategoryData, buildHeaderInfo } from "../utils/useMenuSectionCategoryData.js";
+
+// events.date is a plain "YYYY-MM-DD" string — formatted the same way
+// DayDishSheetPrint.jsx's own prettyDate does, minus the weekday (this is a
+// small header subtitle, not a full day-sheet date line).
+function prettyDate(d) {
+  try {
+    var dp = String(d).split('-');
+    var dObj = new Date(+dp[0], (+dp[1]) - 1, +dp[2]);
+    return dObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  } catch (e) { return d || ''; }
+}
+
+// The bordered "critical info" header box — same big-bold-value-over-
+// small-caps-label cell treatment FunctionPlanPrintView.jsx and
+// DayDishSheetPrint.jsx already use for the facts a reader must not miss.
+// Sub-Venue gets the most room: on a multi-lawn property it's the costliest
+// thing for a server to get wrong. Any cell whose value is empty (no
+// sub-venue on record, no session on this contract, ...) is dropped rather
+// than printed as "—"/"N/A".
+function HeaderInfoBox({ info, PT }) {
+  var cellsRaw = [
+    { label: "Sub-Venue", value: info.subVenue, wide: true },
+    { label: "Venue", value: info.venue },
+    { label: "Session", value: info.session },
+    { label: "Pax", value: info.pax },
+    { label: info.liveByLabel, value: info.liveByValue },
+  ].filter(function (c) { return c.value; });
+  if (cellsRaw.length === 0) return null;
+  return (
+    <div style={{ border: "2px solid #000", display: "flex", marginBottom: 20 }}>
+      {cellsRaw.map(function (c, i) {
+        return (
+          <div key={c.label} style={{ flex: c.wide ? 1.8 : 1, minWidth: 0, padding: "7px 12px 6px", borderRight: i === cellsRaw.length - 1 ? "none" : "1px solid #000" }}>
+            <div style={{ fontSize: 16, fontWeight: 700, wordBreak: "break-word" }}>{c.value}</div>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: .4, color: "#555", marginTop: 1, textTransform: "uppercase" }}>{PT(c.label)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function MenuSectionChecklistPrint({ event, onClose, lang }) {
   var PT = function (s) { return T(s, lang || "en"); };
@@ -47,27 +88,35 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
         return printable.map(function (cat) {
           var groups = byCategory[cat.key] || [];
           var rem = reminders[cat.key] || [];
+          var info = buildHeaderInfo(event, groups);
           return (
           <div key={cat.key} className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", borderBottom: "2px solid #000", paddingBottom: 8, marginBottom: 16 }}>
-              <div style={{ fontSize: 22, fontWeight: 700 }}>{PT(cat.label)}</div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 14 }}>
+              <div style={{ fontSize: 30, fontWeight: 700 }}>{PT(cat.label)}</div>
               <div style={{ textAlign: "right", fontSize: 11.5, color: "#444" }}>
                 <div style={{ fontWeight: 700 }}>{event.guest || event.name}</div>
-                <div>{event.venue}{event.time ? " · " + event.time : ""}{event.pax ? " · " + event.pax + " " + PT("pax") : ""}</div>
+                <div style={{ marginTop: 2 }}>{event.venue}{event.date ? " · " + prettyDate(event.date) : ""}</div>
               </div>
             </div>
 
+            <HeaderInfoBox info={info} PT={PT} />
+
             <div style={{ marginBottom: 20 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 6 }}>{PT("On the menu")}</div>
+              <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("On the menu")}</div>
               {groups.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("Nothing on this function's menu for this section.")}</div>
               ) : (
-                <div style={{ columnCount: 2, columnGap: 24, WebkitColumnCount: 2, WebkitColumnGap: 24 }}>
+                <div style={{ columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
                   {groups.map(function (g) {
                     return (
-                      <div key={g.sectionId} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", marginBottom: 12 }}>
-                        <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .4, color: "#333", borderBottom: "1px solid #999", paddingBottom: 2, marginBottom: 4 }}>{PT(g.label)}</div>
-                        <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, lineHeight: 1.5 }}>
+                      <div key={g.sectionId} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", marginBottom: 14 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, borderBottom: "1px solid #000", paddingBottom: 3, marginBottom: 6 }}>
+                          <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3 }}>
+                            {PT(g.label)} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {g.dishes.length}</span>
+                          </span>
+                          {g.hasTime && <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0 }}>⏱ {g.time}</span>}
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, lineHeight: 1.6 }}>
                           {g.dishes.map(function (d) { return <li key={d}>{d}</li>; })}
                         </ul>
                       </div>
@@ -77,7 +126,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
               )}
             </div>
 
-            <div>
+            <div style={{ border: "1px solid #000", padding: "10px 14px 12px" }}>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 6 }}>{PT("Keep in mind")}</div>
               {rem.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No reminders set for this section yet.")}</div>
