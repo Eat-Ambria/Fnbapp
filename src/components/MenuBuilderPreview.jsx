@@ -479,19 +479,16 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     dishItems.forEach(function(it){ deptIds[itemDept[it.dish_name]] = true; });
 
     Object.keys(deptIds).forEach(function(deptId){
+      // Left in the catalogue's own sort_order here (what `sections` is
+      // already fetched in) — package order is applied once, globally across
+      // every department, in the `pages` builder below. A section can be
+      // kitchen-ops-pinned to a different department than the one the
+      // package actually places it in during the client's serving flow
+      // (Tea/Coffee are pinned to 'bev' to prep, but a package may seat them
+      // after the desserts) — sorting package order per-department here
+      // would lock it to print next to its prep-department neighbours
+      // instead of its real place in the package's own sequence.
       var deptSections = sections.filter(function(s){ return (s.sales_dept || 'kit') === deptId; });
-      // Package order first: a section the package links prints in the
-      // package's own order; anything the package never linked (an ad-hoc
-      // addition) falls back to the catalogue's own sort_order, which is
-      // what `sections` is already fetched in, so a stable sort leaves
-      // those relative positions untouched.
-      deptSections.sort(function(a, b){
-        var ai = pkgSectionOrder[a.id], bi = pkgSectionOrder[b.id];
-        if (ai != null && bi != null) return ai - bi;
-        if (ai != null) return -1;
-        if (bi != null) return 1;
-        return 0;
-      });
       var validSectionIds = {};
       deptSections.forEach(function(s){ validSectionIds[s.id] = true; });
 
@@ -522,13 +519,16 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     });
 
     return byDept;
-  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap, pkgSectionOrder]);
+  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap]);
 
-  // The printed menu is read in eating order (drinks, then food), which is NOT
-  // the same as SALES_DEPTS' own order (Kitchen first there, since that's the
-  // department most often being edited) — the two lists serve different jobs
-  // and were never meant to match. Sections WITHIN a department still print in
-  // their sort_order (unaffected here — see sectionGroupsByDept above).
+  // Fallback traversal/grouping order only — real print order is decided
+  // globally by the package's own section order in the `pages` builder below
+  // (a package-linked section can freely cross a department boundary, e.g.
+  // Tea seated after desserts despite being prepped by Beverages). This list
+  // only still matters for sections the package never linked (an ad-hoc
+  // catalogue addition) and for the "Extras" bucket, which fall back to
+  // eating order (drinks, then food) rather than SALES_DEPTS' own order
+  // (Kitchen first there, since that's the department most often edited).
   var PRINT_DEPT_ORDER = ['bev', 'kit', 'bak', 'frt'];
   var deptSections = useMemo(function(){
     var list = SALES_DEPTS.filter(function(d){
@@ -549,13 +549,52 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   var totalItems = (dishItems || []).length;
 
   // ── V89: one entry per section ──
-  // The printed menu has no notion of departments; it is a run of sections.
-  // Section routing is still what produces them, so the dept order above
-  // decides the order they appear in. packSheets (below) is what turns these
-  // into actual sheets — several small consecutive sections in one dept may
-  // end up sharing a single sheet (Phase 3).
+  // The printed menu has no notion of departments; it is a run of sections,
+  // read in the package's own serving order (pkgSectionOrder) wherever the
+  // package links a section — department only still decides the order among
+  // whatever the package never linked (see the final sort below). packSheets
+  // (below) is what turns these into actual sheets — several small
+  // consecutive sections in one department may end up sharing a single sheet
+  // (Phase 3); a department change (package order can freely cross
+  // departments, e.g. Tea seated after desserts despite being prepped by
+  // Beverages) always starts a new one.
   var pages = useMemo(function(){
-    var out = [];
+    var raw = [];
+
+    // Built dept-by-dept first (this order is the fallback for anything the
+    // package never linked — see the sort below).
+    deptSections.forEach(function(d){
+      var groups = sectionGroupsByDept[d.id];
+      if (groups && groups.length) {
+        groups.forEach(function(g){
+          raw.push({ key: d.id + ':' + g.id, title: g.name || d.name, image: g.image, items: g.items, deptId: d.id, pkgIdx: pkgSectionOrder[g.id] });
+        });
+        return;
+      }
+      // No section routing for this dept yet — fall back to the category
+      // buckets so the dept still prints rather than silently vanishing.
+      (byDeptByCat[d.id] || []).forEach(function(c){
+        raw.push({ key: d.id + ':cat:' + c.id, title: c.name, image: null, items: c.items, deptId: d.id, pkgIdx: undefined });
+      });
+    });
+
+    // Global reorder: every section the package links prints in the
+    // package's own serving-order sequence, ahead of anything it doesn't
+    // (an ad-hoc catalogue addition, or the "Extras" bucket) — mirrors
+    // sortWithin's identical dish-level rule above, one level up. A stable
+    // sort leaves the department-grouped fallback order above untouched for
+    // ties (both unlinked), so an ad-hoc section still prints with its own
+    // department's run rather than at a random point in the document. This
+    // has to happen BEFORE the alt-group dedup below, not after — dedup
+    // keeps whichever occurrence comes first in print order, which is only
+    // true once `raw` is actually in print order.
+    raw.sort(function(a, b){
+      var ai = a.pkgIdx, bi = b.pkgIdx;
+      if (ai != null && bi != null) return ai - bi;
+      if (ai != null) return -1;
+      if (bi != null) return 1;
+      return 0;
+    });
 
     // Two dishes sharing an alt_group are shown as one joined "X / Y" line
     // (see altGroupLabel above) — collapse them to a single entry here, once,
@@ -564,14 +603,14 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     // rather than the render loop re-deriving and re-hiding duplicates every
     // time (that used to live in SectionPage itself).
     //
-    // `seen` lives OUTSIDE finalize() — shared across every section/dept, not
-    // reset per call — because the two alternates don't have to land in the
-    // same section's own item list: one can have a real catalogue section_id
-    // while the other is orphaned (and now prints under the "Extras" bucket
-    // below), so deduping within just one finalize() call would miss that
-    // pair and print both. Sections are finalized in print order, so the
-    // first occurrence of a shared label (wherever it prints) is the one
-    // that's kept.
+    // `seen` lives outside the loop — shared across every section/dept, not
+    // reset per section — because the two alternates don't have to land in
+    // the same section's own item list: one can have a real catalogue
+    // section_id while the other is orphaned (and now prints under the
+    // "Extras" bucket), so deduping within just one section would miss that
+    // pair and print both. `raw` is already in final print order (sorted
+    // above), so the first occurrence of a shared label is the one that's
+    // kept.
     var seenAltGroupLabel = {};
     function dedupeAltGroups(items) {
       var result = [];
@@ -586,38 +625,22 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       return result;
     }
 
-    function finalize(key, title, image, items, deptId) {
-      var deduped = dedupeAltGroups(items);
+    return raw.map(function(r){
+      var deduped = dedupeAltGroups(r.items);
       var descLens = deduped.map(function(it){
         var meta = salesMeta[it.dish_name];
         return (meta && meta.sales_description) ? meta.sales_description.length : 0;
       });
-      out.push({
-        key: key, title: title, items: deduped, deptId: deptId,
+      return {
+        key: r.key, title: r.title, items: deduped, deptId: r.deptId, pkgIdx: r.pkgIdx,
         weight: sectionWeight(descLens),
         photo: resolveSectionPhoto({
-          name: title, image: image || null, items: deduped,
-          dishImageMap: dishImageMap, deptId: deptId, base: BASE,
+          name: r.title, image: r.image || null, items: deduped,
+          dishImageMap: dishImageMap, deptId: r.deptId, base: BASE,
         }),
-      });
-    }
-
-    deptSections.forEach(function(d){
-      var groups = sectionGroupsByDept[d.id];
-      if (groups && groups.length) {
-        groups.forEach(function(g){
-          finalize(d.id + ':' + g.id, g.name || d.name, g.image, g.items, d.id);
-        });
-        return;
-      }
-      // No section routing for this dept yet — fall back to the category
-      // buckets so the dept still prints rather than silently vanishing.
-      (byDeptByCat[d.id] || []).forEach(function(c){
-        finalize(d.id + ':cat:' + c.id, c.name, null, c.items, d.id);
-      });
+      };
     });
-    return out;
-  }, [deptSections, sectionGroupsByDept, byDeptByCat, altGroupLabel, salesMeta, dishImageMap]);
+  }, [deptSections, sectionGroupsByDept, byDeptByCat, altGroupLabel, salesMeta, dishImageMap, pkgSectionOrder]);
 
   // ── Phase 3: group small consecutive same-department sections onto a
   // shared sheet, so a run of 1-2-dish sections stops inflating page count.
