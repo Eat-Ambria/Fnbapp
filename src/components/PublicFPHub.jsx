@@ -24,6 +24,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { T } from '../data/translations.js';
 import { K, type } from '../utils/theme.js';
 import { Icon } from './Icons.jsx';
+import { KStableLabel } from './KitchenUI.jsx';
 import { supabase } from '../lib/supabase.js';
 import { safeArr, TODAY, TOMORROW, localDateStr } from '../utils/helpers.js';
 import { EventMenuBuilderView } from './EventMenuBuilderView.jsx';
@@ -316,7 +317,7 @@ export function PublicFPHub({ lang = "en" }) {
               <Icon name="calendarDays" size={19} strokeWidth={1.8} />
             </span>
             <div style={{ ...type.sectionHead, fontSize: 24, fontWeight: 700, color: K.hdrTitle, letterSpacing: "-0.4px", marginRight: 6 }}>
-              {T2(MO_N[calMo])} {calYr}
+              <KStableLabel labels={MO_N.map(function(m){ return T2(m) + " " + calYr; })}>{T2(MO_N[calMo])} {calYr}</KStableLabel>
             </div>
             <button onClick={prevMo} aria-label={T2("Previous month")}
               style={{ width: 34, height: 34, borderRadius: 999, border: "1px solid " + K.cardWarmLine, background: "#FFFFFF", cursor: "pointer", color: K.textBody, display: "flex", alignItems: "center", justifyContent: "center" }}>

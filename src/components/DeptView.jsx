@@ -25,7 +25,7 @@ import { SERVICE_MANPOWER_ROLES, SERVICE_MANPOWER_PROFILES, resolveServiceManpow
 import { K, tone } from '../utils/theme.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { venueTone } from '../data/venuePalette.js';
-import { KPanel, KPill, KBanner, Icon } from './KitchenUI.jsx';
+import { KPanel, KPill, KBanner, Icon, KStableLabel } from './KitchenUI.jsx';
 import { MenuSectionChecklistModal } from './MenuSectionChecklistModal.jsx';
 import { MenuSectionChecklistPrint } from './MenuSectionChecklistPrint.jsx';
 
@@ -249,7 +249,7 @@ function ServiceKCalendar({selDate, onSelectDate, events, T2}) {
     <div style={{backgroundColor:K.cardWarm,border:`1px solid ${K.cardWarmLine}`,borderRadius:K.rXl,overflow:"hidden",boxShadow:K.shadowCard}}>
       <div style={{display:"flex",alignItems:"center",gap:isMobile?6:10,padding:isMobile?"14px 14px 12px":"18px 22px 16px",flexWrap:"wrap"}}>
         <div style={{fontFamily:K.fontDisplay,fontSize:isMobile?22:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:isMobile?4:8}}>
-          {calView==="week" ? wkTitle : `${T2(CAL_MONTHS[viewMo])} ${viewYr}`}
+          {calView==="week" ? wkTitle : <KStableLabel labels={CAL_MONTHS.map(m=>`${T2(m)} ${viewYr}`)}>{`${T2(CAL_MONTHS[viewMo])} ${viewYr}`}</KStableLabel>}
         </div>
         <button onClick={calView==="week"?wkPrev:prevMo} className="kh-calnav" aria-label={T2("Previous")} style={navBtn}><Icon name="chevronL" size={15} strokeWidth={2.1}/></button>
         <button onClick={calView==="week"?wkNext:nextMo} className="kh-calnav" aria-label={T2("Next")} style={navBtn}><Icon name="chevronR" size={15} strokeWidth={2.1}/></button>

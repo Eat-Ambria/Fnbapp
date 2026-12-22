@@ -2025,3 +2025,11 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   its phone styling lives in DishMappingModal scoped to `.dm-panel.is-sheet` so the
   picker's other screens are untouched. Merge/Rename dialog restyled on ALL sizes
   (same handlers/copy) - the only intended laptop change.
+
+- 2026-12-22 Month-calendar headers: prev/next/Today jumped sideways on every month
+  switch because the title's width followed the month name. New KStableLabel
+  (KitchenUI.jsx) stacks all 12 "<Month> <year>" labels invisibly in one grid cell
+  under the live one, so the title is always as wide as the longest label in the
+  current language (+ tabular-nums for the year). Used in Dashboard, KitchenHub
+  Planning + Analytics, ClosingView, DeptView, PublicFPHub (month view only; week
+  titles untouched). Measured: old 12 distinct button positions over 12 months, new 1.

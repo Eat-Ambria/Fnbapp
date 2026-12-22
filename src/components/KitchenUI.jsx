@@ -496,4 +496,24 @@ function KSheet({ phone, onClose, media = null, title, sub = null, right = null,
   );
 }
 
-export { Icon, KTabs, KButton, KPanel, KStat, KPill, KProgress, KBanner, KContextBar, KColHead, KModal, KToast, ModalWatermark, KSheet };
+// ── KStableLabel ──────────────────────────────────────────────────────────
+// A label whose width never changes as its text changes - e.g. a calendar's
+// "May 2027" / "September 2027" title, so the prev / next / Today buttons
+// beside it stop jumping left and right on every month switch. Every
+// possible label is stacked invisibly in the same grid cell (so the cell is
+// as wide as the longest one, in whatever language/font is on screen) and
+// the live label sits on top. Can still shrink with ellipsis when its parent
+// is narrower (phone headers set min-width:0 on the title).
+function KStableLabel({ labels, children, align }) {
+  var cell = { gridArea: "1 / 1", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textAlign: align || "left" };
+  return (
+    <span style={{ display: "inline-grid", gridTemplateColumns: "minmax(0, auto)", maxWidth: "100%", verticalAlign: "bottom", fontVariantNumeric: "lining-nums tabular-nums" }}>
+      {(labels || []).map(function (l, i) {
+        return <span key={i} aria-hidden="true" style={{ ...cell, visibility: "hidden" }}>{l}</span>;
+      })}
+      <span style={cell}>{children}</span>
+    </span>
+  );
+}
+
+export { Icon, KTabs, KButton, KPanel, KStat, KPill, KProgress, KBanner, KContextBar, KColHead, KModal, KToast, ModalWatermark, KSheet, KStableLabel };

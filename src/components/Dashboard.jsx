@@ -6,7 +6,7 @@ import { T } from '../data/translations.js';
 import { TODAY, TOMORROW, DAY_AFTER, TODAY_LABEL, CUR_YEAR, relDate, safeArr, safePct } from '../utils/helpers.js';
 import { Avatar, DonutChart, Card, Btn, Chip } from './SharedUI.jsx';
 import { K, type } from '../utils/theme.js';
-import { Icon, KToast, ModalWatermark } from './KitchenUI.jsx';
+import { Icon, KToast, ModalWatermark, KStableLabel } from './KitchenUI.jsx';
 import { ripple } from '../utils/ripple.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { MenuEditor } from './MenuEditor.jsx';
@@ -1802,7 +1802,7 @@ function Dashboard({events,setEvents,kitchenTracking,setKitchenTracking,lang="en
             <div style={{...type.sectionHead,fontSize:isMobile?22:27,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:isMobile?0:8,
               ...(isMobile?{flex:"1 1 0",minWidth:118,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",order:0,
                 fontVariantNumeric:"lining-nums"}:null)}} title={calView==="week"?wkTitle:undefined}>
-              {calView==="week" ? (isMobile?wkTitleShort:wkTitle) : `${T2(MO_FULL[calMo])} ${calYr}`}
+              {calView==="week" ? (isMobile?wkTitleShort:wkTitle) : <KStableLabel labels={MO_FULL.map(m=>`${T2(m)} ${calYr}`)}>{`${T2(MO_FULL[calMo])} ${calYr}`}</KStableLabel>}
             </div>
             <button onClick={calView==="week"?wkPrev:calPrev} className="kh-calnav kh-tapmin" aria-label={T2("Previous")} style={isMobile?{...navBtn,order:1}:navBtn}>
               <Icon name="chevronL" size={15} strokeWidth={2.1}/>

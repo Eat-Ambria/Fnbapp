@@ -22,7 +22,7 @@ import { Avatar, Card, Btn, Chip, STag, SelfieCapture, SectionHeader } from './S
 import { K, type, tone } from '../utils/theme.js';
 import { catMeta, ingredientEmoji } from '../data/ingredientIcons.js';
 import { ripple } from '../utils/ripple.js';
-import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark, KSheet } from './KitchenUI.jsx';
+import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark, KSheet, KStableLabel } from './KitchenUI.jsx';
 import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from './EventDayTab.jsx';
 import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
@@ -7025,7 +7025,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       <Icon name="calendarDays" size={19} strokeWidth={1.8} />
                     </span>
                     <div className="kh-plcal-t" style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
-                      {T2(MO_FULL[planCalMo])} {planCalYr}
+                      <KStableLabel labels={MO_FULL.map(m=>T2(m)+" "+planCalYr)}>{T2(MO_FULL[planCalMo])} {planCalYr}</KStableLabel>
                     </div>
                     <button onClick={prevMo} className="kh-calnav kh-tapmin kh-plcal-prev" aria-label={T2("Previous month")}
                       style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
@@ -8325,7 +8325,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                         <Icon name="chevronL" size={15} strokeWidth={2.1}/>
                       </button>
                       <div className="kh-ancal-t" style={{...type.sectionHead,fontSize:21,color:K.hdrTitle,minWidth:168,textAlign:"center"}}>
-                        {T2(MO_N[calMo])} {calYr}
+                        <KStableLabel align="center" labels={MO_N.map(m=>T2(m)+" "+calYr)}>{T2(MO_N[calMo])} {calYr}</KStableLabel>
                       </div>
                       <button onClick={nextMo} className="kh-calnav kh-tapmin kh-ancal-next" aria-label={T2("Next month")}
                         style={{width:32,height:32,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",

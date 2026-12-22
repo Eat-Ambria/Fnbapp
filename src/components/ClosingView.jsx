@@ -16,6 +16,7 @@ import { Card } from './SharedUI.jsx';
 import { K, type, tone } from '../utils/theme.js';
 import { ripple } from '../utils/ripple.js';
 import { Icon } from './Icons.jsx';
+import { KStableLabel } from './KitchenUI.jsx';
 
 // Venue tint for the calendar's event chips + the event-list rail — same
 // small lookup KitchenHub.jsx/FunctionPlansHub.jsx each keep their own copy
@@ -309,7 +310,7 @@ function ClosingView({ events, lang="en", currentUser=null }) {
                 <Icon name="calendarDays" size={19} strokeWidth={1.8} />
               </span>
               <div style={{...type.sectionHead,fontSize:28,fontWeight:700,color:K.hdrTitle,letterSpacing:"-0.4px",marginRight:6}}>
-                {T2(MO_N[closeCalMo])} {closeCalYr}
+                <KStableLabel labels={MO_N.map(m=>T2(m)+" "+closeCalYr)}>{T2(MO_N[closeCalMo])} {closeCalYr}</KStableLabel>
               </div>
               <button onClick={prevMo} className="kh-calnav kh-tapmin" aria-label={T2("Previous month")}
                 style={{width:34,height:34,borderRadius:999,border:`1px solid ${K.cardWarmLine}`,background:"#FFFFFF",
