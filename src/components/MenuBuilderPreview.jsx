@@ -10,7 +10,7 @@ import { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { T } from '../data/translations.js';
 import { getCatIdForDish, RECIPE_DB, getAllDishes } from '../data/recipeData.js';
-import { getAltGroupOverride } from '../data/menuPackages.js';
+import { getAltGroupOverride, MENU_PACKAGE_SECTIONS } from '../data/menuPackages.js';
 import { SALES_DEPTS, ITEM_HAVING_DEPTS, DEFAULT_DEPT, pinnedDeptForDish } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
@@ -297,6 +297,30 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     // eslint-disable-next-line
   }, [pkgName, pkgVer]);
 
+  // catalogue_section_id → its index in the package's OWN section order
+  // (MenuPackagesView.jsx — a package's `sections` array, drag-reordered by
+  // Ambria per package; each top-level entry's own `subsections` array nests
+  // its children right under it, visited immediately after their parent in
+  // traversal order below). Mirrors sortWithin's own dish-level pattern below
+  // (a package-pinned dish prints before the rest, in the package's own
+  // order) one level up, at the SECTION level: a section the package
+  // explicitly links prints in the package's order, ahead of the catalogue's
+  // own sort_order, which only still decides the order among sections the
+  // package never linked (ad-hoc additions).
+  var pkgSectionOrder = useMemo(function(){
+    var order = {};
+    var i = 0;
+    var pkgSecs = (pkgName && MENU_PACKAGE_SECTIONS[pkgName]) || [];
+    pkgSecs.forEach(function(s){
+      if (s.catalogue_section_id && !(s.catalogue_section_id in order)) order[s.catalogue_section_id] = i++;
+      (s.subsections || []).forEach(function(sub){
+        if (sub.catalogue_section_id && !(sub.catalogue_section_id in order)) order[sub.catalogue_section_id] = i++;
+      });
+    });
+    return order;
+    // eslint-disable-next-line
+  }, [pkgName, pkgVer]);
+
   // ── Group items by (dept, category) ──
   var byDeptByCat = useMemo(function(){
     var deptMap = {};
@@ -389,7 +413,14 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   // A section belongs to the dept given by its sales_dept override (or 'kit' default).
   // A dish's effective dept = section override (if section-assigned) or dish meta sales_dept.
   // Extras bucket collects: (a) items whose effective dept matches but section_id is unset
-  // /orphaned, (b) phantoms (dish_name not in catalogue). Rendered unlabeled per V72 lock.
+  // /orphaned, (b) phantoms (dish_name not in catalogue), (c) real-but-wrong-dept-for-this-
+  // bucket items — most commonly ice cream/tea/coffee, which pinnedDeptForDish always
+  // routes to 'bev' for kitchen-prep purposes (salesConfig.js) even though their own
+  // catalogue section (e.g. "Ice Cream Parlour") lives under 'kit'. Titled "Extras" —
+  // same label useMenuItemGrouping.js's own extras bucket uses for the live Items tab —
+  // rather than left blank: a blank name used to fall back to the bare department label
+  // ("Beverage"), which read as a second, confusing "Beverage" section full of ice cream
+  // on the client-facing print.
   var sectionGroupsByDept = useMemo(function(){
     var byDept = {};
     if (!sections || sections.length === 0 || !dishItems || dishItems.length === 0) return byDept;
@@ -449,6 +480,18 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
 
     Object.keys(deptIds).forEach(function(deptId){
       var deptSections = sections.filter(function(s){ return (s.sales_dept || 'kit') === deptId; });
+      // Package order first: a section the package links prints in the
+      // package's own order; anything the package never linked (an ad-hoc
+      // addition) falls back to the catalogue's own sort_order, which is
+      // what `sections` is already fetched in, so a stable sort leaves
+      // those relative positions untouched.
+      deptSections.sort(function(a, b){
+        var ai = pkgSectionOrder[a.id], bi = pkgSectionOrder[b.id];
+        if (ai != null && bi != null) return ai - bi;
+        if (ai != null) return -1;
+        if (bi != null) return 1;
+        return 0;
+      });
       var validSectionIds = {};
       deptSections.forEach(function(s){ validSectionIds[s.id] = true; });
 
@@ -473,13 +516,13 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
         out.push({ id: s.id, name: s.name, icon: iconFor(s), image: s.image_url || null, items: sortWithin(list, s.id) });
       });
       if (extras.length > 0) {
-        out.push({ id: '__extras__', name: '', icon: '', items: sortWithin(extras) });
+        out.push({ id: '__extras__', name: T2('Extras'), icon: '✨', items: sortWithin(extras) });
       }
       if (out.length > 0) byDept[deptId] = out;
     });
 
     return byDept;
-  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap]);
+  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap, pkgSectionOrder]);
 
   // The printed menu is read in eating order (drinks, then food), which is NOT
   // the same as SALES_DEPTS' own order (Kitchen first there, since that's the
@@ -520,14 +563,23 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     // Phase 3's sheet grouping, below) reflect what's actually printed,
     // rather than the render loop re-deriving and re-hiding duplicates every
     // time (that used to live in SectionPage itself).
+    //
+    // `seen` lives OUTSIDE finalize() — shared across every section/dept, not
+    // reset per call — because the two alternates don't have to land in the
+    // same section's own item list: one can have a real catalogue section_id
+    // while the other is orphaned (and now prints under the "Extras" bucket
+    // below), so deduping within just one finalize() call would miss that
+    // pair and print both. Sections are finalized in print order, so the
+    // first occurrence of a shared label (wherever it prints) is the one
+    // that's kept.
+    var seenAltGroupLabel = {};
     function dedupeAltGroups(items) {
-      var seen = {};
       var result = [];
       items.forEach(function(it){
         var label = altGroupLabel[it.dish_name];
         if (label) {
-          if (seen[label]) return;
-          seen[label] = true;
+          if (seenAltGroupLabel[label]) return;
+          seenAltGroupLabel[label] = true;
         }
         result.push(it);
       });
