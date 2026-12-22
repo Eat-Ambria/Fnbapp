@@ -2521,6 +2521,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         dishItems={dishItems}
         salesMeta={salesMeta}
         templateInfo={templateInfo}
+        placements={placements}
         onClose={function(){ setShowPreview(false); }}
         lang={lang}
         currentUser={currentUser}

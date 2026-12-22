@@ -173,6 +173,17 @@ const MENU_CSS = `
    sitting them under the heading puts all the space in one block at the foot,
    where the sprig is, and that reads as margin. */
 .amb-list.is-sparse { justify-content: flex-start; padding-top: 6%; gap: 5%; }
+/* A section whose own weight estimate still undershoots its real printed
+   height (e.g. several long dish NAMES, which dishWeight only estimates
+   from description length — menuCardLayout.js's own documented gap) can run
+   past the panel's available height even alone. Centred (the base rule
+   above), that overflow bleeds up AND down symmetrically, so the first
+   dish visibly collides with the heading above it rather than just running
+   off the bottom edge the way an ordinary long page does. Caught live on a
+   real 500-pax event's own Assembly Menu section (42 dishes, several with
+   long names) once placements started correctly counting every dish
+   actually placed there. */
+.amb-list.is-overfull { justify-content: flex-start; }
 /* A sheet grouping several small sections (Phase 3's packSheets) renders each
    as its own smaller block instead of the single full-size heading above —
    top-aligned as a stack, never centred, since centring several blocks as one
@@ -255,7 +266,7 @@ const MENU_CSS = `
 }
 `;
 
-export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInfo, onClose, lang = "en", currentUser = null }) {
+export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInfo, placements, onClose, lang = "en", currentUser = null }) {
   var T2 = function(s){ return T(s, lang); };
   var [markingSent, setMarkingSent] = useState(false);
   var [sentJust, setSentJust]       = useState(false);
@@ -411,16 +422,29 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   // ── V73: section groups for any dept ──
   // { deptId: [ { id, name, icon, items }, ..., { id: '__extras__', ..., items } ] }
   // A section belongs to the dept given by its sales_dept override (or 'kit' default).
-  // A dish's effective dept = section override (if section-assigned) or dish meta sales_dept.
-  // Extras bucket collects: (a) items whose effective dept matches but section_id is unset
-  // /orphaned, (b) phantoms (dish_name not in catalogue), (c) real-but-wrong-dept-for-this-
-  // bucket items — most commonly ice cream/tea/coffee, which pinnedDeptForDish always
-  // routes to 'bev' for kitchen-prep purposes (salesConfig.js) even though their own
-  // catalogue section (e.g. "Ice Cream Parlour") lives under 'kit'. Titled "Extras" —
-  // same label useMenuItemGrouping.js's own extras bucket uses for the live Items tab —
-  // rather than left blank: a blank name used to fall back to the bare department label
-  // ("Beverage"), which read as a second, confusing "Beverage" section full of ice cream
-  // on the client-facing print.
+  //
+  // Booked Functions (Events) pass real `placements` (event_item_placements
+  // rows) — the SAME source of truth the live Items tab's own
+  // groupedByPlacements (useMenuItemGrouping.js) reads. A dish there is
+  // genuinely "in this section" only if a placement row says so; zero
+  // placements means Extras, full stop — never a silent fallback to the
+  // dish's single static catalogue section_id. Before this, the Preview
+  // ignored placements entirely and always used that static section_id, so
+  // a dish selected (e.g. as an add-on) but never explicitly placed — which
+  // the Items tab correctly shows as unchecked in its own catalogue section
+  // and only checked under Extras — still printed under its catalogue
+  // section here, disagreeing with what Ambria staff saw as "selected"
+  // there (reported live: an event's own Items tab showed only one Mineral
+  // Water size as included, but the Preview printed both). A dish CAN carry
+  // 2+ placements (print once per placement, e.g. a dish split between a
+  // Kitchen-side section and a Beverages one — see eventItems.js's own
+  // isKitchenTrackedDept comment for the same real example).
+  //
+  // Proposals never carry placements (menuItemOps.js: "Proposals never
+  // calls these, no Proposal config sets placementsTable") — `placements`
+  // stays undefined there, and this falls back to the previous behavior
+  // exactly: the dish's static catalogue section_id, or Extras when unset/
+  // orphaned/phantom.
   var sectionGroupsByDept = useMemo(function(){
     var byDept = {};
     if (!sections || sections.length === 0 || !dishItems || dishItems.length === 0) return byDept;
@@ -464,21 +488,78 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       return pinned.concat(rest);
     }
 
-    // Compute effective dept per item once
-    var itemDept = {};
+    var sectionById = {};
+    sections.forEach(function(s){ sectionById[s.id] = s; });
+
+    // (deptId + '|' + sectionId-or-'__extras__') -> items[], built from
+    // whichever source below actually governs "which section is this dish
+    // in" for this caller.
+    var bucketItems = {};
+    var bucketMeta = {};
+    function addToBucket(deptId, sectionId, it) {
+      var key = deptId + '|' + (sectionId || '__extras__');
+      if (!bucketItems[key]) { bucketItems[key] = []; bucketMeta[key] = { deptId: deptId, sectionId: sectionId || null }; }
+      bucketItems[key].push(it);
+    }
+
+    var placementsProvided = Array.isArray(placements);
+    var placementIdsByDish = {};
+    if (placementsProvided) {
+      placements.forEach(function(p){
+        if (!p || !p.dish_name || !p.catalogue_section_id) return;
+        (placementIdsByDish[p.dish_name] = placementIdsByDish[p.dish_name] || []).push(p.catalogue_section_id);
+      });
+    }
+
     dishItems.forEach(function(it){
+      var meta = salesMeta[it.dish_name];
+      var fallbackDept = pinnedDeptForDish(it.dish_name) || (meta && meta.sales_dept) || DEFAULT_DEPT;
+
+      if (placementsProvided) {
+        var placedIds = placementIdsByDish[it.dish_name];
+        if (placedIds && placedIds.length > 0) {
+          placedIds.forEach(function(sid){
+            var sec = sectionById[sid];
+            if (!sec) { addToBucket(fallbackDept, null, it); return; } // orphaned placement — treat as unplaced
+            var secDept = sec.sales_dept || 'kit';
+            var pinned = pinnedDeptForDish(it.dish_name);
+            if (pinned && pinned !== secDept) {
+              // The dish's prep-pinned dept (e.g. Tea/Coffee/Ice Cream forced
+              // to 'bev') differs from the section's OWN dept — that section
+              // is never iterated under the pinned dept below (deptSections
+              // filters sections by their own sales_dept), so bucketing under
+              // (pinned, sid) would silently drop the dish. Print it under
+              // the pinned dept's Extras instead rather than losing it.
+              addToBucket(pinned, null, it);
+            } else {
+              addToBucket(secDept, sid, it);
+            }
+          });
+        } else {
+          addToBucket(fallbackDept, null, it);
+        }
+        return;
+      }
+
+      // No placements concept for this caller (Proposals) — the dish's
+      // single static catalogue section_id, unchanged from before.
       var map = dishSectionMap[it.dish_name];
       var sid = map ? map.section_id : null;
       var override = sid ? sectionSalesDeptMap[sid] : null;
-      var meta = salesMeta[it.dish_name];
-      itemDept[it.dish_name] = pinnedDeptForDish(it.dish_name) || override || (meta && meta.sales_dept) || DEFAULT_DEPT;
+      var dept = pinnedDeptForDish(it.dish_name) || override || fallbackDept;
+      addToBucket(dept, sid, it);
     });
 
-    // For each dept, bucket into sections + extras
-    var deptIds = {};
-    dishItems.forEach(function(it){ deptIds[itemDept[it.dish_name]] = true; });
+    // Fan the (dept|section) buckets back out into byDept's own shape —
+    // one entry per real catalogue section with items, plus Extras.
+    var byDeptSectionIds = {};
+    Object.keys(bucketMeta).forEach(function(key){
+      var m = bucketMeta[key];
+      (byDeptSectionIds[m.deptId] = byDeptSectionIds[m.deptId] || {})[m.sectionId || '__extras__'] = bucketItems[key];
+    });
 
-    Object.keys(deptIds).forEach(function(deptId){
+    Object.keys(byDeptSectionIds).forEach(function(deptId){
+      var bySection = byDeptSectionIds[deptId];
       // Left in the catalogue's own sort_order here (what `sections` is
       // already fetched in) — package order is applied once, globally across
       // every department, in the `pages` builder below. A section can be
@@ -489,37 +570,22 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       // would lock it to print next to its prep-department neighbours
       // instead of its real place in the package's own sequence.
       var deptSections = sections.filter(function(s){ return (s.sales_dept || 'kit') === deptId; });
-      var validSectionIds = {};
-      deptSections.forEach(function(s){ validSectionIds[s.id] = true; });
-
-      var bySection = {};
-      var extras = [];
-      dishItems.forEach(function(it){
-        if (itemDept[it.dish_name] !== deptId) return;
-        var map = dishSectionMap[it.dish_name];
-        var sid = map ? map.section_id : null;
-        if (sid && validSectionIds[sid]) {
-          if (!bySection[sid]) bySection[sid] = [];
-          bySection[sid].push(it);
-        } else {
-          extras.push(it);
-        }
-      });
 
       var out = [];
       deptSections.forEach(function(s){
-        var list = bySection[s.id] || [];
-        if (list.length === 0) return;
+        var list = bySection[s.id];
+        if (!list || list.length === 0) return;
         out.push({ id: s.id, name: s.name, icon: iconFor(s), image: s.image_url || null, items: sortWithin(list, s.id) });
       });
-      if (extras.length > 0) {
-        out.push({ id: '__extras__', name: T2('Extras'), icon: '✨', items: sortWithin(extras) });
+      var extrasList = bySection['__extras__'];
+      if (extrasList && extrasList.length > 0) {
+        out.push({ id: '__extras__', name: T2('Extras'), icon: '✨', items: sortWithin(extrasList) });
       }
       if (out.length > 0) byDept[deptId] = out;
     });
 
     return byDept;
-  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap]);
+  }, [sections, dishItems, salesMeta, templateInfo, dishSectionMap, sectionSalesDeptMap, placements]);
 
   // Fallback traversal/grouping order only — real print order is decided
   // globally by the package's own section order in the `pages` builder below
@@ -617,8 +683,14 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       items.forEach(function(it){
         var label = altGroupLabel[it.dish_name];
         if (label) {
-          if (seenAltGroupLabel[label]) return;
-          seenAltGroupLabel[label] = true;
+          var seenDish = seenAltGroupLabel[label];
+          // Only an actual ALTERNATE (a different dish sharing this label)
+          // gets collapsed into the first occurrence's joined line. The same
+          // dish can legitimately appear twice here when it has 2+ real
+          // placements (multi-department dishes) — that's not an alt-group
+          // collision, so it must still print under each of its own sections.
+          if (seenDish) { if (seenDish !== it.dish_name) return; }
+          else { seenAltGroupLabel[label] = it.dish_name; }
         }
         result.push(it);
       });
@@ -821,6 +893,16 @@ function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, T2 }) {
   var sparse = singleBlock
     ? blocks[0].items.length <= 4
     : sheet.weight < SHEET_CAPACITY * 0.4;
+  // Only the single-block case still centers its list at all (a grouped
+  // sheet's blocks already top-align, see .amb-blocks above) — so only that
+  // case can run into the centered-overflow collision .is-overfull exists
+  // to prevent.
+  // The threshold sits below capacity, not at it: dishWeight only estimates
+  // from description length, not dish NAME length (menuCardLayout.js's own
+  // documented gap), so a section can be ~15% taller in print than its own
+  // weight says — confirmed live on this real event's Assembly Menu section
+  // (weight 23.2 of a 24 capacity, i.e. "fits"; actually overflowed ~15%).
+  var overfull = singleBlock && sheet.weight > SHEET_CAPACITY * 0.9;
 
   function renderDish(it) {
     var label = altGroupLabel[it.dish_name];
@@ -841,7 +923,7 @@ function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, T2 }) {
           <h2 className="amb-title">{blocks[0].title}</h2>
           {diet && <div className="amb-sub">{diet}</div>}
           <span className="amb-rule" aria-hidden="true" />
-          <div className={"amb-list" + (sparse ? " is-sparse" : "")}>
+          <div className={"amb-list" + (sparse ? " is-sparse" : "") + (overfull ? " is-overfull" : "")}>
             {blocks[0].items.map(renderDish)}
           </div>
         </>
