@@ -284,11 +284,18 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   }, []);
 
   // Dishes sharing a non-empty alt_group tag are alternatives of each other
-  // (e.g. a Dish X / Dish Y choice inside Main Course) — this client-facing
-  // preview shows them joined even once the event's actual Function Plan has
-  // resolved to just one, since the point here is "what the package offers",
-  // not "what this specific client picked" (that's the FP's job). A lone tag
-  // (nobody else shares it) isn't a real choice group, so it's left alone.
+  // (e.g. a Dish X / Dish Y choice inside Main Course). For Proposals (no
+  // placements — there's no "this client picked" yet) this preview shows
+  // them joined, since the point there is "what the package offers". For a
+  // real booked event (placements provided), placements already say exactly
+  // which alternate was actually selected — joining the label there printed
+  // the UNselected alternate's name right alongside a dish the client never
+  // chose (confirmed live: a Halwa Factory section joined "Gajar ka Halwa /
+  // Moong Dal Halwa" even though only Gajar ka Halwa had been placed), so
+  // this gating is applied at render/dedup time via `placementsProvided`
+  // below rather than here. A lone tag (nobody else shares it) isn't a real
+  // choice group, so it's left alone either way.
+  var placementsProvided = Array.isArray(placements);
   var pkgName = (templateInfo && templateInfo.name) || '';
   var altGroupLabel = useMemo(function(){
     var byGroup = {};
@@ -502,7 +509,6 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       bucketItems[key].push(it);
     }
 
-    var placementsProvided = Array.isArray(placements);
     var placementIdsByDish = {};
     if (placementsProvided) {
       placements.forEach(function(p){
@@ -521,19 +527,18 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
           placedIds.forEach(function(sid){
             var sec = sectionById[sid];
             if (!sec) { addToBucket(fallbackDept, null, it); return; } // orphaned placement — treat as unplaced
-            var secDept = sec.sales_dept || 'kit';
-            var pinned = pinnedDeptForDish(it.dish_name);
-            if (pinned && pinned !== secDept) {
-              // The dish's prep-pinned dept (e.g. Tea/Coffee/Ice Cream forced
-              // to 'bev') differs from the section's OWN dept — that section
-              // is never iterated under the pinned dept below (deptSections
-              // filters sections by their own sales_dept), so bucketing under
-              // (pinned, sid) would silently drop the dish. Print it under
-              // the pinned dept's Extras instead rather than losing it.
-              addToBucket(pinned, null, it);
-            } else {
-              addToBucket(secDept, sid, it);
-            }
+            // Bucket under the SECTION's own dept, never the dish's
+            // kitchen-prep pinned dept (pinnedDeptForDish) — that pin exists
+            // to route kitchen-tracking (e.g. ice cream/tea/coffee always
+            // prepped by Beverages) and has nothing to do with which printed
+            // section a placed dish belongs to. deptSections below filters
+            // sections by their own sales_dept, so bucketing a placed dish
+            // under any other dept would exclude it from that dept's real
+            // sections and misfile it into the wrong dept's Extras instead
+            // of its own named section (confirmed live: Ice Cream Parlour
+            // dishes, pinned to 'bev', printed under a "bev" Extras heading
+            // instead of their own "Ice Cream Parlour" section).
+            addToBucket(sec.sales_dept || 'kit', sid, it);
           });
         } else {
           addToBucket(fallbackDept, null, it);
@@ -542,12 +547,22 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       }
 
       // No placements concept for this caller (Proposals) — the dish's
-      // single static catalogue section_id, unchanged from before.
+      // single static catalogue section_id, same as before, but bucketed
+      // under the section's OWN dept (see the placements branch above for
+      // why pinnedDeptForDish must not govern this — same bug, same fix,
+      // applied here too so both callers agree on what dept a dish prints
+      // under instead of only fixing it for Booked Functions).
       var map = dishSectionMap[it.dish_name];
       var sid = map ? map.section_id : null;
-      var override = sid ? sectionSalesDeptMap[sid] : null;
-      var dept = pinnedDeptForDish(it.dish_name) || override || fallbackDept;
-      addToBucket(dept, sid, it);
+      // A stale/deleted catalogue section (sid set, but no longer a real
+      // row in `sections`) must fall back to Extras same as the placements
+      // branch's own orphan guard above — otherwise it's bucketed under a
+      // section id deptSections will never match, silently dropping the dish.
+      if (sid && sectionById[sid]) {
+        addToBucket(sectionSalesDeptMap[sid] || 'kit', sid, it);
+      } else {
+        addToBucket(fallbackDept, null, it);
+      }
     });
 
     // Fan the (dept|section) buckets back out into byDept's own shape —
@@ -596,10 +611,41 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
   // eating order (drinks, then food) rather than SALES_DEPTS' own order
   // (Kitchen first there, since that's the department most often edited).
   var PRINT_DEPT_ORDER = ['bev', 'kit', 'bak', 'frt'];
+
+  // byDeptByCat (above) computes each dish's dept independently via
+  // pinnedDeptForDish-first, same as sectionGroupsByDept used to before the
+  // dept-resolution fix — the two can now disagree (a dish's own section
+  // dept, used by sectionGroupsByDept, vs. its kitchen-prep pin, still used
+  // by byDeptByCat), so a dish genuinely routed to a real section under dept
+  // X can ALSO still show up in byDeptByCat's dept Y. Without this guard,
+  // whenever dept Y ends up with no sectionGroupsByDept content of its own
+  // (every Y-pinned dish resolved elsewhere), `pages` below falls back to
+  // byDeptByCat[Y] wholesale and reprints that same dish a second time under
+  // a generic category heading — confirmed live: Ice Cream Parlour dishes
+  // (pinned to 'bev', section's own dept 'kit') printed once correctly under
+  // "Ice Cream Parlour" AND again under a 'bev' category fallback once no
+  // other bev-pinned dish was left unplaced to keep sectionGroupsByDept['bev']
+  // non-empty. Collect every dish sectionGroupsByDept already placed
+  // somewhere, so byDeptByCat's fallback only ever covers what's genuinely
+  // unrouted.
+  var routedDishNames = useMemo(function(){
+    var set = {};
+    Object.keys(sectionGroupsByDept).forEach(function(deptId){
+      (sectionGroupsByDept[deptId] || []).forEach(function(sec){
+        (sec.items || []).forEach(function(it){ set[it.dish_name] = true; });
+      });
+    });
+    return set;
+  }, [sectionGroupsByDept]);
+
+  function unroutedCatItems(cat) {
+    return cat.items.filter(function(it){ return !routedDishNames[it.dish_name]; });
+  }
+
   var deptSections = useMemo(function(){
     var list = SALES_DEPTS.filter(function(d){
       if (ITEM_HAVING_DEPTS.indexOf(d.id) < 0) return false;
-      var hasCat = byDeptByCat[d.id] && byDeptByCat[d.id].length > 0;
+      var hasCat = byDeptByCat[d.id] && byDeptByCat[d.id].some(function(c){ return unroutedCatItems(c).length > 0; });
       var hasSec = sectionGroupsByDept[d.id] && sectionGroupsByDept[d.id].length > 0;
       return hasCat || hasSec;
     });
@@ -610,7 +656,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     });
     return list;
   // eslint-disable-next-line
-  }, [byDeptByCat, sectionGroupsByDept]);
+  }, [byDeptByCat, sectionGroupsByDept, routedDishNames]);
 
   var totalItems = (dishItems || []).length;
 
@@ -639,8 +685,13 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       }
       // No section routing for this dept yet — fall back to the category
       // buckets so the dept still prints rather than silently vanishing.
+      // Excludes anything sectionGroupsByDept already routed to a real
+      // section elsewhere (see routedDishNames above) — otherwise that dish
+      // prints twice, once under its real section and again here.
       (byDeptByCat[d.id] || []).forEach(function(c){
-        raw.push({ key: d.id + ':cat:' + c.id, title: c.name, image: null, items: c.items, deptId: d.id, pkgIdx: undefined });
+        var items = unroutedCatItems(c);
+        if (!items.length) return;
+        raw.push({ key: d.id + ':cat:' + c.id, title: c.name, image: null, items: items, deptId: d.id, pkgIdx: undefined });
       });
     });
 
@@ -667,7 +718,12 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     // so both the printed row count and each section's weight (used for
     // Phase 3's sheet grouping, below) reflect what's actually printed,
     // rather than the render loop re-deriving and re-hiding duplicates every
-    // time (that used to live in SectionPage itself).
+    // time (that used to live in SectionPage itself). Only for Proposals
+    // (no placements) — a real booked event's dishItems only ever contains
+    // what was actually selected, so an unchosen alternate was never in
+    // `raw` to begin with, and if BOTH alternates genuinely got placed for
+    // this event, that's a real double-selection that should print as two
+    // separate rows, not collapse into one joined "offering" line.
     //
     // `seen` lives outside the loop — shared across every section/dept, not
     // reset per section — because the two alternates don't have to land in
@@ -679,6 +735,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     // kept.
     var seenAltGroupLabel = {};
     function dedupeAltGroups(items) {
+      if (placementsProvided) return items;
       var result = [];
       items.forEach(function(it){
         var label = altGroupLabel[it.dish_name];
@@ -712,7 +769,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
         }),
       };
     });
-  }, [deptSections, sectionGroupsByDept, byDeptByCat, altGroupLabel, salesMeta, dishImageMap, pkgSectionOrder]);
+  }, [deptSections, sectionGroupsByDept, byDeptByCat, routedDishNames, altGroupLabel, salesMeta, dishImageMap, pkgSectionOrder, placementsProvided]);
 
   // ── Phase 3: group small consecutive same-department sections onto a
   // shared sheet, so a run of 1-2-dish sections stops inflating page count.
@@ -818,7 +875,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
           {sheets.map(function(sh, i){
             return (
               <Sheet key={sh.key}>
-                <SectionPage sheet={sh} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} T2={T2} />
+                <SectionPage sheet={sh} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} placementsProvided={placementsProvided} T2={T2} />
               </Sheet>
             );
           })}
@@ -882,17 +939,20 @@ function BackCover() {
   );
 }
 
-function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, T2 }) {
+function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, placementsProvided, T2 }) {
   var blocks = sheet.blocks;
   var singleBlock = blocks.length === 1;
   var photo = sheet.photo ? sheet.photo.src : null;
-  // A lone section judges "sparse" (earns the foot medallion) by its own item
-  // count, same as always; a sheet grouping several small sections instead
-  // judges by how much of the panel their combined weight actually fills —
-  // several 1-2 dish blocks together can still leave real empty space.
-  var sparse = singleBlock
-    ? blocks[0].items.length <= 4
-    : sheet.weight < SHEET_CAPACITY * 0.4;
+  // "Sparse" (earns the foot medallion + top-aligned list) judges by how
+  // much of the panel the section's own weight actually fills, same test for
+  // a lone section as for a sheet grouping several small ones — a raw item
+  // count used to govern the lone-section case instead, but that missed a
+  // section with several items that are each still short (no description,
+  // short dish names): e.g. a 5-cocktail Mocktails section weighs only ~7.2
+  // of a 24 capacity (clearly sparse), but 5 > 4 failed the old count-based
+  // test, so it centered instead and left a large blank gap above the list
+  // on a real event's printed menu.
+  var sparse = sheet.weight < SHEET_CAPACITY * 0.4;
   // Only the single-block case still centers its list at all (a grouped
   // sheet's blocks already top-align, see .amb-blocks above) — so only that
   // case can run into the centered-overflow collision .is-overfull exists
@@ -905,7 +965,11 @@ function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, T2 }) {
   var overfull = singleBlock && sheet.weight > SHEET_CAPACITY * 0.9;
 
   function renderDish(it) {
-    var label = altGroupLabel[it.dish_name];
+    // A real booked event (placements provided) only ever prints a dish it
+    // actually selected — the joined "X / Y" alt-group label is a Proposals-
+    // only concept ("what the package offers", before anything's chosen),
+    // so a placed event always shows the dish's own real name instead.
+    var label = placementsProvided ? null : altGroupLabel[it.dish_name];
     var meta = salesMeta[it.dish_name];
     var desc = (meta && meta.sales_description) || "";
     return (
