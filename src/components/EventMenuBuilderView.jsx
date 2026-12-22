@@ -2596,14 +2596,21 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           </div>
         </div>
         <div style={{ display: "flex", gap: 4 }}>
-          <button onClick={function(){ setActiveSubTab('items'); }}
-            style={{ padding: "8px 14px", borderRadius: 8, background: activeSubTab === 'items' ? C.wine : C.surface, border: "1px solid " + (activeSubTab === 'items' ? C.wine : C.border), color: activeSubTab === 'items' ? "#fff" : C.text, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-            🍛 {T2("Items")}
-          </button>
-          <button onClick={function(){ setActiveSubTab('fp'); }}
-            style={{ padding: "8px 14px", borderRadius: 8, background: activeSubTab === 'fp' ? C.wine : C.surface, border: "1px solid " + (activeSubTab === 'fp' ? C.wine : C.border), color: activeSubTab === 'fp' ? "#fff" : C.text, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-            📋 {T2("FP")}
-          </button>
+          {/* A single contextual nav button instead of an Items/FP toggle pair
+              — the toggle used to show the CURRENT tab's own button too,
+              which was a dead click. This always points at the other tab, so
+              the row stays 2 buttons wide in both tabs instead of reshuffling. */}
+          {activeSubTab === 'items' ? (
+            <button onClick={function(){ setActiveSubTab('fp'); }}
+              style={{ padding: "8px 14px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              📋 {T2("View FP")}
+            </button>
+          ) : (
+            <button onClick={function(){ setActiveSubTab('items'); }}
+              style={{ padding: "8px 14px", borderRadius: 8, background: C.surface, border: "1px solid " + C.border, color: C.text, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+              🍛 {T2("View Items")}
+            </button>
+          )}
           <button onClick={function(){ setShowPreview(true); }} disabled={dishItems.length === 0}
             title={dishItems.length === 0 ? T2("Add items first before previewing") : T2("Open a printable/PDF menu preview")}
             style={{ padding: "8px 14px", borderRadius: 8, background: C.wine, border: "1px solid " + C.wine, color: "#fff", fontSize: 13, fontWeight: 700, cursor: dishItems.length === 0 ? "not-allowed" : "pointer", opacity: dishItems.length === 0 ? 0.5 : 1 }}>

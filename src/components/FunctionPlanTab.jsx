@@ -463,9 +463,13 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
           {/* Lock freezes editing while the team is still drafting, with no
               Kitchen notification. Mark Final sends it (locking it first if
               it isn't already) — the one action that actually pings Kitchen,
-              so drafting back and forth under Lock never spams them. */}
-          {!locked && <KButton variant="ghost" icon="lock" onClick={onRequestLock}>{T2("Lock")}</KButton>}
-          {!sentToKitchen && <KButton variant="accent" icon="lock" onClick={onRequestMarkFinal}>{T2("Mark Final")}</KButton>}
+              so drafting back and forth under Lock never spams them.
+              These two buttons stay in the same two slots in every state —
+              Lock just relabels itself to Unlock in place, and Mark Final
+              greys out once already sent rather than disappearing — so the
+              row never gains or loses buttons as a function gets locked. */}
+          <KButton variant="ghost" icon="lock" onClick={locked ? onRequestUnlock : onRequestLock}>{locked ? T2("Unlock to edit") : T2("Lock")}</KButton>
+          <KButton variant="accent" icon="lock" disabled={sentToKitchen} title={sentToKitchen ? T2("Already sent to Kitchen") : undefined} onClick={onRequestMarkFinal}>{T2("Mark Final")}</KButton>
         </div>
       </div>
 
@@ -510,16 +514,15 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
         document.body
       )}
 
+      {/* Status-only now — Mark Final/Unlock live permanently in the toolbar
+          above instead of being duplicated here, so this banner appearing
+          or disappearing never moves a button. */}
       {locked && (
-        <KBanner toneName="brand" icon="lock" style={{ marginBottom: 16 }}
+        <KBanner toneName="idle" icon="lock" style={{ marginBottom: 16 }}
           title={sentToKitchen ? T2("Locked — sent to Kitchen") : T2("Locked — not yet sent to Kitchen")}
           sub={sentToKitchen
             ? ((fp && fp.sent_to_kitchen_by ? (fp.sent_to_kitchen_by + ' · ') : '') + (fp && fp.sent_to_kitchen_at ? new Date(fp.sent_to_kitchen_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''))
-            : ((fp && fp.locked_by ? (fp.locked_by + ' · ') : '') + (fp && fp.locked_at ? new Date(fp.locked_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''))}
-          right={<div style={{ display: "flex", gap: 8 }}>
-            {!sentToKitchen && <KButton variant="accent" icon="lock" onClick={onRequestMarkFinal}>{T2("Mark Final")}</KButton>}
-            <KButton variant="ghost" icon="lock" onClick={onRequestUnlock}>{T2("Unlock to edit")}</KButton>
-          </div>} />
+            : ((fp && fp.locked_by ? (fp.locked_by + ' · ') : '') + (fp && fp.locked_at ? new Date(fp.locked_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''))} />
       )}
 
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", pointerEvents: locked ? "none" : "auto", opacity: locked ? 0.55 : 1 }}>
