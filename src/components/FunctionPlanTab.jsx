@@ -555,8 +555,8 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
         {/* ── Food and Kitchen Notes (was "Guest Preference", moved out of
             Food Preference per user request) ── */}
         <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food and Kitchen Notes")}>
-          <FPTextArea label={T2("Guest Preference")} rows={3}
-            placeholder={T2("e.g. mostly non-veg, 2 Jain plates, no beef/pork…")}
+          <FPTextArea rows={3}
+            placeholder={T2("e.g. mostly non-veg, 2 Jain plates…")}
             value={val('guest_preference')} onChange={function(v){ onChangeField('guest_preference', v); }} onBlur={function(){ commitText('guest_preference'); }} />
         </Panel>
 
@@ -967,7 +967,7 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
 function FPTextArea({ label, placeholder, value, onChange, onBlur, rows }) {
   return (
     <div>
-      <FieldLabel>{label}</FieldLabel>
+      {label && <FieldLabel>{label}</FieldLabel>}
       <textarea value={value} placeholder={placeholder}
         onChange={function(e){ onChange(e.target.value); }}
         onBlur={onBlur}
