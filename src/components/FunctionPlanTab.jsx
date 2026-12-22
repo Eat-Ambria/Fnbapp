@@ -252,17 +252,28 @@ function PillGroup({ options, value, onSelect, style, t }) {
 var inputStyle = { fontFamily: "inherit", fontSize: 13.5, color: K.text, border: "1px solid " + K.line, borderRadius: K.rSm, background: K.surfaceAlt, padding: "9px 11px", outline: "none" };
 
 // Shared renderer for both split Timings panels (Food Service Timings in the
-// Kitchen column, Event Timings in the Service column) — same row/grid
-// layout the old single flat Timings panel used, just fed a shorter groups
-// list and its own title/badge colour.
+// Kitchen column, Event Timings in the Service column) — same 2-col grid the
+// old single flat Timings panel used, just fed a shorter groups list and its
+// own title/badge colour.
+//
+// A start/end range (two TimeInput12 pills plus a dash) is wider than a
+// single time, so it always spans the full row (gridColumn: "1 / -1") rather
+// than sharing a column with another field — the original flat Timings list
+// instead hand-ordered ranges into a fixed left slot to dodge this, but that
+// only worked because the one combined list always had enough single-time
+// fields to pair against every range; split into two shorter lists neither
+// one reliably does (Food Service Timings alone has 3 ranges and 1 single),
+// so a range sharing a column here would overflow the card's right edge.
+// "row dense" backfills any half-row gap a span leaves with a later single,
+// instead of leaving empty space.
 function TimingsPanel({ T2, icon, badgeBg, badgeColor, title, groups, val, onSaveField }) {
   return (
     <Panel icon={icon} badgeBg={badgeBg} badgeColor={badgeColor} title={title}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 28px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gridAutoFlow: "row dense", gap: "2px 28px" }}>
         {groups.map(function(g, i){
-          var isLastRow = i >= groups.length - (groups.length % 2 === 0 ? 2 : 1);
+          var isLast = i === groups.length - 1;
           return (
-            <div key={g.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: isLastRow ? "none" : "1px solid " + K.lineSoft }}>
+            <div key={g.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: isLast ? "none" : "1px solid " + K.lineSoft, gridColumn: g.end ? "1 / -1" : undefined }}>
               <label style={{ fontSize: 12.5, fontWeight: 600, color: K.textBody }}>{T2(g.label)}</label>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <TimeInput12 value={val(g.start)} onCommit={function(v){ onSaveField(g.start, v); }} />
