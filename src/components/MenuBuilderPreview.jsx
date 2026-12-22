@@ -14,6 +14,7 @@ import { getAltGroupOverride } from '../data/menuPackages.js';
 import { SALES_DEPTS, ITEM_HAVING_DEPTS, DEFAULT_DEPT, pinnedDeptForDish } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
+import { resolveSectionPhoto } from '../lib/menuCardLayout.js';
 import { K } from '../utils/theme.js';
 import { Icon } from './KitchenUI.jsx';
 
@@ -42,40 +43,13 @@ const ART = {
   logoDark:  BASE + "ambria-logo.webp",
 };
 
-// Section name → section photograph. The catalogue's sections are created by
-// the sales team and change per package, so they cannot be enumerated here;
-// matching on what the section is called is what lets a new one still get a
-// picture. An unmatched section falls through to the tinted panel.
-//
-// The names on the left are the ones the printed menu actually uses — they were
-// read out of the PDF's own text layer, not invented — with the generic words a
-// sales user is likely to type kept alongside them. Order matters: the first
-// match wins, so the specific names sit above the generic ones.
-const SECTION_ART = [
-  [/chatoori|chaat|golgapp|tikki/,                      "chaat"],
-  [/snack\s*soiree|tandoor|kebab|seekh|grill|snack/,    "tandoor"],
-  [/epicurean|chinese|asian|wok|noodle|momo|sushi/,     "asian"],
-  [/mocktail/,                                          "mocktails"],
-  [/pour\s*atelier|infusion\s*lounge|tea|coffee/,       "atelier"],
-  [/shake|beverage|juice|drink/,                        "beverages"],
-  [/international\s*main/,                              "international"],
-  // Above maincourse on purpose: "bread" appears in both, and a section called
-  // Accompaniments should take its own picture rather than the mains one.
-  [/accompaniment|bread|roti|naan|raita|chutney|papad|pickle/, "accompaniments"],
-  [/signature\s*main|main|curry|dal|paneer|biryani|rice|bread/, "maincourse"],
-  [/botanical|salad|souperie|soup|starter/,             "salads"],
-  [/dessert|sweet|mithai|halwa|ice/,                    "desserts"],
-  [/assembly|thera|live|counter|station/,               "live"],
-];
+// Section→photo matching (SECTION_ART, resolveSectionPhoto) lives in
+// src/lib/menuCardLayout.js — pure logic, unit tested there.
+
 // The cover follows the guest's diet, which is the difference a guest actually
 // notices; the tier is already set in full across the cover in the script face.
 function coverPhoto(diet) {
   return BASE + "menu/" + (diet === 'veg' ? "cover-veg" : "cover-nonveg") + ".webp";
-}
-function sectionPhoto(name) {
-  const hay = String(name || "").toLowerCase();
-  for (const [re, slug] of SECTION_ART) if (re.test(hay)) return BASE + "menu/" + slug + ".webp";
-  return null;
 }
 
 // ── Ornament ──────────────────────────────────────────────────────────────
@@ -382,6 +356,17 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     return m;
   }, []);
 
+  // Dish → its own photo (dishes_master.image_url), when one's been set —
+  // the last resort resolveSectionPhoto tries before falling back to a
+  // generic department photo (see src/lib/menuCardLayout.js).
+  var dishImageMap = useMemo(function(){
+    var m = {};
+    (getAllDishes ? getAllDishes({ includeInactive: true }) : []).forEach(function(d){
+      if (d.image_url) m[d.dish_name] = d.image_url;
+    });
+    return m;
+  }, []);
+
   // ── V73: section groups for any dept ──
   // { deptId: [ { id, name, icon, items }, ..., { id: '__extras__', ..., items } ] }
   // A section belongs to the dept given by its sales_dept override (or 'kit' default).
@@ -513,14 +498,14 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
       var groups = sectionGroupsByDept[d.id];
       if (groups && groups.length) {
         groups.forEach(function(g){
-          out.push({ key: d.id + ':' + g.id, title: g.name || d.name, image: g.image || null, items: g.items });
+          out.push({ key: d.id + ':' + g.id, title: g.name || d.name, image: g.image || null, items: g.items, deptId: d.id });
         });
         return;
       }
       // No section routing for this dept yet — fall back to the category
       // buckets so the dept still prints rather than silently vanishing.
       (byDeptByCat[d.id] || []).forEach(function(c){
-        out.push({ key: d.id + ':cat:' + c.id, title: c.name, items: c.items });
+        out.push({ key: d.id + ':cat:' + c.id, title: c.name, items: c.items, deptId: d.id });
       });
     });
     return out;
@@ -623,7 +608,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
           {pages.map(function(pg, i){
             return (
               <Sheet key={pg.key}>
-                <SectionPage page={pg} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} T2={T2} />
+                <SectionPage page={pg} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} dishImageMap={dishImageMap} T2={T2} />
               </Sheet>
             );
           })}
@@ -687,10 +672,15 @@ function BackCover() {
   );
 }
 
-function SectionPage({ page, diet, flip, salesMeta, altGroupLabel, T2 }) {
-  // An uploaded photograph wins. The name matching below it is the fallback
-  // for sections nobody has given one to yet.
-  var photo = page.image || sectionPhoto(page.title);
+function SectionPage({ page, diet, flip, salesMeta, altGroupLabel, dishImageMap, T2 }) {
+  // Full fallback chain (uploaded photo -> name match -> dish-name vote ->
+  // a dish's own photo -> a generic department photo) — see
+  // src/lib/menuCardLayout.js. Only "none" (no deptId fallback either)
+  // still falls through to the tinted "PHOTOGRAPH" placeholder below.
+  var photo = resolveSectionPhoto({
+    name: page.title, image: page.image, items: page.items,
+    dishImageMap: dishImageMap, deptId: page.deptId, base: BASE,
+  }).src;
   var sparse = page.items.length <= 4;
   var panel = (
     <div className={"amb-panel" + (sparse ? " is-sparse" : "")}>
