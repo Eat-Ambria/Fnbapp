@@ -2033,3 +2033,26 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   current language (+ tabular-nums for the year). Used in Dashboard, KitchenHub
   Planning + Analytics, ClosingView, DeptView, PublicFPHub (month view only; week
   titles untouched). Measured: old 12 distinct button positions over 12 months, new 1.
+
+- 2026-12-22 Menu Preview PDF, Phase 3 (page-count inflation): a real 228-item/
+  55-section menu printed 55 full A4 sheets even though 12 sections had exactly 1
+  dish. New `packSheets()` (src/lib/menuCardLayout.js) groups *consecutive* small
+  sections in the *same department* onto one shared sheet (never reorders, never
+  splits a section, a department change always starts a new sheet); a section
+  weight estimate (header + per-dish rows, +1 row per ~42 description chars) picks
+  which sections are "small" vs a `BIG_SECTION_FRACTION`-sized section that always
+  stays alone. `MenuBuilderPreview.jsx`'s `SectionPage` renders a sheet's `blocks`
+  array — one block renders exactly like the old single-section page; several
+  render as smaller stacked sub-sections sharing one photo (the group's most
+  specific `resolveSectionPhoto` tier wins, ties by heaviest block). Cut the real
+  test event from 55 pages to ~20. TRAP hit live: a percentage `gap` (e.g. `2.6%`)
+  on a flex child whose OWN height is auto/content-sized (not the fixed-height
+  case `.amb-list`'s original single-block styling relies on) is an indefinite-size
+  corner of the flex spec — it visibly compressed one dense list and overlapped the
+  next block's heading, with zero `scrollHeight > clientHeight` to show for it
+  at the parent level. Fixed by using a `cqw`-based gap (width-based, unaffected by
+  the element's own indefinite height) instead of a percentage wherever the element
+  doesn't have a definite height. `SHEET_CAPACITY` is a live-calibrated estimate,
+  not a precise bound — the weight model doesn't account for a wrapped dish NAME
+  (only wrapped descriptions), so leave it some margin rather than tuning it to the
+  exact edge of zero overflow on one sample event.

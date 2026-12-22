@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { sectionNameSlug, dishVoteSlug, resolveSectionPhoto } from './menuCardLayout.js';
+import {
+  sectionNameSlug, dishVoteSlug, resolveSectionPhoto,
+  dishWeight, sectionWeight, isBigSection, packSheets, SHEET_CAPACITY,
+} from './menuCardLayout.js';
 
 describe('sectionNameSlug — real section names from a live 228-item menu', function () {
   // Table captured from an actual Playwright run against a real booked event
@@ -168,5 +171,123 @@ describe('resolveSectionPhoto — full fallback chain', function () {
   it('respects a custom base path', function () {
     var r = resolveSectionPhoto({ name: 'Mocktails', items: [], deptId: 'bev', base: '/Fnbapp/' });
     expect(r).toEqual({ src: '/Fnbapp/menu/mocktails.webp', tier: 'name' });
+  });
+});
+
+describe('dishWeight / sectionWeight', function () {
+  it('a dish with no description weighs one row', function () {
+    expect(dishWeight(0)).toBe(1);
+    expect(dishWeight(null)).toBe(1);
+  });
+
+  it('a description adds one row per ~42 characters', function () {
+    expect(dishWeight(42)).toBe(2);
+    expect(dishWeight(43)).toBe(3);
+    expect(dishWeight(84)).toBe(3);
+  });
+
+  it('section weight is the header plus every dish weight', function () {
+    expect(sectionWeight([0, 0])).toBeCloseTo(2.2 + 1 + 1);
+  });
+
+  it('an empty section is just the header weight', function () {
+    expect(sectionWeight([])).toBeCloseTo(2.2);
+    expect(sectionWeight(undefined)).toBeCloseTo(2.2);
+  });
+
+  it('an alt-group merge (fewer printed rows) lowers the section weight', function () {
+    // Two alternative dishes already collapsed to one printed line upstream
+    // (see MenuBuilderPreview.jsx's dedupeAltGroups) weigh less than if both
+    // had been counted separately — this is why the merge has to happen
+    // before weight is computed, not after.
+    var unmerged = sectionWeight([0, 0, 0]);
+    var merged = sectionWeight([0, 0]);
+    expect(merged).toBeLessThan(unmerged);
+  });
+});
+
+describe('isBigSection', function () {
+  it('flags a section at/above the big-section threshold', function () {
+    expect(isBigSection(27 * 0.55, 27)).toBe(true);
+    expect(isBigSection(27 * 0.55 - 0.01, 27)).toBe(false);
+  });
+
+  it('defaults to SHEET_CAPACITY when none is given', function () {
+    expect(isBigSection(SHEET_CAPACITY * 0.55)).toBe(true);
+  });
+});
+
+describe('packSheets', function () {
+  function page(key, deptId, weight, photoTier) {
+    return {
+      key: key, title: key, deptId: deptId, weight: weight,
+      items: [{ dish_name: key }],
+      photo: photoTier ? { src: key + '.webp', tier: photoTier } : null,
+    };
+  }
+
+  it('groups consecutive small sections in the same department onto one sheet', function () {
+    var sheets = packSheets([page('a', 'kit', 5), page('b', 'kit', 5), page('c', 'kit', 5)], { capacity: 27 });
+    expect(sheets.length).toBe(1);
+    expect(sheets[0].blocks.map(function (b) { return b.key; })).toEqual(['a', 'b', 'c']);
+  });
+
+  it('never groups across a department boundary', function () {
+    var sheets = packSheets([page('a', 'bev', 5), page('b', 'kit', 5)], { capacity: 27 });
+    expect(sheets.length).toBe(2);
+  });
+
+  it('never exceeds capacity', function () {
+    var sheets = packSheets([page('a', 'kit', 20), page('b', 'kit', 20)], { capacity: 27 });
+    expect(sheets.length).toBe(2);
+  });
+
+  it('a big section always stays alone, even next to small ones', function () {
+    var sheets = packSheets([page('a', 'kit', 16), page('b', 'kit', 2), page('c', 'kit', 2)], { capacity: 27 });
+    expect(sheets.length).toBe(2);
+    expect(sheets[0].blocks.length).toBe(1);
+    expect(sheets[1].blocks.map(function (b) { return b.key; })).toEqual(['b', 'c']);
+  });
+
+  it('caps a shared sheet at maxBlocksPerSheet', function () {
+    var pages = [page('a', 'kit', 1), page('b', 'kit', 1), page('c', 'kit', 1), page('d', 'kit', 1)];
+    var sheets = packSheets(pages, { capacity: 27, maxBlocksPerSheet: 3 });
+    expect(sheets[0].blocks.length).toBe(3);
+    expect(sheets[1].blocks.length).toBe(1);
+  });
+
+  it('a small section with no small neighbor in its own department stays alone', function () {
+    var sheets = packSheets([page('a', 'bev', 5), page('b', 'kit', 5), page('c', 'bak', 5)], { capacity: 27 });
+    expect(sheets.length).toBe(3);
+  });
+
+  it('never reorders sections', function () {
+    var sheets = packSheets([page('a', 'kit', 5), page('b', 'kit', 5), page('c', 'bev', 5)], { capacity: 27 });
+    var flat = [];
+    sheets.forEach(function (s) { s.blocks.forEach(function (b) { flat.push(b.key); }); });
+    expect(flat).toEqual(['a', 'b', 'c']);
+  });
+
+  it('empty or missing input produces no sheets', function () {
+    expect(packSheets([])).toEqual([]);
+    expect(packSheets(undefined)).toEqual([]);
+  });
+
+  it("picks the sheet's most specific photo tier among its blocks", function () {
+    var sheets = packSheets([page('a', 'kit', 3, 'deptFallback'), page('b', 'kit', 3, 'name')], { capacity: 27 });
+    expect(sheets[0].photo.tier).toBe('name');
+  });
+
+  it('breaks a photo-tier tie by the heaviest block', function () {
+    var sheets = packSheets([
+      { key: 'a', title: 'a', deptId: 'kit', weight: 3, items: [], photo: { src: 'a.webp', tier: 'name' } },
+      { key: 'b', title: 'b', deptId: 'kit', weight: 6, items: [], photo: { src: 'b.webp', tier: 'name' } },
+    ], { capacity: 27 });
+    expect(sheets[0].photo.src).toBe('b.webp');
+  });
+
+  it('a sheet with no photographed block at all has no photo', function () {
+    var sheets = packSheets([page('a', 'kit', 3), page('b', 'kit', 3)], { capacity: 27 });
+    expect(sheets[0].photo).toBe(null);
   });
 });

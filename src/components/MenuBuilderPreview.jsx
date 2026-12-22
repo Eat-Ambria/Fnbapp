@@ -14,7 +14,7 @@ import { getAltGroupOverride } from '../data/menuPackages.js';
 import { SALES_DEPTS, ITEM_HAVING_DEPTS, DEFAULT_DEPT, pinnedDeptForDish } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
-import { resolveSectionPhoto } from '../lib/menuCardLayout.js';
+import { resolveSectionPhoto, sectionWeight, packSheets, SHEET_CAPACITY } from '../lib/menuCardLayout.js';
 import { K } from '../utils/theme.js';
 import { Icon } from './KitchenUI.jsx';
 
@@ -173,6 +173,23 @@ const MENU_CSS = `
    sitting them under the heading puts all the space in one block at the foot,
    where the sprig is, and that reads as margin. */
 .amb-list.is-sparse { justify-content: flex-start; padding-top: 6%; gap: 5%; }
+/* A sheet grouping several small sections (Phase 3's packSheets) renders each
+   as its own smaller block instead of the single full-size heading above —
+   top-aligned as a stack, never centred, since centring several blocks as one
+   group would run the same gap-above/gap-below problem .is-sparse exists to
+   avoid, just once per block instead of once per page. */
+.amb-blocks { flex: 1; display: flex; flex-direction: column; justify-content: flex-start; gap: 4%; }
+.amb-block { display: flex; flex-direction: column; }
+/* gap here must NOT be a plain percentage: this list's own height is
+   auto/content-sized (flex:none, unlike the single-block .amb-list above,
+   which is flex:1 against the panel's definite height) — a percentage gap
+   against an indefinite size is an unreliable corner of the flex spec, and
+   it measurably compressed a dense (11-dish) list against its own content in
+   testing, overlapping the next block's heading. cqw is width-based, so it
+   stays well-defined regardless of this element's own (auto) height. */
+.amb-block .amb-list { flex: none; justify-content: flex-start; gap: 1.3cqw; }
+.amb-title.is-block { font-size: clamp(16px, 4.3cqw, 38px); margin-bottom: 1.5%; }
+.amb-rule.is-block { width: 46%; height: clamp(7px, 1.5cqw, 13px); margin: 0 auto 4%; }
 .amb-dish { text-align: center; }
 .amb-dish-name {
   font-family: var(--font-menu); color: ${M.dish};
@@ -488,28 +505,74 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
 
   var totalItems = (dishItems || []).length;
 
-  // ── V89: one printed page per section ──
-  // The printed menu has no notion of departments; it is a run of sections, each
-  // on its own sheet. Section routing is still what produces them, so the dept
-  // order above decides the order they appear in.
+  // ── V89: one entry per section ──
+  // The printed menu has no notion of departments; it is a run of sections.
+  // Section routing is still what produces them, so the dept order above
+  // decides the order they appear in. packSheets (below) is what turns these
+  // into actual sheets — several small consecutive sections in one dept may
+  // end up sharing a single sheet (Phase 3).
   var pages = useMemo(function(){
     var out = [];
+
+    // Two dishes sharing an alt_group are shown as one joined "X / Y" line
+    // (see altGroupLabel above) — collapse them to a single entry here, once,
+    // so both the printed row count and each section's weight (used for
+    // Phase 3's sheet grouping, below) reflect what's actually printed,
+    // rather than the render loop re-deriving and re-hiding duplicates every
+    // time (that used to live in SectionPage itself).
+    function dedupeAltGroups(items) {
+      var seen = {};
+      var result = [];
+      items.forEach(function(it){
+        var label = altGroupLabel[it.dish_name];
+        if (label) {
+          if (seen[label]) return;
+          seen[label] = true;
+        }
+        result.push(it);
+      });
+      return result;
+    }
+
+    function finalize(key, title, image, items, deptId) {
+      var deduped = dedupeAltGroups(items);
+      var descLens = deduped.map(function(it){
+        var meta = salesMeta[it.dish_name];
+        return (meta && meta.sales_description) ? meta.sales_description.length : 0;
+      });
+      out.push({
+        key: key, title: title, items: deduped, deptId: deptId,
+        weight: sectionWeight(descLens),
+        photo: resolveSectionPhoto({
+          name: title, image: image || null, items: deduped,
+          dishImageMap: dishImageMap, deptId: deptId, base: BASE,
+        }),
+      });
+    }
+
     deptSections.forEach(function(d){
       var groups = sectionGroupsByDept[d.id];
       if (groups && groups.length) {
         groups.forEach(function(g){
-          out.push({ key: d.id + ':' + g.id, title: g.name || d.name, image: g.image || null, items: g.items, deptId: d.id });
+          finalize(d.id + ':' + g.id, g.name || d.name, g.image, g.items, d.id);
         });
         return;
       }
       // No section routing for this dept yet — fall back to the category
       // buckets so the dept still prints rather than silently vanishing.
       (byDeptByCat[d.id] || []).forEach(function(c){
-        out.push({ key: d.id + ':cat:' + c.id, title: c.name, items: c.items, deptId: d.id });
+        finalize(d.id + ':cat:' + c.id, c.name, null, c.items, d.id);
       });
     });
     return out;
-  }, [deptSections, sectionGroupsByDept, byDeptByCat]);
+  }, [deptSections, sectionGroupsByDept, byDeptByCat, altGroupLabel, salesMeta, dishImageMap]);
+
+  // ── Phase 3: group small consecutive same-department sections onto a
+  // shared sheet, so a run of 1-2-dish sections stops inflating page count.
+  // See src/lib/menuCardLayout.js's packSheets for the rules.
+  var sheets = useMemo(function(){
+    return packSheets(pages);
+  }, [pages]);
 
   // Reads off templateInfo.diet (already computed the same way — via
   // detectPackageDiet — by both this preview's callers: ProposalsView's menu
@@ -584,7 +647,7 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
           <Icon name="chevronL" size={14} strokeWidth={2.1} />{T2("Back to menu")}
         </button>
         <span style={{ flex: 1, fontSize: 13, color: K.hdrMeta }}>
-          {T2("Client-facing preview")} · {totalItems} {T2(totalItems === 1 ? "item" : "items")} · {pages.length} {T2("pages")}
+          {T2("Client-facing preview")} · {totalItems} {T2(totalItems === 1 ? "item" : "items")} · {sheets.length} {T2("pages")}
         </span>
         {showMarkSent && (
           <button onClick={markAsSent} disabled={markingSent}
@@ -605,10 +668,10 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
         <div className="ambria-print-card" style={{ maxWidth: 820, margin: "22px auto 60px" }}>
           <Sheet><Cover tier={tierName} diet={dietLine} dietRaw={templateInfo.diet} proposal={proposal} T2={T2} /></Sheet>
 
-          {pages.map(function(pg, i){
+          {sheets.map(function(sh, i){
             return (
-              <Sheet key={pg.key}>
-                <SectionPage page={pg} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} dishImageMap={dishImageMap} T2={T2} />
+              <Sheet key={sh.key}>
+                <SectionPage sheet={sh} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} T2={T2} />
               </Sheet>
             );
           })}
@@ -672,44 +735,57 @@ function BackCover() {
   );
 }
 
-function SectionPage({ page, diet, flip, salesMeta, altGroupLabel, dishImageMap, T2 }) {
-  // Full fallback chain (uploaded photo -> name match -> dish-name vote ->
-  // a dish's own photo -> a generic department photo) — see
-  // src/lib/menuCardLayout.js. Only "none" (no deptId fallback either)
-  // still falls through to the tinted "PHOTOGRAPH" placeholder below.
-  var photo = resolveSectionPhoto({
-    name: page.title, image: page.image, items: page.items,
-    dishImageMap: dishImageMap, deptId: page.deptId, base: BASE,
-  }).src;
-  var sparse = page.items.length <= 4;
+function SectionPage({ sheet, diet, flip, salesMeta, altGroupLabel, T2 }) {
+  var blocks = sheet.blocks;
+  var singleBlock = blocks.length === 1;
+  var photo = sheet.photo ? sheet.photo.src : null;
+  // A lone section judges "sparse" (earns the foot medallion) by its own item
+  // count, same as always; a sheet grouping several small sections instead
+  // judges by how much of the panel their combined weight actually fills —
+  // several 1-2 dish blocks together can still leave real empty space.
+  var sparse = singleBlock
+    ? blocks[0].items.length <= 4
+    : sheet.weight < SHEET_CAPACITY * 0.4;
+
+  function renderDish(it) {
+    var label = altGroupLabel[it.dish_name];
+    var meta = salesMeta[it.dish_name];
+    var desc = (meta && meta.sales_description) || "";
+    return (
+      <div className="amb-dish" key={it.dish_name}>
+        <div className="amb-dish-name">{label || it.dish_name}</div>
+        {desc && <div className="amb-dish-desc">{desc}</div>}
+      </div>
+    );
+  }
+
   var panel = (
     <div className={"amb-panel" + (sparse ? " is-sparse" : "")}>
-      <h2 className="amb-title">{page.title}</h2>
-      {diet && <div className="amb-sub">{diet}</div>}
-      <span className="amb-rule" aria-hidden="true" />
-      <div className={"amb-list" + (sparse ? " is-sparse" : "")}>
-        {(function(){
-          // If more than one dish from the same alt_group somehow ended up
-          // in this list (normally only one would, via no_auto_select), show
-          // the joined "X / Y" label once rather than repeating it per dish.
-          var seenGroupLabel = {};
-          return page.items.map(function(it){
-            var label = altGroupLabel[it.dish_name];
-            if (label) {
-              if (seenGroupLabel[label]) return null;
-              seenGroupLabel[label] = true;
-            }
-            var meta = salesMeta[it.dish_name];
-            var desc = (meta && meta.sales_description) || "";
+      {singleBlock ? (
+        <>
+          <h2 className="amb-title">{blocks[0].title}</h2>
+          {diet && <div className="amb-sub">{diet}</div>}
+          <span className="amb-rule" aria-hidden="true" />
+          <div className={"amb-list" + (sparse ? " is-sparse" : "")}>
+            {blocks[0].items.map(renderDish)}
+          </div>
+        </>
+      ) : (
+        <div className="amb-blocks">
+          {blocks.map(function(b, bi){
             return (
-              <div className="amb-dish" key={it.dish_name}>
-                <div className="amb-dish-name">{label || it.dish_name}</div>
-                {desc && <div className="amb-dish-desc">{desc}</div>}
+              <div className="amb-block" key={b.key}>
+                <h3 className="amb-title is-block">{b.title}</h3>
+                {bi === 0 && diet && <div className="amb-sub">{diet}</div>}
+                <span className="amb-rule is-block" aria-hidden="true" />
+                <div className="amb-list is-block">
+                  {b.items.map(renderDish)}
+                </div>
               </div>
             );
-          });
-        })()}
-      </div>
+          })}
+        </div>
+      )}
       <div className="amb-foot"><Art src={ART.logoDark} alt="Ambria Cuisines" /></div>
     </div>
   );
