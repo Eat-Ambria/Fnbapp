@@ -7,6 +7,7 @@
 // Place in: src/components/MenuBuilderPreview.jsx
 
 import { useState, useMemo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { T } from '../data/translations.js';
 import { getCatIdForDish, RECIPE_DB, getAllDishes } from '../data/recipeData.js';
 import { getAltGroupOverride } from '../data/menuPackages.js';
@@ -250,6 +251,12 @@ const MENU_CSS = `
     width: 100% !important; max-width: none !important; margin: 0 !important;
     padding: 0 !important; box-shadow: none !important; background: #fff !important; }
   .ambria-print-hide { display: none !important; }
+  /* The on-screen overlay is a flex column with its own inner scroller (see
+     .amb-scroll below) so the sheets scroll under the top bar instead of the
+     whole thing scrolling as one block — printing must undo both, or the
+     printed output gets clipped to one viewport-height's worth of sheets. */
+  .amb-overlay-root { position: static !important; overflow: visible !important; }
+  .amb-scroll { overflow: visible !important; height: auto !important; }
   /* One sheet per page, and never split a section across two. */
   .amb-sheet { width: 100%; margin: 0 !important; box-shadow: none !important;
     break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid; }
@@ -556,13 +563,36 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
     color: K.textBody,
   };
 
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 200, background: "#2C2A26", overflowY: "auto" }}>
+  // Full-screen overlay, portalled out of the app's own scroll shell and with
+  // the underlying page's scroll locked while open — matching every other
+  // full-screen modal in this app (see KitchenHub.jsx's PlanSectionModal).
+  // Portalling also breaks the inherited `scrollbar-color` chain below: this
+  // view used to be a plain child of .kh-shellscroll (App.jsx), whose thin
+  // grey scrollbar-color is an INHERITED CSS property. Chrome (121+) ignores
+  // all ::-webkit-scrollbar styling on any element with a non-auto
+  // scrollbar-color/-width, inherited or not — so this view's own scrollbar
+  // silently fell back to the full native Windows scrollbar (wide, with
+  // arrow buttons) recoloured with that inherited grey, instead of the app's
+  // usual slim pill-shaped bar. Confirmed live: this div's computed
+  // scrollbar-color matched .kh-shellscroll's exactly before this fix.
+  useEffect(function(){
+    var prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return function(){ document.body.style.overflow = prevOverflow; };
+  }, []);
+
+  return createPortal(
+    <div className="amb-overlay-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#2C2A26",
+      display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <style>{MENU_CSS}</style>
 
-      {/* ── Top bar (hidden in print) ── */}
+      {/* ── Top bar (hidden in print) — a plain flex child now, not
+          position:sticky, since the sheets below scroll in their own pane
+          (.amb-scroll) rather than this whole overlay scrolling as one
+          block; that also keeps the bar flush to the true right edge
+          instead of leaving a gap for a scrollbar running beside it. ── */}
       <div className="ambria-print-hide"
-        style={{ position: "sticky", top: 0, zIndex: 10, background: K.cardWarm,
+        style={{ flex: "none", zIndex: 10, background: K.cardWarm,
           borderBottom: "1px solid " + K.cardWarmLine, padding: "10px 18px", display: "flex",
           alignItems: "center", gap: 10, flexWrap: "wrap", boxShadow: K.shadowCard }}>
         <button onClick={onClose} style={barBtn}>
@@ -585,21 +615,24 @@ export function MenuBuilderPreview({ proposal, dishItems, salesMeta, templateInf
         </button>
       </div>
 
-      {/* ── The menu itself ── */}
-      <div className="ambria-print-card" style={{ maxWidth: 820, margin: "22px auto 60px" }}>
-        <Sheet><Cover tier={tierName} diet={dietLine} dietRaw={templateInfo.diet} proposal={proposal} T2={T2} /></Sheet>
+      {/* ── The sheets, in their own scrolling pane under the bar ── */}
+      <div className="amb-scroll kh-thinscroll" style={{ flex: 1, minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" }}>
+        <div className="ambria-print-card" style={{ maxWidth: 820, margin: "22px auto 60px" }}>
+          <Sheet><Cover tier={tierName} diet={dietLine} dietRaw={templateInfo.diet} proposal={proposal} T2={T2} /></Sheet>
 
-        {pages.map(function(pg, i){
-          return (
-            <Sheet key={pg.key}>
-              <SectionPage page={pg} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} T2={T2} />
-            </Sheet>
-          );
-        })}
+          {pages.map(function(pg, i){
+            return (
+              <Sheet key={pg.key}>
+                <SectionPage page={pg} diet={dietLine} flip={i % 2 === 1} salesMeta={salesMeta} altGroupLabel={altGroupLabel} T2={T2} />
+              </Sheet>
+            );
+          })}
 
-        <Sheet><BackCover /></Sheet>
+          <Sheet><BackCover /></Sheet>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
