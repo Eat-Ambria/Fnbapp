@@ -62,6 +62,14 @@ describe('formatSectionTiming', function () {
   it('returns empty string for an unknown field', function () {
     expect(formatSectionTiming({ snacks_time: '07:00 PM' }, 'not_a_real_field')).toBe('');
   });
+  it('hides assembly_time when assembly_enabled is false, even if a time is set', function () {
+    var row = { assembly_time: '06:00 PM', assembly_enabled: false };
+    expect(formatSectionTiming(row, 'assembly_time')).toBe('');
+  });
+  it('shows assembly_time when assembly_enabled is true', function () {
+    var row = { assembly_time: '06:00 PM', assembly_enabled: true };
+    expect(formatSectionTiming(row, 'assembly_time')).toBe('06:00 PM');
+  });
 });
 
 describe('buildSectionParentByChildName', function () {

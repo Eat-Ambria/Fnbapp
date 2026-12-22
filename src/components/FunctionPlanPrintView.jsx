@@ -16,7 +16,7 @@ import { C } from '../data/constants.js';
 import { localDateStr, isIOSPrintBlocked } from '../utils/helpers.js';
 import { exportPrintNodesToPdf } from '../utils/pdfExport.js';
 import { SALES_DEPTS, DEPT_CONFIGS, isDefaultConfigValue } from '../data/salesConfig.js';
-import { TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
+import { FOOD_SERVICE_TIME_GROUPS, EVENT_TIME_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, calcDriversFoodTotal } from './FunctionPlanTab.jsx';
 import { resolveDishDiet, getAllDishes } from '../data/recipeData.js';
 import { getAltGroupOverride, MENU_PACKAGES } from '../data/menuPackages.js';
 import { resolveEffectiveFunctionType } from '../lib/eventItems.js';
@@ -657,15 +657,19 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     // Grouped start/end pairs (Chaat, Snacks, Live, Valet) print as one
     // bullet — "Chaat @ 07:30 PM – 11:00 PM" — instead of two separate
     // lines, same pairing the Timings panel itself edits side by side.
-    var timingItems = [];
-    TIME_FIELD_GROUPS.forEach(function(g){
-      var startVal = fp[g.start];
-      var endVal = g.end ? fp[g.end] : null;
-      if (!startVal && !endVal) return;
-      var text = (startVal && endVal) ? (T2(g.label) + ' @ ' + startVal + ' – ' + endVal) : (T2(g.label) + ' @ ' + (startVal || endVal));
-      timingItems.push(plainItem('timing:' + g.start, text));
-    });
-    pushGroup('Timings', timingItems);
+    function timingItemsFor(groups) {
+      var items = [];
+      groups.forEach(function(g){
+        var startVal = fp[g.start];
+        var endVal = g.end ? fp[g.end] : null;
+        if (!startVal && !endVal) return;
+        var text = (startVal && endVal) ? (T2(g.label) + ' @ ' + startVal + ' – ' + endVal) : (T2(g.label) + ' @ ' + (startVal || endVal));
+        items.push(plainItem('timing:' + g.start, text));
+      });
+      return items;
+    }
+    pushGroup('Food Service Timings', timingItemsFor(FOOD_SERVICE_TIME_GROUPS));
+    pushGroup('Event Timings', timingItemsFor(EVENT_TIME_GROUPS));
 
     var roomItems = [];
     if (fp.room_info_enabled) {
@@ -698,6 +702,13 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
       driversItems.push(plainItem('drivers_food', 'Drivers food' + (dfParts.length ? ' — ' + dfParts.join(', ') : '')));
     }
     pushGroup('Drivers Food', driversItems);
+
+    if (fp.assembly_enabled) {
+      var asmParts = [];
+      if (fp.assembly_pax != null) asmParts.push(fp.assembly_pax + ' pax');
+      if (fp.assembly_time) asmParts.push('start ' + fp.assembly_time);
+      pushGroup('Assembly', [plainItem('assembly', 'Assembly' + (asmParts.length ? ' — ' + asmParts.join(', ') : ''))]);
+    }
   }
 
   var lmsPlateItems = [];

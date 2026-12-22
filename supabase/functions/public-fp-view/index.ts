@@ -127,6 +127,7 @@ const FP_SAFE_COLUMNS = [
   "function_start_time", "chaat_time", "assembly_time", "snacks_time", "main_course_time",
   "jaimala_time", "windup_time", "phera_time", "chaat_end_time", "snacks_end_time",
   "live_start_time", "live_end_time", "valet_start_time", "valet_end_time",
+  "assembly_enabled", "assembly_pax",
   // Equipment add-ons (FunctionPlanTab.jsx's EQUIP_FIELDS)
   "fan_enabled", "fan_count", "fan_price",
   "cooler_enabled", "cooler_count", "cooler_price",

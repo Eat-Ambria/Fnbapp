@@ -10,10 +10,14 @@
 // admin-editable section_timing_map table (see SectionTimingConfig.jsx), not
 // in code. An unmapped section shows no time, never a guessed one.
 //
-// TIMING_FIELD_GROUPS mirrors FunctionPlanTab.jsx's own TIME_FIELD_GROUPS
-// (start/end pairing) — kept as a separate, narrower copy here rather than
-// importing that file's version, since this lib must stay import-safe for
-// plain Node test runs (FunctionPlanTab.jsx pulls in React/KitchenUI).
+// TIMING_FIELD_GROUPS mirrors FunctionPlanTab.jsx's own timing-field groups
+// (start/end pairing, across both its Food Service Timings and Event Timings
+// panels) — kept as a separate, narrower copy here rather than importing
+// that file's version, since this lib must stay import-safe for plain Node
+// test runs (FunctionPlanTab.jsx pulls in React/KitchenUI). assembly_time
+// stays a plain field here regardless of Assembly being its own on/off card
+// on the admin form now — this lookup only needs the field id/label/end
+// pairing for Day Sheet display, not which column the form groups it under.
 export var TIMING_FIELD_GROUPS = [
   { id: 'function_start_time', label: 'Function start', end: null },
   { id: 'chaat_time',          label: 'Chaat',           end: 'chaat_end_time' },
@@ -55,6 +59,11 @@ export function timingFieldGroup(fieldId) {
 export function formatSectionTiming(fpRow, fieldId) {
   var grp = timingFieldGroup(fieldId);
   if (!grp || !fpRow) return '';
+  // Assembly is now its own on/off card on the admin form (assembly_enabled)
+  // rather than always-shown — a Day Sheet section mapped to it should stop
+  // printing a stale time once staff flip that toggle off, same as the FP
+  // print view's own Assembly bullet group already gates on this flag.
+  if (grp.id === 'assembly_time' && !fpRow.assembly_enabled) return '';
   var start = fpRow[grp.id] || '';
   var end = grp.end ? (fpRow[grp.end] || '') : '';
   if (start && end) return start + '–' + end;

@@ -59,8 +59,10 @@ export function useMenuSectionCategoryData(event) {
     // event_function_plans columns: same TIMING_FIELD_GROUPS-driven column
     // list KitchenHub.jsx's own Day Sheet timings fetch uses, just scoped to
     // this one event (Menu by Section is always one function, never a
-    // whole-day sheet) rather than a batch of ids.
-    var timingCols = ["event_id"].concat(TIMING_FIELD_GROUPS.map(function (g) { return g.id; }))
+    // whole-day sheet) rather than a batch of ids. assembly_enabled isn't a
+    // TIMING_FIELD_GROUPS entry itself, but formatSectionTiming() gates
+    // assembly_time's display on it, so it has to be fetched alongside it.
+    var timingCols = ["event_id", "assembly_enabled"].concat(TIMING_FIELD_GROUPS.map(function (g) { return g.id; }))
       .concat(TIMING_FIELD_GROUPS.filter(function (g) { return g.end; }).map(function (g) { return g.end; }));
     Promise.all([
       supabase.from("event_items").select("dish_name").eq("event_id", event.id),

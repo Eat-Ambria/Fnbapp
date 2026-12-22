@@ -1733,7 +1733,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     setDaySheetTimingsByEvent(null);
     (async()=>{
       try{
-        const timingCols = ['event_id'].concat(TIMING_FIELD_GROUPS.map(g=>g.id)).concat(TIMING_FIELD_GROUPS.filter(g=>g.end).map(g=>g.end));
+        // assembly_enabled isn't itself a TIMING_FIELD_GROUPS entry (that list
+        // is just field id/label/end pairs) but formatSectionTiming() now
+        // gates assembly_time's display on it, so it has to be fetched
+        // alongside assembly_time or that gate always reads as "off".
+        const timingCols = ['event_id', 'assembly_enabled'].concat(TIMING_FIELD_GROUPS.map(g=>g.id)).concat(TIMING_FIELD_GROUPS.filter(g=>g.end).map(g=>g.end));
         const rows = await fetchAllRows(()=>supabase.from('event_function_plans').select(timingCols.join(',')).in('event_id', ids));
         const byEvent = {};
         rows.forEach(r=>{ byEvent[r.event_id] = r; });

@@ -40,14 +40,14 @@ var COMMUNITY_OPTIONS = [
   'South Indian', 'Rajasthani', 'UP / Bihari', 'Haryanvi', 'Himachali', 'Other',
 ];
 
-// The flat list of every timing field — order here doesn't drive the
-// Timings panel's layout (see TIME_FIELD_GROUPS below for that); this is
-// what FunctionPlanPrintView's bullet summary and saveFPField's column
-// lookup iterate.
+// The flat list of every timing field — order here doesn't drive either
+// Timings panel's layout (see FOOD_SERVICE_TIME_GROUPS/EVENT_TIME_GROUPS
+// below for that); this is what EventMenuBuilderView's FP_FIELD_LABELS
+// history-label map iterates.
 var TIME_FIELDS = [
   { id: 'function_start_time', label: 'Function start' },
   { id: 'chaat_time',       label: 'Chaat' },
-  { id: 'assembly_time',    label: 'Assembly' },
+  { id: 'assembly_time',    label: 'Assembly start' },
   { id: 'snacks_time',      label: 'Snacks' },
   { id: 'main_course_time', label: 'Main course' },
   { id: 'jaimala_time',     label: 'Jaimala' },
@@ -61,25 +61,30 @@ var TIME_FIELDS = [
   { id: 'valet_end_time',   label: 'Valet end' },
 ];
 
-// How the Timings panel actually lays its rows out: a start/end pair shares
-// one row instead of landing on two separate, unrelated rows. Built by
-// referencing TIME_FIELDS' ids rather than replacing that list, since
+// How the Timings panels actually lay their rows out: a start/end pair
+// shares one row instead of landing on two separate, unrelated rows. Built
+// by referencing TIME_FIELDS' ids rather than replacing that list, since
 // FunctionPlanPrintView's bullet summary still reads the flat list.
 //
-// Order is deliberate, row-major into the 2-col grid below. Every
-// start/end range (Chaat, Snacks, Live, Valet) is kept in the LEFT slot of
-// its row on purpose: a grid column's width is set by the widest row in
-// that whole column, so a range landing in the right slot forces both
-// columns wide and overflows the panel. Single-time fields fill the right
-// slots and whatever's left on the odd row (Function start, here).
-var TIME_FIELD_GROUPS = [
+// Split in two, Kitchen vs Service, matching the form's own Kitchen & Menu /
+// Service & Logistics column split below — Assembly isn't in either group
+// any more, it's its own card (see assemblyOn/assembly_enabled further
+// down), right next to Food Service Timings.
+//
+// Order is deliberate, row-major into each panel's 2-col grid. A start/end
+// range is kept in the LEFT slot of its row on purpose: a grid column's
+// width is set by the widest row in that whole column, so a range landing
+// in the right slot forces both columns wide and overflows the panel.
+// Single-time fields fill the right slots and whatever's left on an odd row.
+var FOOD_SERVICE_TIME_GROUPS = [
+  { label: 'Chaat',       start: 'chaat_time',      end: 'chaat_end_time' },
+  { label: 'Snacks',      start: 'snacks_time',     end: 'snacks_end_time' },
+  { label: 'Main course', start: 'main_course_time' },
+  { label: 'Live',        start: 'live_start_time', end: 'live_end_time' },
+];
+var EVENT_TIME_GROUPS = [
   { label: 'Function start', start: 'function_start_time' },
   { label: 'Wind-up',        start: 'windup_time' },
-  { label: 'Chaat',          start: 'chaat_time',      end: 'chaat_end_time' },
-  { label: 'Assembly',       start: 'assembly_time' },
-  { label: 'Snacks',         start: 'snacks_time',     end: 'snacks_end_time' },
-  { label: 'Main course',    start: 'main_course_time' },
-  { label: 'Live',           start: 'live_start_time', end: 'live_end_time' },
   { label: 'Jaimala',        start: 'jaimala_time' },
   { label: 'Valet',          start: 'valet_start_time', end: 'valet_end_time' },
   { label: 'Phera',          start: 'phera_time' },
@@ -185,6 +190,20 @@ function Switch({ on, onChange, title }) {
   );
 }
 
+// Column header — a colored bar + uppercase label marking which half of the
+// form a stack of cards belongs to (Kitchen & Menu vs Service & Logistics),
+// per the approved 3-mockup grouping exercise. Plain markup, not run through
+// the Icon registry — same mix of raw emoji + real components this app
+// already uses for section headers elsewhere (e.g. Access Manager's).
+function ZoneHeader({ color, icon, children }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "2px 0 2px" }}>
+      <span style={{ width: 5, height: 22, borderRadius: 3, background: color, flexShrink: 0 }} />
+      <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: .8, textTransform: "uppercase", color: K.text }}>{icon} {children}</span>
+    </div>
+  );
+}
+
 // Card shell matching KPanel's chrome, but with a per-instance badge colour —
 // this page uses a different tone per section (green food pref, blue timings,
 // purple room, teal equipment, amber drivers) so they scan at a glance, which
@@ -231,6 +250,34 @@ function PillGroup({ options, value, onSelect, style, t }) {
 }
 
 var inputStyle = { fontFamily: "inherit", fontSize: 13.5, color: K.text, border: "1px solid " + K.line, borderRadius: K.rSm, background: K.surfaceAlt, padding: "9px 11px", outline: "none" };
+
+// Shared renderer for both split Timings panels (Food Service Timings in the
+// Kitchen column, Event Timings in the Service column) — same row/grid
+// layout the old single flat Timings panel used, just fed a shorter groups
+// list and its own title/badge colour.
+function TimingsPanel({ T2, icon, badgeBg, badgeColor, title, groups, val, onSaveField }) {
+  return (
+    <Panel icon={icon} badgeBg={badgeBg} badgeColor={badgeColor} title={title}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 28px" }}>
+        {groups.map(function(g, i){
+          var isLastRow = i >= groups.length - (groups.length % 2 === 0 ? 2 : 1);
+          return (
+            <div key={g.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: isLastRow ? "none" : "1px solid " + K.lineSoft }}>
+              <label style={{ fontSize: 12.5, fontWeight: 600, color: K.textBody }}>{T2(g.label)}</label>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <TimeInput12 value={val(g.start)} onCommit={function(v){ onSaveField(g.start, v); }} />
+                {g.end && (<>
+                  <span style={{ fontSize: 11, color: K.textFaint }}>–</span>
+                  <TimeInput12 value={val(g.end)} onCommit={function(v){ onSaveField(g.end, v); }} />
+                </>)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
 
 // Complimentary-plate count and extra-plate rate straight from the LMS
 // contract, keyed by whichever detail-row schema this event came from
@@ -385,6 +432,7 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
   var driversOn = !!(fp && fp.drivers_food_required);
   var afterPartyOn = !!(fp && fp.after_party_enabled);
   var bhaatOn = !!(fp && fp.bhaat_function_enabled);
+  var assemblyOn = !!(fp && fp.assembly_enabled);
   var sentToKitchen = !!(fp && fp.sent_to_kitchen);
   var lmsPlate = getLmsPlateInfo(event);
 
@@ -466,6 +514,8 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", pointerEvents: locked ? "none" : "auto", opacity: locked ? 0.55 : 1 }}>
       <div style={{ flex: "1.2 1 480px", display: "flex", flexDirection: "column", gap: 16, minWidth: 360 }}>
 
+        <ZoneHeader color={K.ok} icon="🍳">{T2("Kitchen & Menu")}</ZoneHeader>
+
         {/* ── Food Preference ── */}
         <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food Preference")}>
           <FieldLabel>{T2("Spice tolerance")}</FieldLabel>
@@ -490,6 +540,178 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
             </select>
           </label>
         </Panel>
+
+        {/* ── Food and Kitchen Notes (was "Guest Preference", moved out of
+            Food Preference per user request) ── */}
+        <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food and Kitchen Notes")}>
+          <FPTextArea label={T2("Guest Preference")} rows={3}
+            placeholder={T2("e.g. mostly non-veg, 2 Jain plates, no beef/pork…")}
+            value={val('guest_preference')} onChange={function(v){ onChangeField('guest_preference', v); }} onBlur={function(){ commitText('guest_preference'); }} />
+        </Panel>
+
+        {/* ── Food Service Timings ── */}
+        <TimingsPanel T2={T2} icon="clock" badgeBg={K.accentSoft} badgeColor={K.accent} title={T2("Food Service Timings")}
+          groups={FOOD_SERVICE_TIME_GROUPS} val={val} onSaveField={onSaveField} />
+
+        {/* ── Assembly ── */}
+        <Panel icon="clock" badgeBg={K.accentSoft} badgeColor={K.accent} title={T2("Assembly")}
+          right={<>
+            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{assemblyOn ? T2("On") : T2("Off")}</span>
+            <Switch on={assemblyOn} onChange={function(v){ onSaveField('assembly_enabled', v); }} title={T2("Assembly for this function?")} />
+          </>}>
+          {assemblyOn ? (
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
+                <input type="number" min="0" inputMode="numeric" value={val('assembly_pax')}
+                  onChange={function(e){ onChangeField('assembly_pax', e.target.value); }}
+                  onBlur={function(){ commitNumber('assembly_pax'); }}
+                  style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
+                <TimeInput12 value={val('assembly_time')} onCommit={function(v){ onSaveField('assembly_time', v); }} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No assembly for this function.")}</div>
+          )}
+        </Panel>
+
+        {/* ── Drivers Food ── */}
+        <Panel icon="truck" badgeBg={K.warnBg} badgeColor={K.warn} title={T2("Drivers Food")}
+          right={<>
+            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{driversOn ? T2("On") : T2("Off")}</span>
+            <Switch on={driversOn} onChange={function(v){ onSaveField('drivers_food_required', v); }} title={T2("Drivers food required?")} />
+          </>}>
+          {driversOn ? (function(){
+            var dfFoc = !!(fp && fp.drivers_food_foc);
+            return (
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 20, flexWrap: "wrap" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
+                <input type="number" min="0" inputMode="numeric" value={val('drivers_food_count')}
+                  onChange={function(e){ onChangeField('drivers_food_count', e.target.value); }}
+                  onBlur={function(){ commitNumber('drivers_food_count'); }}
+                  style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("FOC")}</div>
+                <Switch on={dfFoc} onChange={function(v){ onSaveField('drivers_food_foc', v); }} title={T2("Free of cost — not charged to the guest?")} />
+              </div>
+              {dfFoc ? (
+                <div style={{ marginLeft: "auto", textAlign: "right" }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: K.ok, fontVariantNumeric: "tabular-nums" }}>{T2("FOC")}</div>
+                  <div style={{ fontSize: 9.5, color: K.textFaint, fontWeight: 600 }}>{T2("free of cost")}</div>
+                </div>
+              ) : (
+                <label style={{ marginLeft: "auto", display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Total")}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: K.textMuted }}>₹</span>
+                    <input type="number" min={DRIVERS_FOOD_MIN} step="1" inputMode="numeric"
+                      value={driversFoodTotalValue()}
+                      onChange={function(e){ onChangeField('drivers_food_total_override', e.target.value); }}
+                      onBlur={commitDriversFoodTotal}
+                      style={{ ...inputStyle, width: 110, textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }} />
+                  </div>
+                  <div style={{ fontSize: 9.5, color: K.textFaint, fontWeight: 600 }}>{T2("never below ₹" + DRIVERS_FOOD_MIN.toLocaleString('en-IN'))}</div>
+                </label>
+              )}
+            </div>
+            );
+          })() : (
+            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("Not required for this function.")}</div>
+          )}
+        </Panel>
+
+        {/* ── Extra Plate Info (from LMS) ── */}
+        {lmsPlate && (
+          <Panel icon="tag" badgeBg={K.infoBg} badgeColor={K.info} title={T2("Extra Plate Info")}>
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 10 }}>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 4 }}>{T2("Complimentary plates")}</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: K.text, fontVariantNumeric: "tabular-nums" }}>
+                  {lmsPlate.comp != null ? lmsPlate.comp : "—"}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 4 }}>{T2("Extra plate rate")}</div>
+                <div style={{ fontSize: 20, fontWeight: 700, color: K.text, fontVariantNumeric: "tabular-nums" }}>
+                  {lmsPlate.rateFull != null ? "₹" + lmsPlate.rateFull.toLocaleString('en-IN') : "—"}
+                </div>
+              </div>
+            </div>
+            <div style={{ fontSize: 11, color: K.textFaint }}>{T2("From the LMS contract. Extra-plate rate is doubled from LMS's stored value.")}</div>
+          </Panel>
+        )}
+
+        {/* ── After Party ── */}
+        <Panel icon="drink" badgeBg={K.sageBg} badgeColor={K.sage} title={T2("After Party")}
+          right={<>
+            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{afterPartyOn ? T2("On") : T2("Off")}</span>
+            <Switch on={afterPartyOn} onChange={function(v){ onSaveField('after_party_enabled', v); }} title={T2("After party for this function?")} />
+          </>}>
+          {afterPartyOn ? (
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
+                <input type="number" min="0" inputMode="numeric" value={val('after_party_pax')}
+                  onChange={function(e){ onChangeField('after_party_pax', e.target.value); }}
+                  onBlur={function(){ commitNumber('after_party_pax'); }}
+                  style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
+                <TimeInput12 value={val('after_party_start_time')} onCommit={function(v){ onSaveField('after_party_start_time', v); }} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Wind-up")}</div>
+                <TimeInput12 value={val('after_party_windup_time')} onCommit={function(v){ onSaveField('after_party_windup_time', v); }} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No after party for this function.")}</div>
+          )}
+        </Panel>
+
+        {/* ── Bhaat Function ── */}
+        <Panel icon="utensils" badgeBg={K.brandBg} badgeColor={K.brand} title={T2("Bhaat Function")}
+          right={<>
+            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{bhaatOn ? T2("On") : T2("Off")}</span>
+            <Switch on={bhaatOn} onChange={function(v){ onSaveField('bhaat_function_enabled', v); }} title={T2("Bhaat function for this function?")} />
+          </>}>
+          {bhaatOn ? (
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
+                <input type="number" min="0" inputMode="numeric" value={val('bhaat_function_pax')}
+                  onChange={function(e){ onChangeField('bhaat_function_pax', e.target.value); }}
+                  onBlur={function(){ commitNumber('bhaat_function_pax'); }}
+                  style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
+                <TimeInput12 value={val('bhaat_function_start_time')} onCommit={function(v){ onSaveField('bhaat_function_start_time', v); }} />
+              </div>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("End")}</div>
+                <TimeInput12 value={val('bhaat_function_end_time')} onCommit={function(v){ onSaveField('bhaat_function_end_time', v); }} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No Bhaat function for this function.")}</div>
+          )}
+        </Panel>
+
+      </div>
+      <div style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 16, minWidth: 320 }}>
+
+        <ZoneHeader color={K.idle} icon="🛎">{T2("Service & Logistics")}</ZoneHeader>
+
+        {/* ── Event Timings ── */}
+        <TimingsPanel T2={T2} icon="clock" badgeBg={K.accentSoft} badgeColor={K.accent} title={T2("Event Timings")}
+          groups={EVENT_TIME_GROUPS} val={val} onSaveField={onSaveField} />
 
         {/* ── Corkage — its own card so it isn't missed (used to be a
             sub-section at the bottom of Food Preference). ── */}
@@ -518,38 +740,6 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
             </label>
           </div>
         </Panel>
-
-        {/* ── Timings ── */}
-        <Panel icon="clock" badgeBg={K.accentSoft} badgeColor={K.accent} title={T2("Timings")}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 28px" }}>
-            {TIME_FIELD_GROUPS.map(function(g, i){
-              var isLastRow = i >= TIME_FIELD_GROUPS.length - (TIME_FIELD_GROUPS.length % 2 === 0 ? 2 : 1);
-              return (
-                <div key={g.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "9px 0", borderBottom: isLastRow ? "none" : "1px solid " + K.lineSoft }}>
-                  <label style={{ fontSize: 12.5, fontWeight: 600, color: K.textBody }}>{T2(g.label)}</label>
-                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <TimeInput12 value={val(g.start)} onCommit={function(v){ onSaveField(g.start, v); }} />
-                    {g.end && (<>
-                      <span style={{ fontSize: 11, color: K.textFaint }}>–</span>
-                      <TimeInput12 value={val(g.end)} onCommit={function(v){ onSaveField(g.end, v); }} />
-                    </>)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Panel>
-
-        {/* ── Food and Kitchen Notes (was "Guest Preference", moved out of
-            Food Preference and after Timings per user request) ── */}
-        <Panel icon="plate" badgeBg={K.okBg} badgeColor={K.ok} title={T2("Food and Kitchen Notes")}>
-          <FPTextArea label={T2("Guest Preference")} rows={3}
-            placeholder={T2("e.g. mostly non-veg, 2 Jain plates, no beef/pork…")}
-            value={val('guest_preference')} onChange={function(v){ onChangeField('guest_preference', v); }} onBlur={function(){ commitText('guest_preference'); }} />
-        </Panel>
-
-      </div>
-      <div style={{ flex: "1 1 400px", display: "flex", flexDirection: "column", gap: 16, minWidth: 320 }}>
 
         {/* ── Room Info ── */}
         <Panel icon="home" badgeBg={K.idleBg} badgeColor={K.idle} title={T2("Room Info")}
@@ -636,53 +826,6 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
           );
         })()}
 
-        {/* ── Drivers Food ── */}
-        <Panel icon="truck" badgeBg={K.warnBg} badgeColor={K.warn} title={T2("Drivers Food")}
-          right={<>
-            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{driversOn ? T2("On") : T2("Off")}</span>
-            <Switch on={driversOn} onChange={function(v){ onSaveField('drivers_food_required', v); }} title={T2("Drivers food required?")} />
-          </>}>
-          {driversOn ? (function(){
-            var dfFoc = !!(fp && fp.drivers_food_foc);
-            return (
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 20, flexWrap: "wrap" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
-                <input type="number" min="0" inputMode="numeric" value={val('drivers_food_count')}
-                  onChange={function(e){ onChangeField('drivers_food_count', e.target.value); }}
-                  onBlur={function(){ commitNumber('drivers_food_count'); }}
-                  style={{ ...inputStyle, width: 90 }} />
-              </label>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("FOC")}</div>
-                <Switch on={dfFoc} onChange={function(v){ onSaveField('drivers_food_foc', v); }} title={T2("Free of cost — not charged to the guest?")} />
-              </div>
-              {dfFoc ? (
-                <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: K.ok, fontVariantNumeric: "tabular-nums" }}>{T2("FOC")}</div>
-                  <div style={{ fontSize: 9.5, color: K.textFaint, fontWeight: 600 }}>{T2("free of cost")}</div>
-                </div>
-              ) : (
-                <label style={{ marginLeft: "auto", display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Total")}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 600, color: K.textMuted }}>₹</span>
-                    <input type="number" min={DRIVERS_FOOD_MIN} step="1" inputMode="numeric"
-                      value={driversFoodTotalValue()}
-                      onChange={function(e){ onChangeField('drivers_food_total_override', e.target.value); }}
-                      onBlur={commitDriversFoodTotal}
-                      style={{ ...inputStyle, width: 110, textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }} />
-                  </div>
-                  <div style={{ fontSize: 9.5, color: K.textFaint, fontWeight: 600 }}>{T2("never below ₹" + DRIVERS_FOOD_MIN.toLocaleString('en-IN'))}</div>
-                </label>
-              )}
-            </div>
-            );
-          })() : (
-            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("Not required for this function.")}</div>
-          )}
-        </Panel>
-
         {/* ── Operation Info ── */}
         <Panel icon="contact" badgeBg={K.accentSoft} badgeColor={K.accent} title={T2("Operation Info")}>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
@@ -703,92 +846,9 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
           </div>
         </Panel>
 
-        {/* ── Extra Plate Info (from LMS) ── */}
-        {lmsPlate && (
-          <Panel icon="tag" badgeBg={K.infoBg} badgeColor={K.info} title={T2("Extra Plate Info")}>
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 10 }}>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 4 }}>{T2("Complimentary plates")}</div>
-                <div style={{ fontSize: 20, fontWeight: 700, color: K.text, fontVariantNumeric: "tabular-nums" }}>
-                  {lmsPlate.comp != null ? lmsPlate.comp : "—"}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 4 }}>{T2("Extra plate rate")}</div>
-                <div style={{ fontSize: 20, fontWeight: 700, color: K.text, fontVariantNumeric: "tabular-nums" }}>
-                  {lmsPlate.rateFull != null ? "₹" + lmsPlate.rateFull.toLocaleString('en-IN') : "—"}
-                </div>
-              </div>
-            </div>
-            <div style={{ fontSize: 11, color: K.textFaint }}>{T2("From the LMS contract. Extra-plate rate is doubled from LMS's stored value.")}</div>
-          </Panel>
-        )}
-
-        {/* ── After Party ── */}
-        <Panel icon="drink" badgeBg={K.sageBg} badgeColor={K.sage} title={T2("After Party")}
-          right={<>
-            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{afterPartyOn ? T2("On") : T2("Off")}</span>
-            <Switch on={afterPartyOn} onChange={function(v){ onSaveField('after_party_enabled', v); }} title={T2("After party for this function?")} />
-          </>}>
-          {afterPartyOn ? (
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
-                <input type="number" min="0" inputMode="numeric" value={val('after_party_pax')}
-                  onChange={function(e){ onChangeField('after_party_pax', e.target.value); }}
-                  onBlur={function(){ commitNumber('after_party_pax'); }}
-                  style={{ ...inputStyle, width: 90 }} />
-              </label>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
-                <TimeInput12 value={val('after_party_start_time')} onCommit={function(v){ onSaveField('after_party_start_time', v); }} />
-              </div>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Wind-up")}</div>
-                <TimeInput12 value={val('after_party_windup_time')} onCommit={function(v){ onSaveField('after_party_windup_time', v); }} />
-              </div>
-            </div>
-          ) : (
-            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No after party for this function.")}</div>
-          )}
-        </Panel>
-
-        {/* ── Bhaat Function ── */}
-        <Panel icon="utensils" badgeBg={K.brandBg} badgeColor={K.brand} title={T2("Bhaat Function")}
-          right={<>
-            <span style={{ fontSize: 12, color: K.textFaint, fontWeight: 600 }}>{bhaatOn ? T2("On") : T2("Off")}</span>
-            <Switch on={bhaatOn} onChange={function(v){ onSaveField('bhaat_function_enabled', v); }} title={T2("Bhaat function for this function?")} />
-          </>}>
-          {bhaatOn ? (
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-end" }}>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span style={{ fontSize: 11, fontWeight: 600, color: K.textMuted }}>{T2("Pax")}</span>
-                <input type="number" min="0" inputMode="numeric" value={val('bhaat_function_pax')}
-                  onChange={function(e){ onChangeField('bhaat_function_pax', e.target.value); }}
-                  onBlur={function(){ commitNumber('bhaat_function_pax'); }}
-                  style={{ ...inputStyle, width: 90 }} />
-              </label>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("Start")}</div>
-                <TimeInput12 value={val('bhaat_function_start_time')} onCommit={function(v){ onSaveField('bhaat_function_start_time', v); }} />
-              </div>
-              <div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: K.textMuted, marginBottom: 6 }}>{T2("End")}</div>
-                <TimeInput12 value={val('bhaat_function_end_time')} onCommit={function(v){ onSaveField('bhaat_function_end_time', v); }} />
-              </div>
-            </div>
-          ) : (
-            <div style={{ fontSize: 12.5, color: K.textFaint, fontStyle: "italic" }}>{T2("No Bhaat function for this function.")}</div>
-          )}
-        </Panel>
-
-      </div>
-      </div>
-
-      {/* ── Notes — full width ── */}
-      <div style={{ marginTop: 16 }}>
+        {/* ── Notes ── */}
         <Panel icon="fileText" badgeBg={K.surfaceAlt} badgeColor={K.textMuted} title={T2("Notes")}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 16 }}>
             <FPTextArea label={T2("Service style notes")}
               placeholder={T2("e.g. plated starters, live chaat counter, cake cutting at 9pm…")}
               value={val('service_notes')} onChange={function(v){ onChangeField('service_notes', v); }} onBlur={function(){ commitText('service_notes'); }} />
@@ -824,6 +884,8 @@ export function FunctionPlanTab({ T2, fp, event, onSaveField, onOpenPrint, onOpe
             </div>
           </div>
         </Panel>
+
+      </div>
       </div>
 
       {/* ── Guest Signature — full width, closing confirmation. Locked the
@@ -904,5 +966,5 @@ function FPTextArea({ label, placeholder, value, onChange, onBlur, rows }) {
   );
 }
 
-export { TIME_FIELDS, TIME_FIELD_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, SPICE_LEVELS, SWEETNESS_LEVELS, OIL_LEVELS, COMMUNITY_OPTIONS, calcDriversFoodTotal };
+export { TIME_FIELDS, FOOD_SERVICE_TIME_GROUPS, EVENT_TIME_GROUPS, EQUIP_FIELDS, getLmsPlateInfo, SPICE_LEVELS, SWEETNESS_LEVELS, OIL_LEVELS, COMMUNITY_OPTIONS, calcDriversFoodTotal };
 export default FunctionPlanTab;
