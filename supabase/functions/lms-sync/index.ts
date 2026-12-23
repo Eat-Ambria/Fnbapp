@@ -162,9 +162,14 @@ async function getMasters(sb: any, userId: string): Promise<{
       const json = await lmsPost("/api/v1/createcommon_api/get_venue_list", { lead_type: "I" });
       const list = json.venueData || json.data || json || [];
       venues = {};
+      // Confirmed live shape (2026-12-25): {id, vnu_name, ...} — v.name/
+      // v.venue_id/v.venue_name never matched anything, so this cache has
+      // been silently empty since this function was written. Keeping the
+      // old checks too costs nothing and covers a future API shape change.
       (Array.isArray(list) ? list : []).forEach((v: any) => {
         if (v.id && v.name) venues[String(v.id)] = v.name;
         if (v.venue_id && v.venue_name) venues[String(v.venue_id)] = v.venue_name;
+        if (v.id && v.vnu_name) venues[String(v.id)] = v.vnu_name;
       });
       await sb.from("lms_masters").upsert({ key: "venues", data: venues, fetched_at: new Date().toISOString() });
     } catch (e) {
@@ -179,9 +184,14 @@ async function getMasters(sb: any, userId: string): Promise<{
       const json = await lmsPost("/api/v1/createcommon_api/get_catering_list", { filterbyid: "" });
       const list = json.cateringData || json.data || json || [];
       menus = {};
+      // Confirmed live shape (2026-12-25): {id, menuname, ...} — m.name/
+      // m.menu_id/m.menu_name never matched anything, so this cache has
+      // been silently empty since this function was written. Keeping the
+      // old checks too costs nothing and covers a future API shape change.
       (Array.isArray(list) ? list : []).forEach((m: any) => {
         if (m.id && m.name) menus[String(m.id)] = m.name;
         if (m.menu_id && m.menu_name) menus[String(m.menu_id)] = m.menu_name;
+        if (m.id && m.menuname) menus[String(m.id)] = m.menuname;
       });
       await sb.from("lms_masters").upsert({ key: "menus", data: menus, fetched_at: new Date().toISOString() });
     } catch (e) {
@@ -196,9 +206,18 @@ async function getMasters(sb: any, userId: string): Promise<{
       const json = await lmsPost("/api/v1/createcommon_api/get_function_detail", { functype: "" });
       const list = json.functionData || json.data || json || [];
       functions = {};
+      // Confirmed live shape (2026-12-25): {id, function_name, ...} — f.name/
+      // f.func_id/f.func_name never matched anything, so this cache has been
+      // silently empty since this function was written — the root cause of
+      // catering/ODC functions (which almost never carry row.functionname
+      // directly) printing the literal fallback "Function" on their Function
+      // Plan instead of their real LMS occasion type (e.g. "BIRTHDAY").
+      // Keeping the old checks too costs nothing and covers a future API
+      // shape change.
       (Array.isArray(list) ? list : []).forEach((f: any) => {
         if (f.id && f.name) functions[String(f.id)] = f.name;
         if (f.func_id && f.func_name) functions[String(f.func_id)] = f.func_name;
+        if (f.id && f.function_name) functions[String(f.id)] = String(f.function_name).trim();
       });
       await sb.from("lms_masters").upsert({ key: "functions", data: functions, fetched_at: new Date().toISOString() });
     } catch (e) {

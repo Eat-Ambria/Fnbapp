@@ -2099,3 +2099,33 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   the next app boot's syncAllKitchenMenuMirrors runs. For a live/upcoming
   event, trigger one of those explicitly rather than assuming a DB-only fix is
   complete.
+
+- 2026-12-25 Function Plan print showed the literal fallback "Function" as a
+  catering/ODC event's occasion type (e.g. a real BIRTHDAY booking) instead of
+  its name, and Package showed the generic "Custom" fallback instead of the
+  real menu name — both traced to `supabase/functions/lms-sync/index.ts`'s
+  `getMasters()`: its venues/menus/functions parsing checked field names
+  (`v.name`/`v.venue_id`+`v.venue_name`, `m.name`/`m.menu_id`+`m.menu_name`,
+  `f.name`/`f.func_id`+`f.func_name`) that the real LMS API has never actually
+  returned — confirmed live, the three endpoints respond with `{id, vnu_name}`,
+  `{id, menuname}`, `{id, function_name}` respectively. So all three caches
+  silently resolved to `{}` since this function was written (the `users`
+  master was fine — its parsing already matched LMS's real `firstname`/
+  `lastname`/`username` shape). `row.functionname || masters.functions[...] ||
+  "Function"` therefore only ever had its first branch to fall back on — and
+  catering contracts (`chc_*` fields) almost never carry `row.functionname`
+  directly (56/57 sampled events were the literal fallback), while many venue
+  contracts (`fisc_*` fields) do, which is why this looked ODC-specific even
+  though the underlying cache bug affected both contract types identically.
+  Same `masters.menus` emptiness is why Package fell back to "Custom" whenever
+  a catering row's own `row.menuname` was also blank. Fixed by adding the
+  correct field-name branch to all three loops (kept the old, always-false
+  checks too — harmless, and free insurance against a future API shape
+  change). TRAP: `lms_masters` has RLS enabled with zero policies (by design
+  — see 20261112010000_rls_stage2_enforced.sql's "server-only tables" note),
+  so querying it with the anon key always returns `[]` whether or not it
+  actually has rows — don't mistake that for proof the cache is empty; the
+  real test is calling the live LMS endpoint directly and diffing its response
+  shape against the parsing code. Like `public-fp-view` before it, this fix
+  needs an explicit `supabase functions deploy lms-sync` — editing the source
+  here does not redeploy it.

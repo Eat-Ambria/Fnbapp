@@ -925,7 +925,14 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
           </FRow>
           <FRow>
             <FCell value={event.guest || ''} label="GUEST NAME" />
-            <FCell value={(event.lms_raw && event.lms_raw.fisc_client_mobile) || ''} label="CONTACT NO." />
+            {/* fisc_client_mobile is the venue-contract field name; a catering
+                contract (ODC or in-house) names it chc_contact_no instead —
+                never both on the same row, same reasoning as sessionLabel's
+                own fiscd_session/chcd_session split above. odc_contact_phone
+                is kept as a last-ditch fallback (lms-sync's own copy of this
+                same number for outdoor functions specifically) in case a row
+                was synced before chc_contact_no started being preserved. */}
+            <FCell value={(event.lms_raw && (event.lms_raw.fisc_client_mobile || event.lms_raw.chc_contact_no)) || event.odc_contact_phone || ''} label="CONTACT NO." />
             <FCell value={addressValue} label="ADDRESS" last={!subVenue} />
             {subVenue && <FCell value={subVenue} label="SUB-VENUE" size={7} last />}
           </FRow>
