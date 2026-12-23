@@ -2078,3 +2078,24 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   still has that shape (narrow window, not changed here). DB signature of the bug:
   an fp_history "Removed dish: X" entry within ~0.5s AFTER event_items.created_at
   for X on the same event.
+
+- 2026-12-23 Same bug above also drifted Kitchen Hub from the Function Plan print
+  — a second, independent downstream consumer of the same ghost rows. Kitchen
+  Hub's Event Day/Prep Day/Planning views never read event_items directly; they
+  read `events.menu` (eventItems.js's mirror, menuArr() in KitchenHub.jsx), which
+  just faithfully mirrors whatever's in event_items — it has no concept of
+  "actually selected by the client" vs "an orphaned add-on nobody picked." Of
+  LMS-V-00800-2026-12-23's 8 ghost rows, only "Dahi Bhalla" leaked into the
+  mirror (the other 7 are bev/frt-dept or composite/no-recipe, which the mirror
+  already excludes) — kitchen staff were being told via Kitchen Hub to cook a
+  dish the client never chose and that didn't appear as an addition anywhere on
+  the printed FP. Confirmed live: deleting the 8 event_items rows, then merely
+  OPENING the event in EventMenuBuilderView (view-only; the FP stayed locked),
+  was enough to self-heal the mirror — its own "mirrorKitchenMenu(dishItems) on
+  load" effect (no lock-status gate) fires on every open regardless of edit
+  permission. TRAP: a direct DB fix to event_items (outside the app, e.g. a
+  support/cleanup script) does NOT by itself fix Kitchen Hub — the mirror stays
+  stale until either someone opens that event in EventMenuBuilderView again, or
+  the next app boot's syncAllKitchenMenuMirrors runs. For a live/upcoming
+  event, trigger one of those explicitly rather than assuming a DB-only fix is
+  complete.
