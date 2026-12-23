@@ -2129,3 +2129,20 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   shape against the parsing code. Like `public-fp-view` before it, this fix
   needs an explicit `supabase functions deploy lms-sync` — editing the source
   here does not redeploy it.
+
+- 2026-12-25 (same day, after the fix above was deployed and a fresh sync was
+  run manually) — the bug didn't clear. Second, independent bug in the same
+  function: `getMasters()`'s own cache check was `if (!cacheMap.venues)` (and
+  the same for menus/functions/users) — but a cached row holding `{}` (which
+  is exactly what every run before the fix above wrote) is still a truthy
+  object, so `!{}` is `false` and the refetch was being skipped, re-using the
+  useless empty cache for up to 24h at a time regardless of how many times
+  the underlying parsing bug got fixed and redeployed. Replaced with a
+  `hasUsable(v)` helper (`!!v && Object.keys(v).length > 0`) used by all four
+  master caches. TRAP: after fixing a "the cached data is wrong" bug in this
+  function, a fresh sync run is NOT enough to prove the fix worked — the
+  cache-age check only looks at `fetched_at` (24h), not at whether the data
+  it's reusing is actually usable, so a bad cache written before the fix can
+  silently survive it. Confirm by checking what the actual function/menu
+  names resolved to for a known test event AFTER a resync, not just that the
+  sync ran without error.

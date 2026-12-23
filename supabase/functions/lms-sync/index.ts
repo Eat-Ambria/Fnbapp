@@ -154,10 +154,21 @@ async function getMasters(sb: any, userId: string): Promise<{
   (cached || []).forEach((r: any) => {
     if (new Date(r.fetched_at) > stale) cacheMap[r.key] = r.data;
   });
+  // A fresh-but-EMPTY cached object ({}) is still truthy — `!cacheMap.venues`
+  // alone would treat it as "already cached, skip the refetch" and keep
+  // re-using an empty master forever (up to 24h at a time) instead of
+  // retrying. This is exactly what happened here: a run before the
+  // get_venue_list/get_catering_list/get_function_detail field-name fix
+  // above cached {} for all three, and every run since then saw a fresh-
+  // looking but useless cache and never refetched. hasUsable() below is the
+  // real "do we need to fetch" check every master uses now.
+  function hasUsable(v: any): boolean {
+    return !!v && Object.keys(v).length > 0;
+  }
 
   // Venues
   let venues: Record<string, string> = cacheMap.venues || {};
-  if (!cacheMap.venues) {
+  if (!hasUsable(cacheMap.venues)) {
     try {
       const json = await lmsPost("/api/v1/createcommon_api/get_venue_list", { lead_type: "I" });
       const list = json.venueData || json.data || json || [];
@@ -179,7 +190,7 @@ async function getMasters(sb: any, userId: string): Promise<{
 
   // Menus
   let menus: Record<string, string> = cacheMap.menus || {};
-  if (!cacheMap.menus) {
+  if (!hasUsable(cacheMap.menus)) {
     try {
       const json = await lmsPost("/api/v1/createcommon_api/get_catering_list", { filterbyid: "" });
       const list = json.cateringData || json.data || json || [];
@@ -201,7 +212,7 @@ async function getMasters(sb: any, userId: string): Promise<{
 
   // Function types
   let functions: Record<string, string> = cacheMap.functions || {};
-  if (!cacheMap.functions) {
+  if (!hasUsable(cacheMap.functions)) {
     try {
       const json = await lmsPost("/api/v1/createcommon_api/get_function_detail", { functype: "" });
       const list = json.functionData || json.data || json || [];
@@ -234,7 +245,7 @@ async function getMasters(sb: any, userId: string): Promise<{
   // writing over a good name with a blank one in that case; see their own
   // comments.
   let users: Record<string, string> = cacheMap.users || {};
-  if (!cacheMap.users) {
+  if (!hasUsable(cacheMap.users)) {
     try {
       const json = await lmsPost("/api/v1/createcommon_api/get_user_list", { search_byuserid: "" });
       const list = json.userdata || json.data || json || [];
