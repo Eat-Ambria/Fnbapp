@@ -1440,11 +1440,38 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
   useEffect(function(){
     if (loading || !event || !event.id || !currentUser || !placements) return;
     if (Object.keys(catalogueIdsByPkgDishName).length === 0) return;
-    var seedNames = unplacedDishNames(dishItems.map(function(x){ return x.dish_name; }), placements);
+    // Reads the REFS, not this render's own dishItems/placements closure,
+    // and hands seedPlacementsForDishes a live getter for the same reason.
+    // This effect is async and re-fires on every dishItems/placements
+    // change, so it routinely overlaps another write that is mid-flight —
+    // and it used to write this render's `placements` snapshot (plus its
+    // own new rows) back as an absolute value, twice. Root-caused on a real
+    // event, 2026-12-16: "Load defaults" sets the new dishItems, awaits one
+    // more round trip, THEN prunes the removed dishes' placements. This
+    // effect fired in that gap off a render that still held the un-pruned
+    // placements, and wrote them straight back over the prune. Every dish
+    // the reset had just removed kept a checked card with no event_items
+    // row behind it, and unchecking one re-inserted it as an add-on with
+    // no placement (see toggleDishPlacement's own full-removal comment) —
+    // eight such rows then printed under "Extras" on the client's menu.
+    //
+    // Only a server-confirmed row (one with an `id`) is ever seeded: a
+    // dish toggled on is in dishItems optimistically BEFORE its insert
+    // lands, and seeding its placement in that window failed the
+    // event_item_placements -> event_items FK (a 409 on every single
+    // either-or pick, visible in the console) while leaving the optimistic
+    // placement row behind locally. The row's real insert re-fires this
+    // effect a moment later, by which point the click's own placement
+    // write has normally covered it.
+    var liveItems = dishItemsRef.current || [];
+    var livePlacements = placementsRef.current || [];
+    var confirmedNames = liveItems.filter(function(x){ return x && x.id; }).map(function(x){ return x.dish_name; });
+    var seedNames = unplacedDishNames(confirmedNames, livePlacements);
     if (seedNames.length === 0) return;
     menuItemOps.seedPlacementsForDishes(
-      itemsOpsConfig, placements, seedNames, catalogueIdsByPkgDishName,
-      function(next){ placementsRef.current = next; setPlacements(next); }
+      itemsOpsConfig, livePlacements, seedNames, catalogueIdsByPkgDishName,
+      function(next){ placementsRef.current = next; setPlacements(next); },
+      function(){ return placementsRef.current || []; }
     ).catch(function(e){ console.error('[EventMenuBuilder] placement self-heal failed:', e); });
   // eslint-disable-next-line
   }, [loading, placements, catalogueIdsByPkgDishName, dishItems]);
@@ -2464,7 +2491,18 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
         // dishItems/placements state closures) — each call must see the
         // previous one's own write, same reasoning as onTogglePlacement's
         // own stale-closure fix earlier this session.
+        // Each pair is re-checked against the live ref immediately before
+        // its own write: toggleDishPlacement is a bare toggle, and the
+        // boot self-heal effect above can seed these very same native
+        // placements concurrently (it fires the moment the reset's new
+        // dishItems render). A pair computed as "missing" a few awaits ago
+        // that has since been placed would otherwise be toggled OFF again
+        // — and, being that dish's only placement, take the dish with it.
+        function isPlacedNow(pair) {
+          return (placementsRef.current || []).some(function(p){ return p.dish_name === pair.name && p.catalogue_section_id === pair.id; });
+        }
         for (var i = 0; i < addPairs.length; i++) {
+          if (isPlacedNow(addPairs[i])) continue;
           await menuItemOps.toggleDishPlacement(
             itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], addPairs[i].name, addPairs[i].id, !!templateSet[addPairs[i].name],
             function(next){ dishItemsRef.current = next; setDishItems(next); },
@@ -2472,6 +2510,7 @@ export function EventMenuBuilderView({ event, onClose, lang = "en", currentUser 
           );
         }
         for (var j = 0; j < removePairs.length; j++) {
+          if (!isPlacedNow(removePairs[j])) continue;
           await menuItemOps.toggleDishPlacement(
             itemsOpsConfig, dishItemsRef.current, placementsRef.current || [], removePairs[j].name, removePairs[j].id, !!templateSet[removePairs[j].name],
             function(next){ dishItemsRef.current = next; setDishItems(next); },

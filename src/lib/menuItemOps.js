@@ -253,10 +253,30 @@ export async function toggleDishPlacement(config, dishItems, placements, dishNam
     // This was the dish's only placement — a full removal. Deletes the
     // event_items row; the FK's ON DELETE CASCADE removes the now-orphaned
     // placement row for free, no separate placements delete needed here.
-    var removed = await toggleDishItem(config, dishItems, dishName, isTemplate, onOptimisticItems);
+    //
+    // An explicit, idempotent DELETE — deliberately NOT a call to
+    // toggleDishItem. toggleDishItem is a bare toggle keyed on whether
+    // `dishItems` holds the dish; this branch is reached from `placements`
+    // holding it. Whenever those two disagree (a placement row still in
+    // local state for a dish whose event_items row is already gone), the
+    // "toggle" silently INVERTED: unchecking the card INSERTED a brand-new
+    // event_items row (is_addon:true for anything off-template) with no
+    // placement at all, while this function still reported 'removed' and
+    // the card went unchecked. Root-caused on a real event (2026-12-16):
+    // "Load defaults" removed 45 dishes, a racing write put their stale
+    // placements back into local state, the cards kept showing checked,
+    // and every click to uncheck one re-created it as a hidden "Extras"
+    // add-on that then printed on the client's menu. A delete is the right
+    // thing in BOTH possible readings of that mismatch — the row is really
+    // gone (no-op) or it's really there (removed, as the click asked).
+    var itemsAfterFullRemoval = (dishItems || []).filter(function(x){ return x.dish_name !== dishName; });
     var placementsAfterFullRemoval = (placements || []).filter(function(p){ return p.dish_name !== dishName; });
+    onOptimisticItems(itemsAfterFullRemoval);
     onOptimisticPlacements(placementsAfterFullRemoval);
-    return { action: 'removed', nextItems: removed.nextItems, nextPlacements: placementsAfterFullRemoval };
+    var delItem = await supabase.from(config.itemsTable).delete()
+      .eq(config.itemsFk, config.itemsFkValue).eq('dish_name', dishName);
+    if (delItem.error) throw delItem.error;
+    return { action: 'removed', nextItems: itemsAfterFullRemoval, nextPlacements: placementsAfterFullRemoval };
   }
 
   // Not placed here yet — select the dish first if it isn't selected at
@@ -371,7 +391,24 @@ export async function removeSectionPlacements(config, dishItems, placements, cat
 // entire baseline as removed, plus two untouched sections as "removed"
 // outright, the moment Phase 4's print cutover actually got exercised for
 // real instead of just against Phase 1's dry-run sample.
-export async function seedPlacementsForDishes(config, placements, dishNames, dishCatalogueIds, onOptimisticPlacements) {
+//
+// `getLatestPlacements` (optional): returns the caller's CURRENT placements
+// (a ref read, not a render-time snapshot). Both writes below used to be
+// built purely from the `placements` argument — an absolute array handed
+// back to the caller's setter, once immediately and once more after the
+// upsert's round trip. Anything that changed local placements in between
+// (most damagingly "Load defaults" pruning the placements of the dishes it
+// had just removed) was silently overwritten with the older snapshot,
+// bringing those placements back for dishes no longer on the menu at all.
+// With the getter, the base of each write is whatever is current at that
+// moment, and the post-upsert pass only swaps a still-present optimistic
+// placeholder for its real server row — it never re-adds anything.
+export async function seedPlacementsForDishes(config, placements, dishNames, dishCatalogueIds, onOptimisticPlacements, getLatestPlacements) {
+  function latestOr(fallback) {
+    if (typeof getLatestPlacements !== 'function') return fallback;
+    return getLatestPlacements() || [];
+  }
+  placements = latestOr(placements);
   // Pure "which pairs are missing" computation moved to menuSectionDiff.js so
   // Reports & Analysis' in-memory "virtual seed" (same question, never
   // written to the DB) can't drift from this live write path.
@@ -394,7 +431,7 @@ export async function seedPlacementsForDishes(config, placements, dishNames, dis
   if (ins.error) throw ins.error;
   var byKey = {};
   (ins.data || []).forEach(function(r){ byKey[r.dish_name + '|' + r.catalogue_section_id] = r; });
-  var reconciled = nextPlacements.map(function(p){
+  var reconciled = latestOr(nextPlacements).map(function(p){
     var key = p.dish_name + '|' + p.catalogue_section_id;
     return byKey[key] || p; // an ignored duplicate returns no row — the optimistic placeholder stands in, harmless
   });

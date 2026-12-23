@@ -2056,3 +2056,25 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   not a precise bound — the weight model doesn't account for a wrapped dish NAME
   (only wrapped descriptions), so leave it some margin rather than tuning it to the
   exact edge of zero overflow on one sample event.
+
+- 2026-12-23 Menu builder: "Load defaults" left ghost-checked cards, and unchecking
+  one silently ADDED the dish as a hidden add-on (printed under "Extras" on a real
+  client menu, LMS-V-00800-2026-12-23). Two bugs stacked. (1) EventMenuBuilderView's
+  placement self-heal effect passed its render-time `placements` snapshot to
+  `seedPlacementsForDishes`, which wrote absolute arrays built from that snapshot
+  (optimistically, then again after the upsert). `applyPackageDefaults` sets the new
+  dishItems, awaits one more round trip, THEN prunes the removed dishes' placements
+  — the effect fired in that gap and wrote the un-pruned placements back. (2)
+  `toggleDishPlacement`'s "last placement -> full removal" branch delegated to
+  `toggleDishItem`, a bare toggle keyed on `dishItems`; with a placement in local
+  state but no event_items row it INSERTED (is_addon:true, zero placements) while
+  still returning action 'removed'. Fix: the effect reads dishItemsRef/placementsRef
+  and passes a live getter (new optional 6th arg), seeds only server-confirmed rows
+  (`x.id` — also stops a 409 FK error on every either-or pick), the reset's
+  add/remove loop re-checks the ref before each toggle, and the full-removal branch
+  is now an explicit idempotent DELETE. TRAP: every setter in this file that takes
+  an absolute `next` array built before an `await` can clobber a concurrent write —
+  `toggleDishPlacement`'s own post-upsert `onOptimisticPlacements(finalPlacements)`
+  still has that shape (narrow window, not changed here). DB signature of the bug:
+  an fp_history "Removed dish: X" entry within ~0.5s AFTER event_items.created_at
+  for X on the same event.

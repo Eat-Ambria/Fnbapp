@@ -687,6 +687,31 @@ describe('toggleDishPlacement', () => {
     const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_items');
     expect(del).toBeTruthy();
   });
+
+  // Regression, real event 2026-12-16: a placement row still in local state
+  // for a dish whose event_items row is already gone (Load defaults had
+  // removed it; a racing write resurrected the stale placement). The card
+  // showed checked; unchecking it used to delegate to toggleDishItem's bare
+  // toggle, which saw "not selected" and INSERTED the dish as an add-on
+  // with no placement — it then printed under "Extras" on the client menu.
+  it('unchecking a stale placement whose dish is NOT in dishItems never inserts the dish', async () => {
+    const items = [{ dish_name: 'Margherita Pizza', is_addon: false }];
+    const placements = [
+      { event_id: 'EVT-1', dish_name: 'Margherita Pizza', catalogue_section_id: 'cat-pizza' },
+      { event_id: 'EVT-1', dish_name: '5 Indian & 5 Imported Fruits', catalogue_section_id: 'cat-fruit-counter' },
+    ];
+    const onItems = vi.fn();
+    const onPlacements = vi.fn();
+    const result = await toggleDishPlacement(ITEMS_CONFIG, items, placements, '5 Indian & 5 Imported Fruits', 'cat-fruit-counter', false, onItems, onPlacements);
+    expect(result.action).toBe('removed');
+    expect(dbCalls.filter(c => c.op === 'upsert' || c.op === 'insert')).toEqual([]);
+    const del = dbCalls.find(c => c.op === 'delete' && c.table === 'event_items');
+    expect(del.col).toBe('dish_name');
+    expect(del.value).toBe('5 Indian & 5 Imported Fruits');
+    expect(result.nextItems).toEqual(items);
+    expect(result.nextPlacements).toEqual([placements[0]]);
+    expect(onPlacements).toHaveBeenLastCalledWith([placements[0]]);
+  });
 });
 
 describe('removeSectionPlacements', () => {
@@ -780,6 +805,40 @@ describe('seedPlacementsForDishes', () => {
     expect(result).toBe(existing);
     expect(dbCalls.length).toBe(0);
     expect(onPlacements).not.toHaveBeenCalled();
+  });
+
+  // Regression, same real event: the boot self-heal handed this function a
+  // render-time snapshot, and both of its writes were absolute arrays built
+  // from that snapshot — so a "Load defaults" prune landing in between was
+  // overwritten, bringing back the placements of dishes just removed.
+  it('with a live getter, never writes back a placement that was pruned while the upsert was in flight', async () => {
+    const stale = { event_id: 'EVT-1', dish_name: 'Old Composite Dish', catalogue_section_id: 'cat-pizza' };
+    let live = [stale];
+    const setLive = (next) => { live = next; };
+    const pending = seedPlacementsForDishes(ITEMS_CONFIG, live, ['Margherita Pizza'], { 'Margherita Pizza': ['cat-pizza'] }, setLive, () => live);
+    // The optimistic write has already happened synchronously; now the
+    // reset prunes the dish it just removed, before the upsert resolves.
+    expect(live.length).toBe(2);
+    live = live.filter(p => p.dish_name !== 'Old Composite Dish');
+    await pending;
+    expect(live).toEqual([
+      { event_id: 'EVT-1', dish_name: 'Margherita Pizza', catalogue_section_id: 'cat-pizza', id: 'new-row-id-0' },
+    ]);
+  });
+
+  it('with a live getter, bases the seed on the CURRENT placements, not the snapshot argument', async () => {
+    const stale = { event_id: 'EVT-1', dish_name: 'Old Composite Dish', catalogue_section_id: 'cat-pizza' };
+    let live = []; // already pruned by the time the effect's async body runs
+    await seedPlacementsForDishes(ITEMS_CONFIG, [stale], ['Margherita Pizza'], { 'Margherita Pizza': ['cat-pizza'] }, (next) => { live = next; }, () => live);
+    expect(live.map(p => p.dish_name)).toEqual(['Margherita Pizza']);
+  });
+
+  it('with a live getter, does not re-add a seeded row that was removed while the upsert was in flight', async () => {
+    let live = [];
+    const pending = seedPlacementsForDishes(ITEMS_CONFIG, live, ['Margherita Pizza'], { 'Margherita Pizza': ['cat-pizza'] }, (next) => { live = next; }, () => live);
+    live = [];
+    await pending;
+    expect(live).toEqual([]);
   });
 });
 
