@@ -132,7 +132,14 @@ function FCell({ value, label, last, wide, hi }) {
 // section's own (unnormalized) name} — lets a subsection with no mapping of
 // its OWN inherit its parent section's mapped timing (a direct mapping on
 // the subsection itself, if any, still wins — see the lookup below).
-export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading, sectionTimingMap, timingByEvent, sectionParentByChildName }) {
+// daySheetYieldFor(dishName, ev) -> {kg, pcs} | null — KitchenHub.jsx's own
+// per-function finished-quantity estimate (reuses the Planning tab's own
+// getScaledIngredients effKg, so this print can never show a different
+// number than Planning already does for the same dish/function). Optional —
+// a caller with nothing to offer here (none exists today, but kept optional
+// for resilience) simply prints no quantity, same as a dish with no
+// configured base_yield.kg.
+export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDish, dishGroupInfoFor, date, rangeEnd, isRange, anaGp, onClose, T2, loading, sectionTimingMap, timingByEvent, sectionParentByChildName, daySheetYieldFor }) {
   // Printed-page language is a separate, explicit choice from the app's own
   // lang toggle (T2/the kitchen floor reads Hindi dish names regardless of
   // whichever language the office tablet that opened this print happens to
@@ -580,6 +587,16 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               });
               if (fnDishes.length === 0) return null;
               var groups = groupDishesFor(ev.id, fnDishes);
+              // Attach each item's own kg/pc estimate ONCE here — reused
+              // as-is by both the cost estimate right below and the actual
+              // render (not recomputed there), same reasoning as badgeInfo's
+              // own comment: the text costed and the text rendered can never
+              // drift apart this way.
+              groups.forEach(function (gr) {
+                gr.items.forEach(function (item) {
+                  item.yield = daySheetYieldFor ? daySheetYieldFor(item.name, ev) : null;
+                });
+              });
               // Real printed <li> count — NOT fnDishes.length. A dish placed
               // under 2+ real catalogue sections now prints one <li> under
               // EACH heading (see groupDishesFor's own comment above), so the
@@ -590,7 +607,18 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
               // page" bug (see the budget constants' own comment up top) —
               // just for a different reason than the cases already guarded
               // against there.
-              var totalLines = groups.reduce(function (s, gr) { return s + gr.items.length; }, 0);
+              //
+              // A dish with a printed kg/pc line underneath it costs 2 "lines"
+              // worth of DISH_LINE_PX, not 1 — it genuinely renders a second,
+              // shorter block-level line inside the same <li> (see the render
+              // below). Charging a FULL extra DISH_LINE_PX for it over-costs
+              // a little (that second line is actually shorter than a full
+              // dish row), same headroom-over-exact philosophy as every other
+              // per-unit cost in this file — the point is to never UNDER-cost
+              // it, not to size it exactly.
+              var totalLines = groups.reduce(function (s, gr) {
+                return s + gr.items.reduce(function (s2, item) { return s2 + (item.yield ? 2 : 1); }, 0);
+              }, 0);
               var badgeInfo = (!mpLoading && !mpLoadError) ? badgeInfoFor(ev, counterKey, counterMeta, lentToCounters) : null;
               return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines, badgeInfo: badgeInfo };
             }).filter(Boolean);
@@ -773,9 +801,20 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                 </div>
                                 <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
                                   {grp.items.map(function (it) {
+                                    // Quantity to make, kg and/or pc — only when the dish's
+                                    // own recipe has a configured base_yield (see
+                                    // daySheetYieldFor's own comment in KitchenHub.jsx);
+                                    // never a guessed number. A separate block-level line,
+                                    // not appended inline, so it never changes how many
+                                    // lines the dish NAME itself wraps to — this file's own
+                                    // page-budget cost above already charges a flat second
+                                    // DISH_LINE_PX for it (see totalLines' own comment).
+                                    var y = it.yield;
+                                    var yText = y ? [y.kg != null ? (y.kg + ' kg') : null, y.pcs != null ? (y.pcs + ' pc') : null].filter(Boolean).join(' · ') : '';
                                     return (
                                       <li key={it.name} style={{ fontSize: isHindiPrint ? 17 : 15, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
                                         <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
+                                        {yText && <div style={{ fontSize: isHindiPrint ? 13 : 11, color: "#777", fontWeight: 400, marginTop: 1 }}>{yText}</div>}
                                       </li>
                                     );
                                   })}

@@ -3095,6 +3095,30 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     return {ing:null, effKg:null, warn:null, planned:false};
   }
 
+  // Day Sheet: per-function finished-quantity estimate (kg and/or pieces) for
+  // one dish — reuses getScaledIngredients' own effKg (same chef
+  // overrides/yield-multiplier precedence the Planning tab's Yield row
+  // already shows), so the Day Sheet can never print a different number for
+  // the same dish/function than Planning does. `pcs` is derived from `kg` via
+  // the recipe's own fixed pcs-per-kg ratio at base_pax (same conversion the
+  // Planning tab's own pcsPerKg/suggestedPcs already use), not computed
+  // independently. Returns null when the recipe has no base_yield.kg at all —
+  // a dish with no configured yield has nothing reliable to print, never a
+  // guessed number.
+  function daySheetYieldFor(dishName, ev) {
+    const rec = findRecipeForDish(dishName);
+    const baseKg = rec?.ingredients?.base_yield?.kg || null;
+    if (!baseKg) return null;
+    const { effKg } = getScaledIngredients(dishName, ev);
+    if (effKg == null) return null;
+    const basePcs = rec?.ingredients?.base_yield?.pcs || null;
+    const pcsPerKg = basePcs ? basePcs / baseKg : null;
+    return {
+      kg: Math.round(effKg * 10) / 10,
+      pcs: pcsPerKg != null ? Math.round(effKg * pcsPerKg) : null,
+    };
+  }
+
   // A regular (non-bg) dish shared by multiple functions on the same day only
   // ever gets ONE fEvId — the byDish/byDishD1 build loop pins it to whichever
   // function's menu added the dish first, and never updates it when a second
@@ -8193,6 +8217,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                 contributingEvsForDish={dayContributingEvsForDish} dishGroupInfoFor={dayDishGroupInfoFor} loading={daySheetLoading}
                 sectionTimingMap={daySheetSectionTimingMap} timingByEvent={daySheetTimingsByEvent}
                 sectionParentByChildName={daySheetSectionParentNameByChildName}
+                daySheetYieldFor={daySheetYieldFor}
                 date={planSelDate} rangeEnd={effRangeEnd} isRange={isRange}
                 anaGp={anaGp} onClose={()=>setShowDaySheet(false)} T2={T2} />
             )}
