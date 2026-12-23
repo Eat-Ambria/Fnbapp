@@ -805,19 +805,23 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                                     // own recipe has a configured base_yield (see
                                     // daySheetYieldFor's own comment in KitchenHub.jsx);
                                     // never a guessed number. Appended inline after the dish
-                                    // name (same line), not as a separate block-level line —
-                                    // but it can still push a long name + qty combo onto a
-                                    // wrapped second line in these narrow columns, so the
-                                    // page-budget cost above still charges a flat second
-                                    // DISH_LINE_PX for it (see totalLines' own comment) —
-                                    // over-costing a one-line case is safe, under-costing a
-                                    // wrapped one is the bug this file exists to prevent.
+                                    // name (same line) — whiteSpace:nowrap keeps "· X kg · Y pc"
+                                    // from breaking mid-way; the space before the span is a
+                                    // normal breakable one, so the whole qty chunk moves to the
+                                    // next line as a single unit when a long name wraps, rather
+                                    // than splitting across the line break. It can still push a
+                                    // long name + qty combo onto a wrapped second line in these
+                                    // narrow columns, so the page-budget cost above still
+                                    // charges a flat second DISH_LINE_PX for it (see totalLines'
+                                    // own comment) — over-costing a one-line case is safe,
+                                    // under-costing a wrapped one is the bug this file exists
+                                    // to prevent.
                                     var y = it.yield;
                                     var yText = y ? [y.kg != null ? (y.kg + ' kg') : null, y.pcs != null ? (y.pcs + ' pc') : null].filter(Boolean).join(' · ') : '';
                                     return (
                                       <li key={it.name} style={{ fontSize: isHindiPrint ? 17 : 15, padding: "3px 0 3px 13px", position: "relative", borderBottom: "1px dotted #ddd" }}>
                                         <span style={{ position: "absolute", left: 0, color: "#999" }}>—</span>{dishLabel(it.name, printLang)}
-                                        {yText && <span style={{ fontSize: isHindiPrint ? 13 : 11, color: "#777", fontWeight: 400 }}> · {yText}</span>}
+                                        {yText && <React.Fragment> <span style={{ fontSize: isHindiPrint ? 13 : 11, color: "#777", fontWeight: 400, whiteSpace: "nowrap" }}>· {yText}</span></React.Fragment>}
                                       </li>
                                     );
                                   })}
