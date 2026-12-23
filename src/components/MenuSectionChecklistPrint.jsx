@@ -1,9 +1,8 @@
 // Ambria FnB — printable "Menu by Section" sheet: one of the 6 fixed
 // buckets (src/lib/serviceMenuCategories.js) per page, each page showing
 // that function's actual menu items in the bucket plus its standing
-// reminders — the print counterpart of MenuSectionChecklistModal.jsx's
-// on-screen view, sharing its data/compute via
-// useMenuSectionCategoryData.js rather than re-fetching separately.
+// reminders. Sources its data/compute from useMenuSectionCategoryData.js
+// (also shared by MenuSectionCategoryConfig.jsx's admin masters editor).
 // Overlay + @page CSS modeled directly on ManpowerPlanPrint.jsx.
 import React from "react";
 import { createPortal } from "react-dom";

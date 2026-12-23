@@ -1,5 +1,5 @@
 // Ambria FnB — admin "master" editor for the Service Manpower Plan's "Menu
-// by Section" view (MenuSectionChecklistModal.jsx).
+// by Section" print (MenuSectionChecklistPrint.jsx).
 //
 // Two independent masters, both admin-editable (see
 // supabase/migrations/20261213040000_service_menu_section_categories.sql):
@@ -9,7 +9,7 @@
 //    read time (serviceMenuCategories.js's topSectionIdFor), so there's
 //    nothing to assign it here.
 //  - The standing "keep in mind" reminder text per bucket, reference-only
-//    (no per-function tick-off — see MenuSectionChecklistModal.jsx's own
+//    (no per-function tick-off — see MenuSectionChecklistPrint.jsx's own
 //    comment for why).
 //
 // Deliberately its own file/tab rather than folded into the existing

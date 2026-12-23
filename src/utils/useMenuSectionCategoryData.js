@@ -1,22 +1,15 @@
 // Ambria FnB — shared data/compute for the Service Manpower Plan's "Menu by
-// Section" view (src/components/MenuSectionChecklistModal.jsx, the
-// on-screen read-only view) and its print counterpart
-// (src/components/MenuSectionChecklistPrint.jsx) — pulled out of the modal
-// into its own hook so the two don't each carry their own copy of the same
-// fetch/compute logic (the two-copies-of-one-fact trap KNOWN_ISSUES.md
-// documents elsewhere in this app).
+// Section" print (src/components/MenuSectionChecklistPrint.jsx) — pulled out
+// into its own hook so the fetch/compute logic has exactly one copy (the
+// two-copies-of-one-fact trap KNOWN_ISSUES.md documents elsewhere in this
+// app). Previously also shared with an on-screen MenuSectionChecklistModal.jsx
+// view, removed 2026-12-23 (redundant with this same print button).
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase.js";
 import { MENU_CATEGORIES, computeMenuByCategory, attachGroupTimings } from "../lib/serviceMenuCategories.js";
 import { TIMING_FIELD_GROUPS, buildSectionTimingLookup, buildSectionParentByChildName, resolveTimingField, formatSectionTiming } from "../lib/sectionTimingMap.js";
 import { subVenueFor, sessionLabelFor } from "./useManpowerPlanData.js";
 
-// Shared by MenuSectionChecklistModal.jsx and MenuSectionChecklistPrint.jsx so
-// the two keep showing the exact same venue/sub-venue/session/pax/"when does
-// this page go live" facts (the two-copies-of-one-fact trap KNOWN_ISSUES.md
-// warns about elsewhere in this app) — each still renders its own cells/JSX,
-// since the on-screen K-themed view and the black-ink print sheet reasonably
-// use different markup for the same values.
 // `groups`: one category's own groups, already timing-sorted by
 // attachGroupTimings — its first entry is the earliest-timed one if any
 // group on this page has a mapped timing at all, so "Live By" always means

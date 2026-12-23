@@ -26,7 +26,6 @@ import { K, tone } from '../utils/theme.js';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { venueTone } from '../data/venuePalette.js';
 import { KPanel, KPill, KBanner, Icon, KStableLabel } from './KitchenUI.jsx';
-import { MenuSectionChecklistModal } from './MenuSectionChecklistModal.jsx';
 import { MenuSectionChecklistPrint } from './MenuSectionChecklistPrint.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
@@ -1118,15 +1117,8 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     loadFailMsg: T2('Could not load saved vendor requirements — check your connection.'),
     saveFailMsg: T2('Could not save that vendor requirement — check your connection.'),
   });
-  // Which function's "Menu by Section" view is open, if any — null when
-  // closed. Holding the event id (not just a bool) means switching the
-  // selected function while the modal is open can't show stale data under
-  // a new header; MenuSectionChecklistModal itself re-fetches on event.id
-  // change, but closing on switch is simpler than relying on that alone.
-  const [menuByCategoryEv, setMenuByCategoryEv] = useState(null);
-  // The print overlay is a separate piece of state (not just "print the
-  // currently-open modal") so it can be closed independently — printing
-  // doesn't have to leave the on-screen modal open behind it.
+  // Which function's "Menu by Section" print is open, if any — null when
+  // closed.
   const [menuByCategoryPrintEv, setMenuByCategoryPrintEv] = useState(null);
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
@@ -1702,10 +1694,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                   </div>
                   <div style={{display:"flex",alignItems:"center",gap:10}}>
                     <KPill toneName="brand">{T2(sel.profileMeta?sel.profileMeta.label:sel.profileKey)}</KPill>
-                    <button type="button" onClick={()=>setMenuByCategoryEv(selected)}
-                      style={{border:`1px solid ${K.accentBorder}`,background:K.accentSoft,color:K.accent,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
-                      {T2("Menu by Section")}
-                    </button>
                     <button type="button" onClick={()=>setMenuByCategoryPrintEv(selected)} title={T2("Print the 6 sections, one per page")}
                       style={{border:`1px solid ${K.lineSoft}`,background:K.surface,color:K.textMuted,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
                       🖨 {T2("Print")}
@@ -2675,8 +2663,6 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
         );
       })()}
 
-      <MenuSectionChecklistModal open={!!menuByCategoryEv} onClose={()=>setMenuByCategoryEv(null)} event={menuByCategoryEv} lang={lang}
-        onPrint={()=>{ setMenuByCategoryPrintEv(menuByCategoryEv); setMenuByCategoryEv(null); }} />
       <MenuSectionChecklistPrint event={menuByCategoryPrintEv} onClose={()=>setMenuByCategoryPrintEv(null)} lang={lang} />
 
     </div>
