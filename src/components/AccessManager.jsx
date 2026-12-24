@@ -15,6 +15,9 @@ import { ManpowerRulesConfig } from './ManpowerRulesConfig.jsx';
 import { SectionTimingConfig } from './SectionTimingConfig.jsx';
 import { ServiceManpowerBaselineConfig } from './ServiceManpowerBaselineConfig.jsx';
 import { MenuSectionCategoryConfig } from './MenuSectionCategoryConfig.jsx';
+import { FunctionTypeBucketsConfig } from './FunctionTypeBucketsConfig.jsx';
+import { ConsumptionCoefficientsConfig } from './ConsumptionCoefficientsConfig.jsx';
+import { DishConsumptionProfileConfig } from './DishConsumptionProfileConfig.jsx';
 
 // ── Shared modal backdrop — or, with `embedded`, plain inline content (used
 // by the Access Manager's "Masters" tab so these same editors render as tab
@@ -211,6 +214,9 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
     {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
     {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
     {key:'menuSectionCategories', icon:'🗒', label:T2("Menu Section Categories")},
+    {key:'functionTypeBuckets', icon:'🎫', label:T2("Function Type Mapping")},
+    {key:'consumptionCoefficients', icon:'⚖️', label:T2("Consumption Coefficients")},
+    {key:'dishConsumptionProfiles', icon:'🍽', label:T2("Dish Consumption Profiles")},
   ];
   function selectMastersSubtab(key){
     setMastersSubtab(key);
@@ -1081,6 +1087,9 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           <ServiceManpowerBaselineConfig open={mastersSubtab==='serviceBaselines'} onClose={()=>{}} lang={lang} embedded />
           <SectionTimingConfig open={mastersSubtab==='sectionTimings'} onClose={()=>{}} lang={lang} embedded />
           <MenuSectionCategoryConfig open={mastersSubtab==='menuSectionCategories'} onClose={()=>{}} lang={lang} embedded />
+          <FunctionTypeBucketsConfig open={mastersSubtab==='functionTypeBuckets'} onClose={()=>{}} lang={lang} embedded />
+          <ConsumptionCoefficientsConfig open={mastersSubtab==='consumptionCoefficients'} onClose={()=>{}} lang={lang} embedded />
+          <DishConsumptionProfileConfig open={mastersSubtab==='dishConsumptionProfiles'} onClose={()=>{}} lang={lang} embedded />
         </div>
       )}
 
