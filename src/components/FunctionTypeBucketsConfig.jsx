@@ -1,17 +1,29 @@
 // Ambria FnB — Function Type bucket mapping (admin only)
 //
-// events.type is free text, resolved from whatever LMS's function master
-// list sends (see supabase/functions/lms-sync/index.ts's getMasters) --
-// not a fixed enum. A consumption model needs a small, fixed set of
-// canonical occasion-type buckets (Reception/Sangeet-Cocktail/Corporate/
-// etc.) to apply a per-bucket multiplier, so this maps every distinct raw
-// type string actually seen on a live event to one of those buckets.
+// events.type is NOT reliable on its own — lms-sync falls back to the
+// literal string "Function" whenever it can't resolve a readable name for
+// the raw LMS occasion code (see supabase/functions/lms-sync/index.ts:304,
+// 378 — the masters.functions cache has been silently empty since that
+// code was written, so this hits the large majority of synced events,
+// ~874 of them live as of 2026-12-24). The real occasion type is still
+// recoverable per-event from event.lms_raw.fiscd_function_type through
+// resolveEffectiveFunctionType() (src/lib/eventItems.js) — the same
+// resolution FunctionPlanPrintView's own header already uses — so this
+// screen groups/maps by THAT resolved type, not the raw events.type
+// column, or "Function" would swallow most real occasion types into one
+// bucket. A manually-created, non-LMS event with no lms_raw still falls
+// back to its own events.type.
+// A consumption model needs a small, fixed set of canonical occasion-type
+// buckets (Reception/Sangeet-Cocktail/Corporate/etc.) to apply a
+// per-bucket multiplier, so this maps every distinct resolved type
+// actually seen on a live event to one of those buckets.
 // Auto-saves per row, same pattern as ManpowerRulesConfig's saveCatCounter.
 import React from "react";
 import { C } from "../data/constants.js";
 import { T } from "../data/translations.js";
 import { supabase } from "../lib/supabase.js";
 import { fetchAllRows } from "../lib/db.js";
+import { resolveEffectiveFunctionType } from "../lib/eventItems.js";
 
 export var FUNCTION_TYPE_BUCKETS = [
   "Reception", "Sangeet / Cocktail", "Corporate", "Birthday",
@@ -32,7 +44,7 @@ export function FunctionTypeBucketsConfig({ open, onClose, lang, embedded = fals
     setLoading(true);
     setErr("");
     Promise.all([
-      fetchAllRows(function () { return supabase.from("events").select("type"); }),
+      fetchAllRows(function () { return supabase.from("events").select("type, lms_raw"); }),
       supabase.from("function_type_buckets").select("*"),
     ]).then(function (res) {
       if (cancelled) return;
@@ -43,7 +55,7 @@ export function FunctionTypeBucketsConfig({ open, onClose, lang, embedded = fals
       (bucketsRes.data || []).forEach(function (r) { bucketMap[r.raw_type] = r.bucket; });
       var counts = {};
       eventsRows.forEach(function (e) {
-        var t = (e.type || "").trim();
+        var t = (resolveEffectiveFunctionType(e) || "").trim();
         if (!t) return;
         counts[t] = (counts[t] || 0) + 1;
       });
@@ -96,7 +108,7 @@ export function FunctionTypeBucketsConfig({ open, onClose, lang, embedded = fals
         <div style={{ padding: "20px 24px", borderBottom: "1px solid " + C.border, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div>
             <div style={{ fontSize: 17, fontWeight: 600, color: C.text, fontFamily: "var(--font-display)" }}>🎫 {PT("Function Type Mapping")}</div>
-            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{PT("Every distinct function type seen on a booked event, mapped to a fixed occasion bucket a consumption model can apply a multiplier to. event.type itself stays whatever LMS sends — this mapping is a separate layer.")}</div>
+            <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{PT("Every distinct resolved occasion type seen on a booked event (from LMS's raw function code, not the events.type column, which often just says \"Function\"), mapped to a fixed bucket a consumption model can apply a multiplier to.")}</div>
           </div>
           {!embedded && <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, background: C.darkCard, border: "1px solid " + C.border, color: C.muted, fontSize: 12, cursor: "pointer", flexShrink: 0 }}>{PT("Close")}</button>}
         </div>
@@ -108,7 +120,7 @@ export function FunctionTypeBucketsConfig({ open, onClose, lang, embedded = fals
           {!loading && !err && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 70px 200px", gap: 8, padding: "0 10px 4px", fontSize: 10, fontWeight: 700, color: C.muted, textTransform: "uppercase", letterSpacing: .4 }}>
-                <div>{PT("Raw type (from LMS)")}</div>
+                <div>{PT("Occasion type (resolved)")}</div>
                 <div>{PT("Events")}</div>
                 <div>{PT("Bucket")}</div>
               </div>
