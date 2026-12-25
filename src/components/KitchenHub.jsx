@@ -53,9 +53,11 @@ const SOP_TINTS = ["#F3DEE3","#EFE3CF","#DDEADF","#F8E2CB","#DEE7F4","#ECDFF1","
 
 // Per-dish Consumption Profile — role/% consumption/non-veg offset/base_rate
 // feeding a future per-dish yield model (dish_consumption_profiles table,
-// keyed by dish_name). Edited right here in the SOP modal, not a separate
-// admin screen that would need adding each of 800+ dishes one at a time —
-// a dish's profile is filled in naturally while already editing its SOP.
+// keyed by dish_name). Edited from a card on the dish's own SOP page (and,
+// for a brand-new dish, inline in the Add Recipe SOP dialog too — see
+// openCpModal/saveCpModal in KitchenHub), not a separate admin screen that
+// would need adding each of 800+ dishes one at a time — a dish's profile is
+// filled in naturally while already looking at its own recipe.
 const DISH_ROLES = [
   { value: "staple", label: "Staple / filler (dal, rice, roti, raita — eaten regardless of diet mix)" },
   { value: "specialty", label: "Specialty / hero (a standalone veg main — displaced by the non-veg equivalent)" },
@@ -2155,41 +2157,101 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   const emptySopStep = ()=>({t:"",i:"",tm:0,ccp:"",d1:false,subs:[]});
   const emptyCpFields = {cpRole:"",cpPct:"",cpOffset:"1",cpBaseRate:"",cpBaseRateUnit:"g"};
   const [sopForm, setSopForm] = useState({name:"",sub:"",catId:"",bg:false,steps:[emptySopStep()],...emptyCpFields});
-  // Guards the async dish_consumption_profiles fetch below against a stale
-  // response landing after the modal's been closed or reopened on a
-  // different dish — same token-ref pattern this project already uses for
-  // out-of-order save responses (e.g. FunctionTypeBucketsConfig's saveBucket).
-  const sopEditLoadTokenRef = useRef(0);
   function openSopAdd(catId){
-    sopEditLoadTokenRef.current++;
     setSopForm({name:"",sub:"",catId:catId||safeArr(RECIPE_DB.cats)[0]?.id||"",bg:false,steps:[emptySopStep()],...emptyCpFields});
     setSopModal({mode:"add",catId:catId||""});
   }
   function openSopEdit(recipe,catId){
-    const myToken = ++sopEditLoadTokenRef.current;
     setSopForm({name:recipe.n,sub:recipe.sub||"",catId:catId||sopCat||"",bg:!!recipe.bg,steps:safeArr(recipe.steps).map(s=>({t:s.t||"",i:s.i||s.desc||"",tm:s.tm||0,ccp:s.ccp||"",d1:!!s.d1,subs:Array.isArray(s.subs)?s.subs.map(sb=>({t:sb.t||"",i:sb.i||"",tm:sb.tm||0,ccp:sb.ccp||""})):[]})),...emptyCpFields});
     setSopModal({mode:"edit",catId:catId||sopCat||"",origName:recipe.n,origId:recipe.id});
-    // Consumption profile lives in its own table, keyed by dish_name — not
-    // part of the recipes row itself, so it needs its own fetch.
-    if(supabase){
-      supabase.from('dish_consumption_profiles').select('*').eq('dish_name',recipe.n).maybeSingle().then(({data,error})=>{
-        if(sopEditLoadTokenRef.current!==myToken) return; // modal closed/reopened since
-        if(error){ console.error('[dish_consumption_profiles] load err',error); return; }
-        if(data) setSopForm(p=>{
-          // Don't clobber anything the user already typed into these fields
-          // while this fetch was still in flight — only apply the loaded
-          // profile if they're all still at their untouched defaults.
-          const untouched=p.cpRole===""&&p.cpPct===""&&p.cpOffset===emptyCpFields.cpOffset&&p.cpBaseRate===""&&p.cpBaseRateUnit===emptyCpFields.cpBaseRateUnit;
-          if(!untouched) return p;
-          return {...p,
-            cpRole:data.role||"",
-            cpPct:data.pct_consumption==null?"":String(data.pct_consumption),
-            cpOffset:String(data.nonveg_menu_offset==null?1:data.nonveg_menu_offset),
-            cpBaseRate:data.base_rate==null?"":String(data.base_rate),
-            cpBaseRateUnit:data.base_rate_unit||"g",
-          };
-        });
-      });
+  }
+  // Consumption Profile — a dedicated card + modal on the recipe's own SOP
+  // page (the detail view below), independent of the Add/Edit Recipe SOP
+  // dialog above. That dialog still writes one of these rows itself when
+  // creating a brand-new dish (mode 'add', where there's no detail page yet
+  // to edit it from) — once a recipe exists, this card is the only place its
+  // profile is edited, so there's one surface per dish instead of two that
+  // could drift out of sync.
+  const [dishCp, setDishCp] = useState(null); // the loaded profile row for sopRecipe, or null if none
+  const [dishCpLoading, setDishCpLoading] = useState(false);
+  const dishCpLoadTokenRef = useRef(0);
+  // Which dish's page is actually showing right now — a ref, not state,
+  // read inside loadDishCp's async callback so a response that lands after
+  // the user has already moved on to a different dish's page can tell and
+  // bail, instead of overwriting that dish's card with this one's data. The
+  // token above only orders calls by recency; it doesn't by itself know
+  // they're answering different questions, so both checks are needed.
+  const currentSopDishNameRef = useRef(null);
+  // Exposed (not just the useEffect below) so saveSop can call it again once
+  // its own async recipe/profile writes actually land — opening a renamed or
+  // brand-new dish's page fires the effect below immediately, which races
+  // the save that's still in flight and loads "nothing yet". The token guard
+  // means whichever call resolves last wins, so this just upgrades the
+  // display to correct once the backend catches up, instead of leaving it
+  // stuck on a stale read until the next reload.
+  function loadDishCp(dishName){
+    const myToken=++dishCpLoadTokenRef.current;
+    if(!dishName||!supabase) return;
+    supabase.from('dish_consumption_profiles').select('*').eq('dish_name',dishName).maybeSingle().then(({data,error})=>{
+      if(dishCpLoadTokenRef.current!==myToken) return; // a different/newer load started since
+      if(currentSopDishNameRef.current!==dishName) return; // the SOP page has since moved to a different dish
+      setDishCpLoading(false);
+      if(error){ console.error('[dish_consumption_profiles] load err',error); return; }
+      setDishCp(data||null);
+    });
+  }
+  useEffect(()=>{
+    currentSopDishNameRef.current=sopRecipe?.n||null;
+    setDishCp(null);
+    setDishCpLoading(!!sopRecipe);
+    if(sopRecipe) loadDishCp(sopRecipe.n);
+  },[sopRecipe?.n]);
+  const [cpModal, setCpModal] = useState(null); // null | {cpRole,cpPct,cpOffset,cpBaseRate,cpBaseRateUnit}
+  function openCpModal(existing){
+    setCpModal({
+      cpRole:existing?.role||"",
+      cpPct:existing?.pct_consumption==null?"":String(existing.pct_consumption),
+      cpOffset:String(existing?.nonveg_menu_offset==null?1:existing.nonveg_menu_offset),
+      cpBaseRate:existing?.base_rate==null?"":String(existing.base_rate),
+      cpBaseRateUnit:existing?.base_rate_unit||"g",
+    });
+  }
+  const savingCpRef=useRef(false);
+  async function saveCpModal(){
+    if(savingCpRef.current||!cpModal||!sopRecipe) return;
+    savingCpRef.current=true;
+    const f=cpModal, dishName=sopRecipe.n, sb=supabase;
+    const payload={
+      dish_name:dishName,
+      role:f.cpRole||null,
+      // `||` would treat a genuine 0 (fully displaced / zero base rate) as
+      // falsy and silently fall back to the default — isNaN is the only
+      // correct way to tell "blank/invalid" from "the user entered 0".
+      pct_consumption:f.cpPct===""?null:Math.max(0,Math.min(100,isNaN(parseFloat(f.cpPct))?0:parseFloat(f.cpPct))),
+      nonveg_menu_offset:f.cpOffset===""?1:Math.max(0,isNaN(parseFloat(f.cpOffset))?1:parseFloat(f.cpOffset)),
+      base_rate:f.cpBaseRate===""?null:(isNaN(parseFloat(f.cpBaseRate))?null:parseFloat(f.cpBaseRate)),
+      base_rate_unit:f.cpBaseRateUnit||"g",
+      updated_at:new Date().toISOString(),
+    };
+    const hasData=!!(payload.role||payload.pct_consumption!=null||payload.base_rate!=null||(f.cpOffset!==""&&f.cpOffset!=="1"));
+    try{
+      if(!sb) throw new Error('Not connected to the server');
+      if(hasData){
+        const{error}=await sb.from('dish_consumption_profiles').upsert(payload,{onConflict:'dish_name'});
+        if(error) throw error;
+        setDishCp(payload);
+      }else{
+        const{error}=await sb.from('dish_consumption_profiles').delete().eq('dish_name',dishName);
+        if(error) throw error;
+        setDishCp(null);
+      }
+      logActivity('kitchen',(hasData?'Consumption profile updated: ':'Consumption profile cleared: ')+dishName,'consumption_profile_update',{dish:dishName},currentUser?.id);
+      setCpModal(null);
+    }catch(e){
+      console.error('[dish_consumption_profiles] save err',e);
+      alert('Could not save consumption profile: '+(e.message||e));
+    }finally{
+      savingCpRef.current=false;
     }
   }
   function sopFormStep(si,field,val){setSopForm(p=>({...p,steps:p.steps.map((s,i)=>i!==si?s:{...s,[field]:val})}));}
@@ -2349,23 +2411,6 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     }else{
       RECIPE_DB.recipes[f.catId].push(recObj);
     }
-    // Consumption profile fields (dish_consumption_profiles, keyed by
-    // dish_name) — only written when at least one is actually filled in, or
-    // every untouched SOP save would seed a pure-default row for every one
-    // of 800+ dishes, defeating the point of this being opt-in per dish.
-    const cpPayload={
-      dish_name:recObj.n,
-      role:f.cpRole||null,
-      // `||` would treat a genuine 0 (fully displaced / zero base rate) as
-      // falsy and silently fall back to the default — isNaN is the only
-      // correct way to tell "blank/invalid" from "the user entered 0".
-      pct_consumption:f.cpPct===""?null:Math.max(0,Math.min(100,isNaN(parseFloat(f.cpPct))?0:parseFloat(f.cpPct))),
-      nonveg_menu_offset:f.cpOffset===""?1:Math.max(0,isNaN(parseFloat(f.cpOffset))?1:parseFloat(f.cpOffset)),
-      base_rate:f.cpBaseRate===""?null:(isNaN(parseFloat(f.cpBaseRate))?null:parseFloat(f.cpBaseRate)),
-      base_rate_unit:f.cpBaseRateUnit||"g",
-      updated_at:new Date().toISOString(),
-    };
-    const cpHasData=!!(cpPayload.role||cpPayload.pct_consumption!=null||cpPayload.base_rate!=null||(f.cpOffset!==""&&f.cpOffset!=="1"));
     // Save to Supabase — a single UPDATE by id, whether or not the name or
     // category changed. The old code re-keyed a rename/move as fetch-
     // ingredients -> delete-by-name -> insert, which (a) deleted EVERY row
@@ -2410,28 +2455,67 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // Consumption profile — a separate table (dish_consumption_profiles,
         // keyed by dish_name), independent of the recipe row's own save above:
         // a failure here shouldn't be reported as "could not save recipe",
-        // since the recipe itself already saved fine.
+        // since the recipe itself already saved fine. Only written here for a
+        // brand-new dish (mode 'add') — once a recipe exists, its profile is
+        // edited from the dedicated card + modal on the recipe's own SOP
+        // page, not from this dialog, so an edit-mode save has nothing of its
+        // own to write beyond carrying the row forward on a rename.
         try{
-          if(cpHasData){
-            const{error:cpErr}=await sb.from('dish_consumption_profiles').upsert(cpPayload,{onConflict:'dish_name'});
-            if(cpErr) console.error('[dish_consumption_profiles] save err',cpErr);
-          }else{
-            const{error:cpErr}=await sb.from('dish_consumption_profiles').delete().eq('dish_name',recObj.n);
-            if(cpErr) console.error('[dish_consumption_profiles] clear err',cpErr);
-          }
-          // A rename leaves the OLD dish_name's profile row behind — drop it
-          // so it doesn't linger as an orphan, UNLESS another recipe (two
-          // recipes can share a dish_name — see the comment on recObj above)
-          // still carries that same old name, in which case the row is
-          // still live and theirs, not an orphan at all.
-          if(sopModal.mode==='edit'&&sopModal.origName&&sopModal.origName!==recObj.n){
+          if(sopModal.mode==='add'){
+            const cpPayload={
+              dish_name:recObj.n,
+              role:f.cpRole||null,
+              // `||` would treat a genuine 0 (fully displaced / zero base
+              // rate) as falsy and silently fall back to the default —
+              // isNaN is the only correct way to tell "blank/invalid" from
+              // "the user entered 0".
+              pct_consumption:f.cpPct===""?null:Math.max(0,Math.min(100,isNaN(parseFloat(f.cpPct))?0:parseFloat(f.cpPct))),
+              nonveg_menu_offset:f.cpOffset===""?1:Math.max(0,isNaN(parseFloat(f.cpOffset))?1:parseFloat(f.cpOffset)),
+              base_rate:f.cpBaseRate===""?null:(isNaN(parseFloat(f.cpBaseRate))?null:parseFloat(f.cpBaseRate)),
+              base_rate_unit:f.cpBaseRateUnit||"g",
+              updated_at:new Date().toISOString(),
+            };
+            const cpHasData=!!(cpPayload.role||cpPayload.pct_consumption!=null||cpPayload.base_rate!=null||(f.cpOffset!==""&&f.cpOffset!=="1"));
+            if(cpHasData){
+              const{error:cpErr}=await sb.from('dish_consumption_profiles').upsert(cpPayload,{onConflict:'dish_name'});
+              if(cpErr) console.error('[dish_consumption_profiles] save err',cpErr);
+            }
+          }else if(sopModal.mode==='edit'&&sopModal.origName&&sopModal.origName!==recObj.n){
+            // A rename carries the existing profile row forward under the
+            // new name (role/%/offset/base_rate all untouched) instead of
+            // losing it, UNLESS another recipe (two recipes can share a
+            // dish_name — see the comment on recObj above) still carries
+            // that same old name, in which case the row is still live and
+            // theirs, not an orphan to rename away.
             const otherStillNamedOrig=Object.keys(RECIPE_DB.recipes).some(cid=>(RECIPE_DB.recipes[cid]||[]).some(r=>r.n===sopModal.origName));
             if(!otherStillNamedOrig){
-              const{error:renErr}=await sb.from('dish_consumption_profiles').delete().eq('dish_name',sopModal.origName);
-              if(renErr) console.error('[dish_consumption_profiles] rename cleanup err',renErr);
+              // dish_name is this table's primary key, so the rename-UPDATE
+              // below would collide if the new name already owns its own
+              // profile row (e.g. renaming into an existing dish name — two
+              // recipes can share one, see the comment on recObj above).
+              // Check first: the new name's existing profile wins, and the
+              // old row is dropped outright rather than left to error out
+              // and linger orphaned under a name no recipe has anymore.
+              const{data:newNameRow,error:checkErr}=await sb.from('dish_consumption_profiles').select('dish_name').eq('dish_name',recObj.n).maybeSingle();
+              if(checkErr){
+                console.error('[dish_consumption_profiles] rename pre-check err',checkErr);
+              }else if(newNameRow){
+                const{error:delErr}=await sb.from('dish_consumption_profiles').delete().eq('dish_name',sopModal.origName);
+                if(delErr) console.error('[dish_consumption_profiles] rename cleanup err',delErr);
+              }else{
+                const{error:renErr}=await sb.from('dish_consumption_profiles').update({dish_name:recObj.n}).eq('dish_name',sopModal.origName);
+                if(renErr) console.error('[dish_consumption_profiles] rename carry-forward err',renErr);
+              }
             }
           }
         }catch(cpE){ console.error('[dish_consumption_profiles] unexpected err',cpE); }
+        // The detail page's own profile fetch (keyed off sopRecipe.n, set
+        // synchronously below) fires as soon as this function returns — long
+        // before this async block above has actually finished writing, so it
+        // reliably loads "nothing yet" for a rename or a brand-new dish with
+        // a profile filled in on creation. Reload now that the write has
+        // actually landed, so the card doesn't sit wrong until a refresh.
+        loadDishCp(recObj.n);
       }catch(e){
         console.error('SOP save err:',e);
         RECIPE_DB.recipes[f.catId]=(RECIPE_DB.recipes[f.catId]||[]).filter(r=>r!==recObj);
@@ -3727,6 +3811,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                   </label>
                   </div>
 
+                  {/* Only for a brand-new dish: once it exists, its profile is
+                      edited from the dedicated card + modal on its own SOP
+                      page instead (openCpModal/saveCpModal below) — showing
+                      it here too in edit mode would be a second place to
+                      change the same data. */}
+                  {sopModal.mode==='add'&&(
                   <div style={{marginBottom:20}}>
                     <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
                       <Icon name="chart" size={16} strokeWidth={1.8}/>
@@ -3797,6 +3887,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     </div>
                     <div style={{fontSize:11,color:K.textFaint}}>{T2("Applied to non-veg guests' consumption of this dish when the function also serves non-veg. 1.0 = no reduction (e.g. a staple); lower = more displaced by non-veg alternatives.")}</div>
                   </div>
+                  )}
 
                   <div className="kh-sopm-div" style={{height:1,background:K.modalLine,margin:"0 0 18px"}}/>
 
@@ -5845,6 +5936,160 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                     </div>
                   )}
                 </div>
+                {/* Consumption Profile card — shown to everyone when a
+                    profile exists (useful info on its own), but only admins
+                    get the empty "not set" state, since they're the only ones
+                    who'd do anything about it. */}
+                {!editingSteps&&(dishCp||canEditSops)&&(
+                  <div className="kh-cardart-sm" style={{marginBottom:16,borderRadius:18,backgroundColor:K.cardWarm,
+                    border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowCard,padding:"16px 20px"}}>
+                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                      <span style={{display:"flex",alignItems:"center",gap:10,minWidth:0}}>
+                        <span style={{color:K.sbGold,display:"flex",flexShrink:0}}><Icon name="chart" size={19} strokeWidth={1.8}/></span>
+                        <span style={{minWidth:0}}>
+                          <span style={{display:"block",fontSize:15,fontWeight:700,letterSpacing:"-0.2px",color:K.hdrTitle}}>{T2("Consumption Profile")}</span>
+                          <span style={{display:"block",fontSize:12.5,color:K.hdrMeta,marginTop:2}}>{T2("Feeds the per-dish yield model")}</span>
+                        </span>
+                      </span>
+                      {canEditSops&&(
+                        // Disabled while the initial fetch for this dish is
+                        // still in flight — opening the modal before it
+                        // resolves would open with a blank form that still
+                        // reads as "Add", and saving it would overwrite a
+                        // real, already-saved profile with those blank values.
+                        <KButton icon="pencil" disabled={dishCpLoading} onClick={()=>openCpModal(dishCp)}
+                          style={{padding:"10px 16px",borderRadius:K.rPill,fontSize:13,background:"#FFFFFF",borderColor:K.cardWarmLine,
+                            opacity:dishCpLoading?.55:1,cursor:dishCpLoading?"default":"pointer"}}>
+                          {dishCpLoading?T2("Loading…"):dishCp?T2("Edit"):T2("Add")}
+                        </KButton>
+                      )}
+                    </div>
+                    {dishCp?(()=>{
+                      const roleObj=DISH_ROLES.find(r=>r.value===dishCp.role);
+                      const chip={display:"inline-flex",alignItems:"center",gap:6,padding:"5px 11px",borderRadius:K.rPill,
+                        fontSize:12.5,fontWeight:600,lineHeight:1.2,background:"#FFFFFF",
+                        border:`1px solid ${K.cardWarmLine}`,color:K.hdrMeta};
+                      return(
+                        <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
+                          {roleObj&&<span style={chip}>{roleObj.label.split(" (")[0]}</span>}
+                          {dishCp.pct_consumption!=null&&<span style={chip}>{T2("% consumption")}: {dishCp.pct_consumption}%</span>}
+                          {dishCp.nonveg_menu_offset!=null&&dishCp.nonveg_menu_offset!==1&&<span style={chip}>{T2("Non-veg offset")} (β): {dishCp.nonveg_menu_offset}</span>}
+                          {dishCp.base_rate!=null&&<span style={chip}>{T2("Base rate")}: {dishCp.base_rate}{dishCp.base_rate_unit==="pieces"?" "+T2("pieces"):dishCp.base_rate_unit}/{T2("guest")}</span>}
+                        </div>
+                      );
+                    })():(
+                      <div style={{fontSize:12.5,color:K.textFaint,marginTop:10}}>
+                        {T2("Not set yet — add a role, % consumption and base rate to include this dish in yield calculations.")}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {cpModal&&createPortal((
+                  <div onClick={()=>setCpModal(null)} style={{position:"fixed",inset:0,zIndex:9999,background:K.modalScrim,
+                    display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"28px 20px",overflowY:"auto"}}>
+                    <div onClick={e=>e.stopPropagation()} role="dialog" aria-modal="true"
+                      style={{position:"relative",background:K.modalBg,border:`1px solid ${K.modalLine}`,borderRadius:K.modalRadius,
+                        boxShadow:K.shadowLift,maxWidth:560,width:"100%",overflow:"hidden"}}>
+                      <div style={{padding:"22px 24px 0",display:"flex",alignItems:"center",gap:16}}>
+                        <span style={{width:52,height:52,borderRadius:16,flexShrink:0,background:K.brandBg,color:K.brand,
+                          border:`1px solid ${K.brandBorder}`,display:"flex",alignItems:"center",justifyContent:"center"}}>
+                          <Icon name="chart" size={24} strokeWidth={1.7}/>
+                        </span>
+                        <span style={{minWidth:0,flex:1}}>
+                          <span style={{display:"block",...type.sectionHead,fontSize:21,color:K.hdrTitle}}>{T2("Consumption Profile")}</span>
+                          <span style={{display:"block",fontSize:13,color:K.hdrMeta,marginTop:2,overflowWrap:"anywhere"}}>{recipeNameOf(sopRecipe,lang)}</span>
+                        </span>
+                        <button onClick={()=>setCpModal(null)} aria-label={T2("Cancel")} style={{width:36,height:36,borderRadius:K.rPill,flexShrink:0,
+                          background:K.surface,border:`1px solid ${K.modalLine}`,color:K.textMuted,cursor:"pointer",padding:0,
+                          display:"flex",alignItems:"center",justifyContent:"center"}}>
+                          <Icon name="close" size={16} strokeWidth={2.1}/>
+                        </button>
+                      </div>
+                      <div style={{padding:"20px 24px 24px"}}>
+                        {(()=>{
+                          const lbl={display:"block",fontSize:14,fontWeight:700,color:K.hdrTitle,marginBottom:8};
+                          const field={display:"flex",alignItems:"center",background:"#FFFFFF",borderRadius:14,
+                            border:`1px solid ${K.line}`,overflow:"hidden"};
+                          const pre={display:"flex",alignItems:"center",padding:"0 12px",color:K.textFaint,
+                            borderRight:`1px solid ${K.lineSoft}`,alignSelf:"stretch"};
+                          const inp={flex:1,minWidth:0,padding:"14px 14px",border:"none",outline:"none",background:"transparent",
+                            fontSize:15,color:K.text,fontFamily:K.fontBody};
+                          return(<>
+                            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:16,marginBottom:16}}>
+                              <div>
+                                <label style={lbl}>{T2("Role")}</label>
+                                <div style={field}>
+                                  <span style={pre}><Icon name="layers" size={17} strokeWidth={1.8}/></span>
+                                  <select className="kh-select" value={cpModal.cpRole} onChange={e=>{
+                                    const role=e.target.value;
+                                    setCpModal(p=>{
+                                      const next={...p,cpRole:role};
+                                      if(ROLE_DEFAULT_OFFSET[role]!=null&&(p.cpOffset===""||p.cpOffset==="1")) next.cpOffset=String(ROLE_DEFAULT_OFFSET[role]);
+                                      return next;
+                                    });
+                                  }} style={{...inp,cursor:"pointer"}}>
+                                    <option value="">{T2("— None —")}</option>
+                                    {DISH_ROLES.map(r=><option key={r.value} value={r.value}>{T2(r.label)}</option>)}
+                                  </select>
+                                </div>
+                              </div>
+                              <div>
+                                <label style={lbl}>{T2("% consumption (guests who take it)")}</label>
+                                <div style={field}>
+                                  <span style={pre}><Icon name="chart" size={17} strokeWidth={1.8}/></span>
+                                  <input type="number" min="0" max="100" value={cpModal.cpPct}
+                                    onChange={e=>{const v=e.target.value;setCpModal(p=>({...p,cpPct:v}));}}
+                                    placeholder={T2("e.g. 65")} style={inp}/>
+                                </div>
+                              </div>
+                            </div>
+                            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:16,marginBottom:10}}>
+                              <div>
+                                <label style={lbl}>{T2("Non-veg menu offset (β)")}</label>
+                                <div style={field}>
+                                  <span style={pre}><Icon name="sliders" size={17} strokeWidth={1.8}/></span>
+                                  <input type="number" min="0" step="0.05" value={cpModal.cpOffset}
+                                    onChange={e=>{const v=e.target.value;setCpModal(p=>({...p,cpOffset:v}));}}
+                                    placeholder="1.0" style={inp}/>
+                                </div>
+                              </div>
+                              <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:10}}>
+                                <div>
+                                  <label style={lbl}>{T2("Base rate (per guest)")}</label>
+                                  <div style={field}>
+                                    <span style={pre}><Icon name="utensils" size={17} strokeWidth={1.8}/></span>
+                                    <input type="number" min="0" step="0.1" value={cpModal.cpBaseRate}
+                                      onChange={e=>{const v=e.target.value;setCpModal(p=>({...p,cpBaseRate:v}));}}
+                                      placeholder={T2("not yet calibrated")} style={inp}/>
+                                  </div>
+                                </div>
+                                <div>
+                                  <label style={lbl}>{T2("Unit")}</label>
+                                  <div style={field}>
+                                    <select className="kh-select" value={cpModal.cpBaseRateUnit}
+                                      onChange={e=>{const v=e.target.value;setCpModal(p=>({...p,cpBaseRateUnit:v}));}}
+                                      style={{...inp,cursor:"pointer"}}>
+                                      <option value="g">{T2("grams")}</option>
+                                      <option value="pieces">{T2("pieces")}</option>
+                                      <option value="ml">{T2("ml")}</option>
+                                    </select>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            <div style={{fontSize:11,color:K.textFaint,marginBottom:20}}>{T2("Applied to non-veg guests' consumption of this dish when the function also serves non-veg. 1.0 = no reduction (e.g. a staple); lower = more displaced by non-veg alternatives.")}</div>
+                          </>);
+                        })()}
+                        <div style={{display:"flex",justifyContent:"flex-end",gap:10}}>
+                          <KButton icon="close" onClick={()=>setCpModal(null)}
+                            style={{padding:"12px 20px",borderRadius:K.rPill,fontSize:14,background:"#FFFFFF",borderColor:K.cardWarmLine}}>{T2("Cancel")}</KButton>
+                          <KButton variant="brand" icon="check" onClick={saveCpModal}
+                            style={{padding:"12px 22px",borderRadius:K.rPill,fontSize:14}}>{T2("Save")}</KButton>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ),document.body)}
                 {/* Ingredient count + actions. Defined once here and rendered
                     inside whichever panel is showing, rather than as a strip
                     floating above them: three pills on the page background had
