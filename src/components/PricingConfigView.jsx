@@ -9,13 +9,15 @@
 // feature exists — this is purely the data-entry backend for one.
 // Place in: src/components/PricingConfigView.jsx
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { T } from '../data/translations.js';
 import { SALES_DEPTS, SALES_DEPT_MAP, DEPT_CONFIGS } from '../data/salesConfig.js';
 import { supabase } from '../lib/supabase.js';
 import { fetchAllRows } from '../lib/db.js';
 import { K, type } from '../utils/theme.js';
 import { Icon, KToast } from './KitchenUI.jsx';
+import { useIsMobile } from '../utils/useIsMobile.js';
 import PackageBudgetView from './PackageBudgetView.jsx';
 
 const TYPE_ICONS = {
@@ -32,10 +34,11 @@ var SECTION_DEPT_MAP = { kit: 'kitchen', bev: 'beverage', bak: 'bakery', frt: 'f
 function PriceInput({ value, onSave, saving, disabled, mode }) {
   var [draft, setDraft] = useState(value == null ? '' : String(value));
   useEffect(function(){ setDraft(value == null ? '' : String(value)); }, [value]);
+  var isZero = draft === '' || Number(draft) === 0;
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-      <span style={{ fontSize: 13, fontWeight: 700, color: K.hdrMeta }}>₹</span>
-      <input type="number" min="0" step="1" value={draft} disabled={disabled}
+    <span className={'pc-price' + (disabled ? ' is-off' : '')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+      <span className="pc-cur" style={{ fontSize: 13, fontWeight: 700, color: K.hdrMeta }}>₹</span>
+      <input type="number" min="0" step="1" value={draft} disabled={disabled} className={'pc-in' + (isZero ? ' is-zero' : '')}
         onChange={function(e){ setDraft(e.target.value); }}
         onBlur={function(){
           var n = draft === '' ? 0 : Number(draft);
@@ -47,7 +50,7 @@ function PriceInput({ value, onSave, saving, disabled, mode }) {
           fontSize: 13.5, fontWeight: 700, color: K.text, background: disabled ? K.surfaceAlt : '#FFFFFF',
           boxSizing: 'border-box', fontFamily: K.fontBody, outline: 'none',
           opacity: saving ? 0.5 : 1 }} />
-      <span style={{ fontSize: 11.5, color: K.textFaint }}>{mode === 'flat' ? 'flat' : '/pax'}</span>
+      <span className="pc-unit" style={{ fontSize: 11.5, color: K.textFaint }}>{mode === 'flat' ? 'flat' : '/pax'}</span>
     </span>
   );
 }
@@ -62,6 +65,7 @@ function ModeToggle({ mode, onChange, saving }) {
     <button type="button" onClick={function(){ onChange(isFlat ? 'per_pax' : 'flat'); }}
       disabled={saving}
       title={isFlat ? 'Flat charge, regardless of guest count — click to switch to per-pax' : 'Charged per guest — click to switch to a flat amount'}
+      className={'pc-mode' + (isFlat ? ' is-flat' : '')}
       style={{ padding: '4px 9px', borderRadius: 999, border: '1px solid ' + (isFlat ? K.warnBorder : K.line),
         background: isFlat ? K.warnBg : K.surfaceAlt, color: isFlat ? K.warn : K.textMuted,
         fontSize: 10, fontWeight: 700, letterSpacing: '.3px', cursor: saving ? 'wait' : 'pointer',
@@ -100,7 +104,7 @@ function RatioInput({ value, onSave, saving }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
       <span style={{ fontSize: 12.5, fontWeight: 700, color: K.hdrMeta }}>1 :</span>
-      <input type="number" min="1" step="1" value={draft}
+      <input type="number" min="1" step="1" value={draft} className="pc-ratio"
         onChange={function(e){ setDraft(e.target.value); }}
         onBlur={function(){
           var n = draft === '' ? 1 : Number(draft);
@@ -116,17 +120,19 @@ function RatioInput({ value, onSave, saving }) {
   );
 }
 
+// One priced section as a row (name left, price + basis right). Rows sit in a
+// .pc-list panel whose hairlines come from the page <style> in PricingConfigView.
 function Chip({ name, sub, value, onSave, saving, mode, onModeChange, modeSaving }) {
   return (
-    <div style={{ borderRadius: 14, border: '1px solid ' + K.line, background: '#FFFFFF',
-      padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
-      <span style={{ minWidth: 0 }}>
+    <div className="pc-item" style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, minHeight: 54,
+      padding: '8px 14px', boxSizing: 'border-box', background: '#FFFFFF' }}>
+      <span style={{ minWidth: 0, flex: 1 }}>
         {sub && <span style={{ display: 'block', fontSize: 10.5, fontWeight: 700, color: K.textFaint,
           textTransform: 'uppercase', letterSpacing: '.3px', marginBottom: 1 }}>{sub}</span>}
         <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: K.hdrTitle,
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={name}>{name}</span>
       </span>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+      <span className="pc-ctl" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
         <PriceInput value={value} saving={saving} onSave={onSave} mode={mode} />
         {onModeChange && <ModeToggle mode={mode} onChange={onModeChange} saving={modeSaving} />}
       </span>
@@ -177,6 +183,43 @@ function Placeholder({ icon, title, body }) {
   );
 }
 
+// Page-local layout for the add-on price sheet. Display only: every input,
+// toggle and handler is the same element it always was.
+var PC_CSS =
+  // price box: rupee sign inside one bordered field, number right after it
+  '.pc-price{gap:0 !important;height:36px;box-sizing:border-box;border:1px solid ' + K.line + ';border-radius:10px;background:#FFFFFF;padding:0 0 0 11px;transition:border-color .15s,box-shadow .15s}' +
+  '.pc-price:focus-within{border-color:' + K.brand + ';box-shadow:0 0 0 3px rgba(28,61,43,.12)}' +
+  '.pc-price.is-off{background:' + K.surfaceAlt + '}' +
+  '.pc-price .pc-cur{font-size:12.5px !important;color:' + K.textMuted + ' !important}' +
+  '.pc-price .pc-in{width:70px !important;height:34px;border:0 !important;background:transparent !important;padding:0 10px 0 5px !important;text-align:left;font-variant-numeric:tabular-nums;-moz-appearance:textfield}' +
+  '.pc-price .pc-in::-webkit-outer-spin-button,.pc-price .pc-in::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}' +
+  '.pc-price .pc-in.is-zero{color:' + K.textFaint + ' !important;font-weight:600 !important}' +
+  // the /pax or flat word repeats what the basis toggle beside it already says
+  '.pc-unit{display:none !important}' +
+  '.pc-ratio{width:64px !important;height:36px;-moz-appearance:textfield;font-variant-numeric:tabular-nums}' +
+  '.pc-ratio::-webkit-outer-spin-button,.pc-ratio::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}' +
+  '.pc-ratio:focus{border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px rgba(28,61,43,.12)}' +
+  '.pc-mode{min-width:50px;height:26px;padding:0 9px !important;font-size:10.5px !important;display:inline-flex;align-items:center;justify-content:center}' +
+  // one white panel per block, rows divided by hairlines (negative margin
+  //    hides the outer edges of the first row and first column)
+  '.pc-list{background:#FFFFFF;border:1px solid ' + K.line + ';border-radius:14px;overflow:hidden}' +
+  '.pc-list-in{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));margin:-1px 0 0 -1px}' +
+  '.pc-list-in > .pc-item{border-top:1px solid ' + K.lineSoft + ';border-left:1px solid ' + K.lineSoft + '}' +
+  '@media (hover:hover){.pc-list-in > .pc-item:hover{background:' + K.brandSoft + ' !important}}' +
+  // group header bar
+  '.pc-ghead{padding:9px 14px;min-height:54px;box-sizing:border-box;background:' + K.surfaceAlt + '}' +
+  '.pc-group.is-open > .pc-ghead{border-bottom:1px solid ' + K.line + '}' +
+  '.pc-ghead > span:first-of-type{font-size:14px !important}' +
+  // phone: group name gets the full first line, its price sits under it
+  '@media (max-width:640px){' +
+  '.pc-ghead{flex-wrap:wrap;row-gap:8px;padding:10px 12px}' +
+  '.pc-ghead > span:first-of-type{flex:1 1 calc(100% - 46px) !important;white-space:normal !important}' +
+  '.pc-ghead > .pc-price{margin-left:auto}' +
+  '.pc-item{padding:8px 12px !important}' +
+  '}' +
+  '.pc-gcount{display:inline-block;padding:2px 8px;border-radius:999px;background:#FFFFFF;border:1px solid ' + K.line + ';font-size:11px !important;color:' + K.textMuted + ' !important;vertical-align:1px}' +
+  '';
+
 function PricingConfigView({ lang = 'en', currentUser = null, editOverride = undefined }) {
   var T2 = function(s) { return T(s, lang); };
   // See DishLibrary.jsx's own editOverride comment — undefined (the
@@ -188,6 +231,13 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
   var [loadingSections, setLoadingSections] = useState(false);
   var [savingKey, setSavingKey] = useState(null);
   var [toast, setToast] = useState(null);
+  // Laptop only (>1024px): the Add-on pricing / Package budgets toggle goes to
+  // the right end of the Menu tab row via MenuPackagesView's #mp-tabs-end slot
+  // (same as Dish library's All dishes / Sections toggle), so both are one line.
+  var isTabletDown = useIsMobile();
+  var [menuTabsSlot, setMenuTabsSlot] = useState(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads a DOM node the parent has just committed; same pattern as DishLibrary
+  useLayoutEffect(function(){ setMenuTabsSlot(document.getElementById('mp-tabs-end')); }, []);
   var [loadError, setLoadError] = useState(null);
   var [, forceTick] = useState(0);
   var [collapsedGroups, setCollapsedGroups] = useState(function(){ return new Set(); });
@@ -378,8 +428,10 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
   sections.forEach(function(s){ if (s.parent_section_id) { (childrenOf[s.parent_section_id] = childrenOf[s.parent_section_id] || []).push(s); } });
 
   return (
-    <div>
-      <div style={{ display: 'inline-flex', borderRadius: 999, border: '1px solid ' + K.cardWarmLine, background: '#FFFFFF', padding: 3, gap: 2, marginBottom: 16 }}>
+    <div className="pc-root">
+      <style>{PC_CSS}</style>
+      {(function(){ var inTabRow = menuTabsSlot && !isTabletDown; var modeTabs = (
+      <div style={{ display: 'inline-flex', borderRadius: 999, border: '1px solid ' + K.cardWarmLine, background: '#FFFFFF', padding: 3, gap: 2, marginBottom: inTabRow ? 0 : 16 }}>
         {[['addons', 'Add-on pricing'], ['budgets', 'Package budgets']].map(function(m){
           var on = mode === m[0];
           return (
@@ -392,6 +444,7 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
           );
         })}
       </div>
+      ); return inTabRow ? createPortal(modeTabs, menuTabsSlot) : modeTabs; })()}
 
       {mode === 'budgets' ? (
         <PackageBudgetView lang={lang} currentUser={currentUser} editOverride={editOverride} />
@@ -450,20 +503,19 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
               return blocks.map(function(b, bi){
                 if (b.type === 'leaves') {
                   return (
-                    <div key={'l' + bi} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, marginBottom: 10 }}>
+                    <div key={'l' + bi} className="pc-list" style={{ marginBottom: 12 }}><div className="pc-list-in">
                       {b.items.map(function(sec){
                         return <Chip key={sec.id} name={sec.name} value={sec.addon_price_per_pax} mode={sec.pricing_mode}
                           saving={savingKey === 'sec:' + sec.id} onSave={function(v){ saveSectionPrice(sec.id, v); }}
                           modeSaving={savingKey === 'secmode:' + sec.id} onModeChange={function(m){ saveSectionMode(sec.id, m); }} />;
                       })}
-                    </div>
+                    </div></div>
                   );
                 }
                 var collapsed = collapsedGroups.has(b.parent.id);
                 return (
-                  <div key={'g' + bi} style={{ borderRadius: 14, border: '1px solid ' + K.line,
-                    background: K.surfaceAlt, padding: 10, marginBottom: 10 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: collapsed ? 0 : 10 }}>
+                  <div key={'g' + bi} className={'pc-list pc-group' + (collapsed ? '' : ' is-open')} style={{ marginBottom: 12 }}>
+                    <div className="pc-ghead" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <button onClick={function(){ toggleGroup(b.parent.id); }} title={collapsed ? T2('Expand') : T2('Collapse')}
                         style={{ width: 26, height: 26, borderRadius: 8, border: '1px solid ' + K.line, background: '#FFFFFF',
                           color: K.textMuted, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, flexShrink: 0 }}>
@@ -472,7 +524,7 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
                       <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: K.hdrTitle,
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={b.parent.name}>
                         {b.parent.name}
-                        <span style={{ marginLeft: 7, fontSize: 11, fontWeight: 600, color: K.textFaint }}>({b.kids.length})</span>
+                        <span className="pc-gcount" style={{ marginLeft: 7, fontSize: 11, fontWeight: 600, color: K.textFaint }}>({b.kids.length})</span>
                       </span>
                       <PriceInput value={b.parent.addon_price_per_pax} saving={savingKey === 'sec:' + b.parent.id}
                         onSave={function(v){ saveSectionPrice(b.parent.id, v); }} mode={b.parent.pricing_mode} />
@@ -480,7 +532,7 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
                         onChange={function(m){ saveSectionMode(b.parent.id, m); }} />
                     </div>
                     {!collapsed && (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                      <div className="pc-list-in">
                         {b.kids.map(function(k){
                           return <Chip key={k.id} name={k.name} value={k.addon_price_per_pax} mode={k.pricing_mode}
                             saving={savingKey === 'sec:' + k.id} onSave={function(v){ saveSectionPrice(k.id, v); }}

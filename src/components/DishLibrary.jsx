@@ -5,10 +5,11 @@
 // - Row selection with bulk actions (auto-Hindi, delete unused)
 // - Click row → detail modal (Hindi edit, SOP/Inventory mapping, deactivate)
 // Props: lang, currentUser, onJumpToPackage?, refreshKey?
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { C } from '../data/constants.js';
 import { K, TONES, type as KT } from '../utils/theme.js';
-import { Icon, KModal, KSheet } from './KitchenUI.jsx';
+import { Icon, KModal, KSheet, ModalWatermark } from './KitchenUI.jsx';
 import { useIsMobile } from '../utils/useIsMobile.js';
 import { T } from '../data/translations.js';
 import DishSectionsEditor from './DishSectionsEditor.jsx';
@@ -33,7 +34,9 @@ import { renameOverrideKeys, renameOutsourced, ktKeyFor, classifyKtMove, formatM
 // row, so a column added to one can never silently drift out of alignment
 // with the other: checkbox / dish (veg dot inline) / hindi / status (type +
 // maps-to merged) / sections / used-in / kebab.
-const DISH_TABLE_GRID_COLS = '28px 1.7fr 1.1fr 1.3fr 1.2fr 1.2fr 36px';
+// minmax(0, …) so a long pill or name can never widen its column in one row
+// only (each row is its own grid - that was what knocked a row out of line).
+const DISH_TABLE_GRID_COLS = '28px minmax(0,1.75fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.35fr) minmax(0,1.45fr) 36px';
 
 // ═══ V74 duplicate-finder helpers ══════════════════════════════════
 // Normalize: lowercase, strip punctuation, collapse whitespace. Keeps
@@ -1159,20 +1162,22 @@ function DishLibrary(props) {
   }
 
   // One summary tile — same anatomy as the KStat tiles on the other screens.
+  // Compact (25 Dec): smaller padding / icon / number, hint kept on one line
+  // (full text in its tooltip if it is cut). Phone overrides all of this.
   function summaryTile(icon, toneKey, label, value, pct, hint) {
     var t = TONES[toneKey];
     return (
-      <div className="kh-lift dl-sumtile" style={{ display: 'flex', alignItems: 'center', gap: 14, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, padding: '16px 18px', boxShadow: K.shadowCard, minWidth: 0 }}>
-        <span style={{ width: 40, height: 40, borderRadius: K.rMd, background: t.bg, color: t.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <Icon name={icon} size={19} strokeWidth={1.9} />
+      <div className="kh-lift dl-sumtile" style={{ '--dl-tone': t.fg, display: 'flex', alignItems: 'center', gap: 11, backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, padding: '10px 14px', boxShadow: K.shadowCard, minWidth: 0 }}>
+        <span style={{ width: 32, height: 32, borderRadius: 10, background: t.bg, color: t.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <Icon name={icon} size={16} strokeWidth={1.9} />
         </span>
         <div style={{ minWidth: 0 }}>
-          <div style={{ ...KT.label, color: K.textMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 4 }}>
-            <span style={{ ...KT.statValue, color: toneKey === 'idle' ? K.text : t.fg }}>{value}</span>
-            {pct != null && <span style={{ fontSize: 13, fontWeight: 600, color: K.textFaint, fontVariantNumeric: 'tabular-nums' }}>{pct}</span>}
+          <div style={{ ...KT.label, fontSize: 10.5, letterSpacing: '0.6px', lineHeight: 1.3, color: K.textMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 2 }}>
+            <span style={{ ...KT.statValue, fontSize: 21, color: toneKey === 'idle' ? K.text : t.fg }}>{value}</span>
+            {pct != null && <span style={{ fontSize: 12, fontWeight: 600, color: K.textFaint, fontVariantNumeric: 'tabular-nums' }}>{pct}</span>}
           </div>
-          {hint && <div style={{ fontSize: 12, lineHeight: 1.35, color: K.textMuted, marginTop: 5 }}>{hint}</div>}
+          {hint && <div title={hint} style={{ fontSize: 11.5, lineHeight: 1.3, color: K.textMuted, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{hint}</div>}
         </div>
       </div>
     );
@@ -1187,6 +1192,39 @@ function DishLibrary(props) {
   // Phone (<=640px): the filter panel opens as a bottom sheet (KSheet) instead
   // of pushing the list down; KSheet renders it inline, unchanged, above that.
   var isPhone = useIsMobile(640);
+  // Laptop only (>1024px, where the Menu tab row wraps instead of scrolling
+  // sideways): the All dishes / Sections toggle goes to the right end of that
+  // row via MenuPackagesView's #mp-tabs-end slot. Layout effect, so it is
+  // placed before the first paint and never jumps.
+  var isTabletDown = useIsMobile();
+  var [menuTabsSlot, setMenuTabsSlot] = useState(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads a DOM node the parent has just committed; same pattern as MenuPackagesView's #mp-hdr-slot
+  useLayoutEffect(function(){ setMenuTabsSlot(document.getElementById('mp-tabs-end')); }, []);
+  // Laptop/tablet: the dish table runs down to the bottom of the sidebar
+  // (or of the page area when the sidebar is not docked) instead of a guessed
+  // calc(100vh - Npx) - the header above it is a different height in the real
+  // shell than any fixed number assumed, which left a gap under the table.
+  // Measured after every render (toolbar rows can appear/disappear) and on
+  // resize; written straight to the element's style, no state, no re-render.
+  // Phone: the stylesheet's max-height:none !important wins, so this is moot.
+  var dlTableRef = React.useRef(null);
+  useLayoutEffect(function(){
+    function fitTable() {
+      var el = dlTableRef.current;
+      if (!el || window.innerWidth <= 640) return;
+      var sc = el.closest('.kh-shellscroll');
+      if (!sc) return;
+      var scR = sc.getBoundingClientRect();
+      var topInPage = el.getBoundingClientRect().top - scR.top + sc.scrollTop;
+      var side = window.innerWidth > 1024 ? document.querySelector('.ash-sidebar') : null;
+      var sR = side ? side.getBoundingClientRect() : null;
+      var bottomInPage = (sR && sR.height > 0 ? sR.bottom : scR.bottom - 24) - scR.top;
+      el.style.maxHeight = Math.max(320, Math.round(bottomInPage - topInPage)) + 'px';
+    }
+    fitTable();
+    window.addEventListener('resize', fitTable);
+    return function(){ window.removeEventListener('resize', fitTable); };
+  });
   // On a phone the "show retired dishes" eye lives inside the filter sheet, so
   // the Filters button's badge/highlight counts it too. Laptop: isPhone is
   // false, so this equals activeFilterCount and nothing there changes.
@@ -1212,7 +1250,7 @@ function DishLibrary(props) {
         '.dl-search.dl-search:focus{outline:none !important;border-color:' + K.brand + ' !important;box-shadow:0 0 0 4px rgba(28,61,43,.14),0 1px 2px rgba(17,28,51,.06) !important}' +
         '.dl-search::placeholder{color:' + K.textFaint + '}' +
         '.dl-dd-row{transition:border-color .12s ease,background .12s ease}' +
-        '.dl-dd-row:hover{border-color:' + K.brandBorder + ' !important;background:' + K.brandSoft + ' !important}' +
+        '@media (hover:hover){.dl-dd-row:hover{background:' + K.brandSoft + ' !important}}' +
         '.dl-seg-idle{transition:background .12s ease,color .12s ease}' +
         '.dl-seg-idle:hover{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important}' +
         '.dl-menu-item{transition:background .12s ease}' +
@@ -1221,6 +1259,63 @@ function DishLibrary(props) {
         '.dl-menu-item.dl-menu-ok:hover,.dl-menu-item.dl-menu-ok:focus-visible{background:' + K.okBorder + ' !important;color:' + K.ok + ' !important}' +
         '.dl-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
         '.dl-scroll::-webkit-scrollbar{width:8px}.dl-scroll::-webkit-scrollbar-thumb{background:' + K.lineStrong + ';border-radius:8px}' +
+        // LAPTOP / TABLET (>=641px) dish table - one line per dish so far more
+        //    rows fit: Hindi on one line, status badge + its SOP/store line side
+        //    by side, section and package pills on one line (they shrink with an
+        //    ellipsis; full text in the tooltip). The header reserves the same
+        //    scrollbar gutter as the rows so the columns line up exactly.
+        '@media (min-width:641px){' +
+        '.dl-thead{padding:11px 18px !important;font-size:11px !important;letter-spacing:.8px !important;border-bottom-width:1px !important;overflow-y:hidden;scrollbar-gutter:stable}' +
+        '.dl-rows{scrollbar-gutter:stable}' +
+        '.dl-rows > .dl-row{padding:8px 18px !important;min-height:50px;box-sizing:border-box}' +
+        '.dl-name{font-size:14px !important;line-height:1.3 !important}' +
+        '.dl-rows > .dl-row > .dl-c-chk,.dl-thead > div:first-child{display:flex;align-items:center}' +
+        '.dl-c-hi{font-size:13px;line-height:20px !important;-webkit-line-clamp:1 !important;padding-top:2px}' +
+        '.dl-c-st{display:flex;align-items:center;gap:8px;min-width:0}' +
+        '.dl-c-st > div:first-child{flex-shrink:0;display:flex}' +
+        '.dl-c-map{margin-top:0 !important;min-width:0;font-size:12px !important}' +
+        '.dl-c-sec,.dl-c-use{flex-wrap:nowrap !important;min-width:0;overflow:hidden;padding-right:3px}' +
+        '.dl-c-sec > span,.dl-c-use > span{min-width:0;flex:0 1 auto;max-width:100% !important;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+        '.dl-c-sec > .dl-more,.dl-c-use > .dl-more{flex-shrink:0;overflow:visible}' +
+        '.dl-c-sec > .dl-empty,.dl-c-use > .dl-empty{flex-shrink:0;padding-right:2px}' +
+        // Filters panel (laptop): every group gets its caption above it (the
+        //    data-label the phone sheet already uses), the segments sit in a
+        //    light tray, and the default "All / Any ..." choice is a quiet white
+        //    chip - colour only appears when a real filter is on. Dot colour
+        //    options become matching chips. Same buttons, same handlers.
+        '.dl-fpanel{padding:14px 18px 16px !important;gap:14px !important}' +
+        '.dl-fgroups{gap:14px 18px !important;align-items:flex-end !important}' +
+        '.dl-fgroups > .dl-seg-group{position:relative;overflow:visible !important;margin-top:20px;padding:3px;gap:2px;background:' + K.tabBarBg + ' !important;border:1px solid ' + K.tabBarLine + ' !important;border-radius:12px !important;box-shadow:none !important}' +
+        '.dl-fgroups > .dl-seg-group::before{content:attr(data-label);position:absolute;left:3px;top:-20px;font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:' + K.textMuted + ';white-space:nowrap}' +
+        '.dl-fgroups > .dl-seg-group > button{height:30px !important;padding:0 11px !important;border:1px solid transparent !important;border-radius:9px;font-size:12.5px !important;font-weight:600 !important;gap:5px !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-idle{background:transparent !important;color:' + K.textBody + ' !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-idle > span{color:' + K.textFaint + ';font-weight:700 !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-idle:hover{background:rgba(255,255,255,.7) !important;color:' + K.text + ' !important}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-on{border-color:currentColor !important;font-weight:700 !important;box-shadow:0 1px 2px rgba(17,28,51,.08)}' +
+        '.dl-fgroups > .dl-seg-group > button.dl-seg-all{background:#FFFFFF !important;color:' + K.text + ' !important;border-color:' + K.line + ' !important}' +
+        '.dl-fgroups > button{align-self:center;margin-top:20px}' +
+        '.dl-fdiet{gap:8px !important;padding-top:14px !important;font-size:12.5px !important}' +
+        '.dl-fdiet > span:first-child{font-size:10.5px;font-weight:700 !important;letter-spacing:.6px;text-transform:uppercase;color:' + K.textMuted + ' !important;margin-right:4px}' +
+        '.dl-fdiet > span:not(:first-child){margin:0 !important;height:30px;box-sizing:border-box;padding:0 12px 0 9px !important;gap:7px !important;border:1px solid ' + K.line + ';border-radius:999px;font-weight:600}' +
+        '.dl-fdiet > span:not(:first-child) > span{width:10px !important;height:10px !important}' +
+        '@media (hover:hover){.dl-fdiet > span:not(:first-child):hover{border-color:' + K.lineStrong + '}}' +
+        '}' +
+        // Wide screens (>=1440px, where the columns have room): Sections / Used
+        //    in get fixed slots (pill | pill | +N) so the 2nd pill and the +N
+        //    start at the same x in every row - free-width pills left them
+        //    ragged. A lone pill (or "unused") spans both pill slots. Narrower
+        //    laptops keep the free-width pills above (slots would cut every
+        //    name down to a few letters there).
+        '@media (min-width:1440px){' +
+        '.dl-c-sec,.dl-c-use{display:grid !important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px;align-items:center;gap:6px !important}' +
+        '.dl-c-sec > span,.dl-c-use > span{justify-self:start}' +
+        '.dl-c-sec > span:first-child:last-child,.dl-c-use > span:first-child:last-child{grid-column:1 / 3}' +
+        '.dl-c-sec > .dl-more,.dl-c-use > .dl-more{grid-column:3}' +
+        '}' +
+        // Dialogs carry the same faint leaves + toque art as the app's other
+        //    dialogs (KitchenUI ModalWatermark, aria-hidden). Content sits above it.
+        '.dl-mcard{position:relative}' +
+        '.dl-mcard > :not([aria-hidden="true"]){position:relative;z-index:1}' +
         '@keyframes dl-up{from{transform:translateY(28px);opacity:.5}to{transform:none;opacity:1}}' +
         '@media (prefers-reduced-motion: reduce){.dl-mcard{animation:none !important}}' +
         // PHONE (<=640px) - layout only. The 7-column table squeezed the Dish
@@ -1231,7 +1326,6 @@ function DishLibrary(props) {
         //    column headings, which the per-line labels replace. Inline styles are
         //    overridden, hence !important.
         '@media (max-width:640px){' +
-        '.dl-intro{display:none !important}' +
         // Dialogs (Find duplicates, New dish, Rename/Merge) open as bottom sheets
         //    with a grab handle, like the dish sheet. Find duplicates: the 4
         //    counts become a 4-up grid; each dish row puts the name on its own
@@ -1246,55 +1340,69 @@ function DishLibrary(props) {
         '.dl-mtitle{font-size:22px !important;line-height:1.2 !important}' +
         '.dl-msub{font-size:12.5px !important;line-height:1.4 !important}' +
         '.dl-mhead{padding:12px 16px 14px !important}' +
-        '.dl-ddstats{display:grid !important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px !important;margin-top:14px !important}' +
-        '.dl-ddstat{flex-direction:column;justify-content:center;gap:2px !important;padding:7px 2px !important;border-radius:12px !important;font-size:10.5px !important;line-height:1.2;text-align:center;min-width:0}' +
-        '.dl-ddstat > span{font-size:17px !important;line-height:1.1}' +
-        '.dl-mbody{padding:4px 14px 8px !important}' +
-        '.dl-ddcard{padding:12px !important;margin-bottom:12px !important}' +
-        '.dl-ddr{position:relative;flex-wrap:wrap;gap:6px 8px !important;padding:11px 12px 11px 42px !important}' +
-        '.dl-ddr-radio{position:absolute;left:13px;top:13px}' +
+        '.dl-ddsum{margin-top:12px !important;padding:10px 12px 11px !important}' +
+        '.dl-ddsum-top{gap:8px !important}' +
+        '.dl-ddstats{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 10px !important;flex:1 1 100% !important}' +
+        '.dl-ddpct{flex:1 1 100%}' +
+        '.dl-mbody{padding:14px 14px 8px !important}' +
+        '.dl-ddhead{gap:9px !important;margin-bottom:10px !important}' +
+        '.dl-ddr{min-height:0 !important}' +
+        '.dl-ddcard{padding:12px !important;margin-bottom:10px !important}' +
+        '.dl-ddr{position:relative;flex-wrap:wrap;gap:6px 8px !important;padding:10px 12px 10px 40px !important}' +
+        '.dl-ddr-radio{position:absolute;left:12px;top:12px}' +
         '.dl-ddr-name{flex:1 1 100% !important;font-size:14px !important;line-height:1.3}' +
         '.dl-ddr-uses{margin-left:auto;min-width:0 !important}' +
         '.dl-ddact{gap:8px !important}' +
-        '.dl-ddact > button{padding:11px 14px !important}' +
+        '.dl-ddact > button{padding:10px 14px !important}' +
         '.dl-ddmerge{flex:1 1 0;min-width:0;justify-content:center}' +
         '.dl-ddmerge-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}' +
         '.dl-mfoot{padding:12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important}' +
         '.dl-mfoot > button,.dl-macts > button{flex:1 1 0;justify-content:center}' +
         // All dishes / Sections toggle sits on the right (asked for).
-        '.dl-viewtabs{display:flex !important;width:max-content;margin-left:auto}' +
+        '.dl-viewtabs{display:flex !important;width:max-content;margin-left:auto;margin-bottom:12px !important;padding:3px !important}' +
+        '.dl-viewtabs > button{padding:7px 14px !important;font-size:12.5px !important}' +
         // Summary: the four tiles become one card - "Total dishes" as a header
         //    line, then a bar showing the SOP / Inventory / Unmapped share, then
-        //    those three as a stat strip (number + % on top, label under it,
-        //    hairline dividers). Grid `order` puts the bar (last in the DOM)
+        //    those three as a stat strip: label on top with a dot in its bar colour
+        //    (the bar's legend, colour from the tile's --dl-tone), number + % under
+        //    it, hairline dividers. Grid `order` puts the bar (last in the DOM)
         //    between them. Icons and the one-line hints are hidden here only;
         //    the laptop tiles keep both.
-        '.dl-sum{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:0 !important;margin-bottom:14px !important;padding:14px 2px;background:' + K.surface + ';border:1px solid ' + K.line + ';border-radius:16px;box-shadow:' + K.shadowCard + '}' +
-        '.dl-sumtile{order:2;display:block !important;padding:0 12px !important;background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}' +
+        '.dl-sum{grid-template-columns:repeat(3,minmax(0,1fr)) !important;gap:0 !important;margin-bottom:12px !important;padding:11px 0 12px;background:' + K.surface + ';border:1px solid ' + K.line + ';border-radius:16px;box-shadow:' + K.shadowCard + '}' +
+        '.dl-sumtile{order:2;display:block !important;padding:0 11px !important;background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important}' +
         '.dl-sumtile:nth-child(n+3){border-left:1px solid ' + K.line + ' !important}' +
         '.dl-sumtile > span:first-child{display:none !important}' +
         '.dl-sumtile > div{display:flex;flex-direction:column}' +
-        '.dl-sumtile > div > div:nth-child(1){order:2;margin-top:6px;font-size:10px !important;line-height:1.25 !important;letter-spacing:.04em !important}' +
-        '.dl-sumtile > div > div:nth-child(2){order:1;margin-top:0 !important;gap:4px !important;white-space:nowrap}' +
-        '.dl-sumtile > div > div:nth-child(2) > span:first-child{font-size:22px !important;line-height:1 !important;letter-spacing:-.02em}' +
-        '.dl-sumtile > div > div:nth-child(2) > span:nth-child(2){font-size:11px !important}' +
+        '.dl-sumtile > div > div:nth-child(1){order:1;display:flex;align-items:center;gap:6px;font-size:11px !important;font-weight:600 !important;line-height:1.25 !important;letter-spacing:0 !important;text-transform:none !important}' +
+        '.dl-sumtile > div > div:nth-child(1)::before{content:"";width:7px;height:7px;border-radius:50%;flex-shrink:0;background:var(--dl-tone)}' +
+        '.dl-sumtile > div > div:nth-child(2){order:2;margin-top:5px !important;gap:4px !important;white-space:nowrap}' +
+        '.dl-sumtile > div > div:nth-child(2) > span:first-child{font-size:19px !important;line-height:1 !important;letter-spacing:-.02em;color:' + K.text + ' !important}' +
+        '.dl-sumtile > div > div:nth-child(2) > span:nth-child(2){font-size:11px !important;font-weight:600 !important}' +
         '.dl-sumtile > div > div:nth-child(3){display:none !important}' +
         '.dl-sumtile:first-child{order:0;grid-column:1/-1}' +
         '.dl-sumtile:first-child > div{flex-direction:row;align-items:baseline;justify-content:space-between;gap:10px}' +
-        '.dl-sumtile:first-child > div > div:nth-child(1){order:0;margin-top:0;font-size:11px !important}' +
-        '.dl-sumtile:first-child > div > div:nth-child(2) > span:first-child{font-size:24px !important}' +
-        '.dl-sumbar{order:1;display:flex !important;grid-column:1/-1;gap:2px;height:6px;margin:11px 12px 14px;border-radius:99px;overflow:hidden;background:' + K.tabBarBg + '}' +
-        '.dl-sumbar > span{display:block;height:100%}' +
-        '.dl-tb{gap:8px !important;margin-bottom:16px !important}' +
+        '.dl-sumtile:first-child > div > div:nth-child(1){order:0;margin-top:0;font-size:13px !important;font-weight:650 !important;color:' + K.text + ' !important}' +
+        '.dl-sumtile:first-child > div > div:nth-child(1)::before{display:none}' +
+        '.dl-sumtile:first-child > div > div:nth-child(2){margin-top:0 !important}' +
+        '.dl-sumtile:first-child > div > div:nth-child(2) > span:first-child{font-size:21px !important}' +
+        '.dl-sumbar{order:1;display:flex !important;grid-column:1/-1;gap:2px;height:8px;margin:9px 11px 13px;border-radius:99px;overflow:hidden;background:' + K.lineSoft + '}' +
+        '.dl-sumbar > span{display:block;height:100%;min-width:6px;border-radius:2px}' +
+        '.dl-sumbar > span:first-child{border-radius:99px 2px 2px 99px}' +
+        '.dl-sumbar > span:last-child{border-radius:2px 99px 99px 2px}' +
+        '.dl-sumbar > span:only-child{border-radius:99px}' +
+        '.dl-tb{gap:8px !important;margin-bottom:12px !important}' +
+        '.dl-tb .dl-search{height:38px !important;padding-left:38px !important}' +
+        '.dl-tb-search > span{left:13px !important}' +
+        '.dl-tb-search > span svg{width:15px;height:15px}' +
         // Search, Filters and the retired-dishes eye share one line: Filters is a
         // round icon button here (label + chevron hidden, aria-label kept), with
         // the active-filter count as a corner badge.
         '.dl-tb-search{flex:1 1 0 !important;min-width:0 !important}' +
-        '.dl-tb-filter{flex:0 0 42px !important;width:42px;padding:0 !important;justify-content:center !important;border-radius:50% !important;position:relative;overflow:visible}' +
+        '.dl-tb-filter{flex:0 0 38px !important;width:38px;height:38px !important;padding:0 !important;justify-content:center !important;border-radius:50% !important;position:relative;overflow:visible}' +
         '.dl-tb-filter-l,.dl-tb-filter-chev{display:none !important}' +
         '.dl-tb-filter-n{position:absolute;top:-5px;right:-5px;box-shadow:0 0 0 2px #FFFFFF}' +
         '.dl-tb-actions{flex:1 1 100% !important;margin-left:0 !important;display:grid !important;grid-template-columns:1fr 1fr;gap:8px !important}' +
-        '.dl-tb-actions > button{justify-content:center !important;padding:0 10px !important;min-width:0 !important}' +
+        '.dl-tb-actions > button{justify-content:center !important;padding:0 10px !important;min-width:0 !important;height:38px !important;font-size:13px !important}' +
         // Filter panel on a phone: a bottom sheet (KSheet, .kh-sheet). Inside it every
         // group is a name over a few small wrapping chips; Clear + Show N dishes sit
         // in a sticky footer (the in-panel Clear link would only repeat it).
@@ -1330,26 +1438,27 @@ function DishLibrary(props) {
         '.dl-thead{display:flex !important;gap:12px !important;padding:10px 14px !important;border-radius:' + K.rLg + 'px ' + K.rLg + 'px 0 0}' +
         '.dl-thead > .dl-th-x{display:none !important}' +
         '.dl-thead input{width:18px !important;height:18px !important}' +
-        '.dl-rows > .dl-row{grid-template-columns:22px minmax(0,1fr) auto !important;grid-template-areas:"c n m" "c h m" "s s s" "x x x" "u u u";column-gap:12px !important;row-gap:0 !important;padding:14px 14px 15px !important;align-items:start !important}' +
+        '.dl-rows > .dl-row{grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) auto !important;grid-template-areas:"c n n m" ". h h m" ". s x x" ". u u u";column-gap:10px !important;row-gap:0 !important;padding:14px 14px 16px !important;align-items:start !important}' +
         '.dl-rows > .dl-row:last-child{border-radius:0 0 ' + K.rLg + 'px ' + K.rLg + 'px}' +
         '.dl-c-chk{grid-area:c;margin:-8px;padding:9px 8px 8px}' +
         '.dl-c-chk input{width:18px !important;height:18px !important}' +
         '.dl-c-name{grid-area:n;align-items:flex-start !important;padding-top:2px}' +
         '.dl-c-name > span:first-child{margin-top:5px}' +
-        '.dl-name{display:block !important;-webkit-line-clamp:unset !important;font-size:15px !important;font-weight:700 !important}' +
-        '.dl-c-hi{grid-area:h;margin-top:3px;padding-left:21px;font-size:13px !important;line-height:1.35 !important;-webkit-line-clamp:unset !important;display:block !important}' +
-        // Status / Sections / Used in: one soft info box under the name, a label
-        // column (same size as the values, not tiny caps) and the values lined up.
-        '.dl-c-st,.dl-c-sec,.dl-c-use{position:relative;display:flex !important;align-items:center;flex-wrap:wrap;gap:5px 6px !important;padding:4px 10px 4px 86px;min-height:32px;box-sizing:border-box;background:' + K.tabBarBg + '}' +
-        '.dl-c-st{grid-area:s;margin-top:11px;padding-top:6px;border-radius:12px 12px 0 0}' +
-        '.dl-c-sec{grid-area:x;border-top:1px solid #FFFFFF}' +
-        '.dl-c-use{grid-area:u;padding-bottom:6px;border-top:1px solid #FFFFFF;border-radius:0 0 12px 12px}' +
-        '.dl-c-st::before,.dl-c-sec::before,.dl-c-use::before{content:attr(data-label);position:absolute;left:12px;top:8px;width:68px;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;line-height:16px;color:' + K.textMuted + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-        '.dl-c-st::before{top:10px}' +
-        '.dl-c-st > div:first-child > span{font-size:12px !important;padding:3px 10px !important;line-height:16px !important}' +
-        '.dl-c-map{margin-top:0 !important;min-width:0;flex:0 1 auto;font-size:12.5px !important}' +
-        '.dl-c-sec > span:not(.dl-empty),.dl-c-use > span:not(.dl-empty){font-size:12px !important;line-height:16px;padding:3px 10px !important;max-width:100% !important;box-sizing:border-box}' +
-        '.dl-c-sec > .dl-empty,.dl-c-use > .dl-empty{font-size:12.5px !important}' +
+        '.dl-name{display:block !important;-webkit-line-clamp:unset !important;font-size:14.5px !important;font-weight:650 !important;line-height:1.3 !important;letter-spacing:-.005em}' +
+        '.dl-c-hi{grid-area:h;margin-top:2px;padding-left:21px;font-size:12.5px !important;line-height:1.35 !important;-webkit-line-clamp:unset !important;display:block !important}' +
+        // Status / Sections / Used in: one bordered info card under the name, its
+        //    left edge on the name column. Status and Sections sit side by side as
+        //    two cells, Used in runs full width under them; each cell has a small
+        //    caption (data-label) on top and its values below.
+        '.dl-c-st,.dl-c-sec,.dl-c-use{position:relative;display:flex !important;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:5px !important;min-width:0;padding:27px 10px 9px 12px;box-sizing:border-box;background:#FCFBF8;border:1px solid ' + K.line + '}' +
+        '.dl-c-st{grid-area:s;margin-top:12px;align-self:stretch;border-right:0;border-bottom:0;border-radius:12px 0 0 0}' +
+        '.dl-c-sec{grid-area:x;margin-top:12px;margin-left:-10px;align-self:stretch;border-left:1px solid ' + K.lineSoft + ';border-bottom:0;border-radius:0 12px 0 0}' +
+        '.dl-c-use{grid-area:u;border-top:1px solid ' + K.lineSoft + ';border-radius:0 0 12px 12px}' +
+        '.dl-c-st::before,.dl-c-sec::before,.dl-c-use::before{content:attr(data-label);position:absolute;left:12px;right:10px;top:9px;font-size:11px;font-weight:600;letter-spacing:.01em;line-height:14px;color:' + K.textMuted + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+        '.dl-c-st > div:first-child > span{font-size:11.5px !important;padding:2px 8px !important;line-height:16px !important}' +
+        '.dl-c-map{margin-top:0 !important;min-width:0;flex:0 1 auto;font-size:12px !important}' +
+        '.dl-c-sec > span:not(.dl-empty),.dl-c-use > span:not(.dl-empty){font-size:11.5px !important;line-height:16px;padding:2px 8px !important;max-width:100% !important;box-sizing:border-box}' +
+        '.dl-c-sec > .dl-empty,.dl-c-use > .dl-empty{font-size:12px !important;line-height:20px}' +
         '.dl-c-hi.is-empty{display:none !important}' +
         '.dl-c-more{grid-area:m;align-self:start;margin:-6px -6px 0 0}' +
         '.dl-c-more > button{padding:9px !important}' +
@@ -1357,8 +1466,11 @@ function DishLibrary(props) {
         '}'
       }</style>
 
-      {/* TABS */}
-      <div className="dl-viewtabs" style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: K.rPill, background: K.tabBarBg, border: '1px solid ' + K.tabBarLine, marginBottom: 18 }}>
+      {/* TABS - on laptop (>1024px) this toggle is shown at the right end of the
+          Menu tab row (MenuPackagesView #mp-tabs-end), so both are one line;
+          on phone/tablet, or with no such slot, it stays here as before. */}
+      {(function(){ var viewTabs = (
+      <div className="dl-viewtabs" style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: K.rPill, background: K.tabBarBg, border: '1px solid ' + K.tabBarLine, marginBottom: menuTabsSlot && !isTabletDown ? 0 : 18 }}>
         {[
           { id: 'library',  label: T2('All dishes') },
           { id: 'sections', label: T2('Sections') },
@@ -1378,6 +1490,7 @@ function DishLibrary(props) {
           );
         })}
       </div>
+      ); return menuTabsSlot && !isTabletDown ? createPortal(viewTabs, menuTabsSlot) : viewTabs; })()}
 
       {view === 'sections' && (
         <DishSectionsEditor lang={lang} currentUser={currentUser} editOverride={props.editOverride} onMergeDishes={performMergeCore} />
@@ -1387,15 +1500,12 @@ function DishLibrary(props) {
 
       {/* Toolbar area — stays in normal flow. The TABLE below is the only piece that scrolls, so the summary tiles, filter chips, search bar and bulk-action bar always stay reachable without any sticky trickery. */}
       <div>
-      <div className="dl-intro" style={{ fontSize: 14, lineHeight: 1.5, color: K.textBody, margin: '-4px 0 16px' }}>
-        {T2('All your dishes in one place. Click any dish to see or change its details. Use the filters to find dishes that still need a recipe or store link.')}
-      </div>
       {/* SUMMARY STRIP */}
       {/* auto-fit/minmax instead of a forced 4-up row — a tile needs ~160px
           to read its number/label/tooltip without cramping, so this steps
           down to 2 (and eventually 1) on its own as the container narrows,
           instead of squeezing 4 tiles into a phone-width row. */}
-      <div className="dl-sum" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 14, marginBottom: 18 }}>
+      <div className="dl-sum" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 14 }}>
         {summaryTile('layers', 'idle', T2('Total dishes'), totals.total, null, T2('Every dish in the library'))}
         {summaryTile('book', 'ok', 'SOP ' + T2('mapped'), totals.sop, totals.total ? Math.round(totals.sop / totals.total * 100) + '%' : '', T2('Has a kitchen recipe (SOP)'))}
         {summaryTile('box', 'teal', T2('Inventory'), totals.inv, totals.total ? Math.round(totals.inv / totals.total * 100) + '%' : '', T2('Linked to a store item'))}
@@ -1581,10 +1691,10 @@ function DishLibrary(props) {
       </div>
       {/* /sticky toolbar wrapper */}
 
-      {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 320px ≈ toolbar + tabs + shellscroll padding on a standard desktop; using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
+      {/* TABLE — outer bounds the table's height to whatever viewport space is left below the toolbar, then the inner rows list does its own vertical scroll. The column header and the "Showing 500 of …" footer stay pinned around it. 312px ≈ app bar + tab row + summary tiles + toolbar + page padding (25 Dec, after those were compacted); using maxHeight (not height) means the table still shrinks naturally when there are only a handful of rows, so nothing looks oddly tall on a filtered list. */}
       {/* DISH_TABLE_GRID_COLS — kept as one constant, not retyped per row, so the header and every row can never drift out of column alignment. */}
-      <div className="dl-table" style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', backgroundColor: K.surface, boxShadow: K.shadowCard, fontFamily: K.fontBody, fontSize: 14, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 360px)' }}>
-        <div className="dl-thead" style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '16px 18px', background: K.brandSoft, color: K.text, ...KT.label, fontSize: 12.5, fontWeight: 800, letterSpacing: '0.9px', borderBottom: '2px solid ' + K.brandBorder, flexShrink: 0, alignItems: 'center' }}>
+      <div ref={dlTableRef} className="dl-table" style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', backgroundColor: K.surface, boxShadow: K.shadowCard, fontFamily: K.fontBody, fontSize: 14, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 312px)' }}>
+        <div className="dl-thead dl-scroll" style={{ display: 'grid', gridTemplateColumns: DISH_TABLE_GRID_COLS, gap: 10, padding: '16px 18px', background: K.brandSoft, color: K.text, ...KT.label, fontSize: 12.5, fontWeight: 800, letterSpacing: '0.9px', borderBottom: '2px solid ' + K.brandBorder, flexShrink: 0, alignItems: 'center' }}>
           <div>
             <input type="checkbox" checked={allFilteredSelected} onChange={selectAllFiltered}
               style={{ cursor: 'pointer', margin: 0, accentColor: K.brand, width: 15, height: 15 }} />
@@ -1674,23 +1784,23 @@ function DishLibrary(props) {
               <div className="dl-c-st" data-label={T2('Status')}>
                 <div>{typeBadge(d.type)}</div>
                 {(d.type === 'sop' || d.type === 'inv' || (d.type === 'unmapped' && d.catName)) && (
-                  <div className="dl-c-map" style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
+                  <div className="dl-c-map" title={mapText} style={{ color: mapColor, fontSize: 12.5, marginTop: 5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mapText}</div>
                 )}
               </div>
               <div className="dl-c-sec" data-label={T2('Sections')} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 {d.sections.length === 0 && <span className="dl-empty" style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unassigned')}</span>}
                 {d.sections.slice(0, 2).map(function(s) {
-                  return <span key={s} style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120, whiteSpace: 'nowrap' }}>{s}</span>;
+                  return <span key={s} title={s} style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 120, whiteSpace: 'nowrap' }}>{s}</span>;
                 })}
-                {d.sections.length > 2 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText }}>+{d.sections.length - 2}</span>}
+                {d.sections.length > 2 && <span className="dl-more" title={d.sections.slice(2).join(', ')} style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText }}>+{d.sections.length - 2}</span>}
               </div>
               <div className="dl-c-use" data-label={T2('Used in')} style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 {d.packages.length === 0 && <span className="dl-empty" style={{ fontSize: 11.5, color: K.textFaint, fontStyle: 'italic' }}>{T2('unused')}</span>}
                 {d.packages.slice(0, 2).map(function(p) {
-                  return <span key={p} className="dish-pill" onClick={function(e) { e.stopPropagation(); onJumpToPackage(p); }}
+                  return <span key={p} title={p} className="dish-pill" onClick={function(e) { e.stopPropagation(); onJumpToPackage(p); }}
                     style={{ fontSize: 11, fontWeight: 500, padding: '3px 9px', borderRadius: K.rPill, background: K.surfaceAlt, color: K.textBody, cursor: 'pointer', border: '1px solid ' + K.line, whiteSpace: 'nowrap' }}>{p}</span>;
                 })}
-                {d.packages.length > 2 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.idleBg, color: K.textMuted }}>+{d.packages.length - 2}</span>}
+                {d.packages.length > 2 && <span className="dl-more" title={d.packages.slice(2).join(', ')} style={{ fontSize: 11, fontWeight: 600, padding: '3px 8px', borderRadius: K.rPill, background: K.idleBg, color: K.textMuted }}>+{d.packages.length - 2}</span>}
               </div>
               {isAdmin ? (function(){
                 var menuItemStyle = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', boxSizing: 'border-box', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid ' + K.lineSoft, cursor: 'pointer', padding: '11px 14px', fontFamily: K.fontBody, fontSize: 13, fontWeight: 500, color: K.textBody };
@@ -1752,47 +1862,59 @@ function DishLibrary(props) {
           var saving = dedupSavingIdx === idx;
           var disabled = dedupSavingIdx != null && !saving;
           var sortedDishes = c.dishes.slice().sort(function(a,b){ return (b.packages||[]).length - (a.packages||[]).length; });
+          // Display only: an icon that says why the group was matched.
+          var rsn = String(c.reason || '');
+          var reasonIcon = rsn.indexOf('Hindi') >= 0 ? 'globe' : rsn.indexOf('reordered') >= 0 ? 'shuffle' : rsn.indexOf('letters') >= 0 ? 'pencil' : 'copy';
+          var hiTone = c.confidence === 'medium' ? TONES.warn : TONES.brand;
           return (
-            <div key={idx} className="dl-ddcard" style={{ border: '1px solid ' + K.line, borderRadius: K.rLg, padding: 18, marginBottom: 16, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.08)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: K.text, textTransform: 'none' }}>
+            <div key={idx} className="dl-ddcard" style={{ border: '1px solid ' + K.line, borderRadius: 16, padding: '14px 16px', marginBottom: 12, backgroundColor: K.surface, boxShadow: '0 1px 2px rgba(17,28,51,.05)' }}>
+              <div className="dl-ddhead" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                <span className="dl-ddhead-ico" aria-hidden="true" style={{ width: 30, height: 30, borderRadius: 9, background: hiTone.bg, color: hiTone.fg, border: '1px solid ' + hiTone.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Icon name={reasonIcon} size={15} strokeWidth={1.9} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0, fontSize: 14.5, fontWeight: 650, color: K.text, textTransform: 'none', lineHeight: 1.3 }}>
                   {c.reason}
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 600, color: K.textMuted, whiteSpace: 'nowrap' }}>{sortedDishes.length} {T2('dishes')}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 600, color: K.textMuted, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{sortedDishes.length} {T2('dishes')}</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
-                {sortedDishes.map(function(d){
+              {/* One bordered list, rows split by hairlines (was a gap-separated
+                  stack of boxed rows - same radio, badges and counts). */}
+              <div className="dl-ddlist" style={{ display: 'flex', flexDirection: 'column', border: '1px solid ' + K.line, borderRadius: 12, overflow: 'hidden' }}>
+                {sortedDishes.map(function(d, di){
                   var isT = d.dish_name === target;
                   var uses = (d.packages || []).length;
                   var tk = d.type === 'inv' ? 'teal' : d.type === 'sop' ? 'ok' : d.type === 'nosop' ? 'idle' : 'danger';
                   var tt = TONES[tk];
                   var typeLbl = d.type === 'inv' ? 'INV' : d.type === 'sop' ? 'SOP' : d.type === 'nosop' ? 'NONE' : 'UNMAPPED';
                   return (
-                    <label key={d.dish_name} className={(isT ? '' : 'dl-dd-row ') + 'dl-ddr'}
-                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', borderRadius: K.rMd, background: isT ? K.brandBg : K.surface, border: '1px solid ' + (isT ? K.brandBorder : K.line), cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                    <label key={d.dish_name} className={(isT ? 'dl-ddr-on ' : 'dl-dd-row ') + 'dl-ddr'}
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 14px', minHeight: 50, boxSizing: 'border-box', background: isT ? K.brandBg : K.surface, borderTop: di > 0 ? '1px solid ' + K.lineSoft : 0, boxShadow: isT ? 'inset 3px 0 0 ' + K.brand : 'none', cursor: disabled ? 'not-allowed' : 'pointer' }}>
                       <input type="radio" name={'dedup-target-' + idx} checked={isT}
                         disabled={disabled || saving}
                         onChange={function(){ pickDedupTarget(key, d.dish_name); }} className="dl-ddr-radio"
-                        style={{ margin: 0, width: 18, height: 18, accentColor: K.brand, cursor: disabled ? 'not-allowed' : 'pointer', flexShrink: 0 }} />
-                      <span className="dl-ddr-name" style={{ fontSize: 14.5, fontWeight: isT ? 700 : 600, color: K.text, flex: 1, minWidth: 0 }}>{d.dish_name}</span>
-                      {isT && <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', padding: '3px 9px', borderRadius: K.rPill, background: K.brand, color: '#fff' }}>{T2('Keep')}</span>}
-                      <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: K.rPill, background: tt.bg, color: tt.fg, border: '1px solid ' + tt.border }}>{typeLbl}</span>
-                      {d.hindi && <span style={{ fontSize: 13, color: K.textMuted }}>{d.hindi}</span>}
-                      <span className="dl-ddr-uses" style={{ fontSize: 12.5, fontWeight: 600, color: uses === 0 ? K.textFaint : K.textBody, minWidth: 64, textAlign: 'right' }}>
+                        style={{ margin: 0, width: 17, height: 17, accentColor: K.brand, cursor: disabled ? 'not-allowed' : 'pointer', flexShrink: 0 }} />
+                      <span className="dl-ddr-name" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        <span style={{ fontSize: 14, fontWeight: isT ? 700 : 600, color: K.text, lineHeight: 1.3 }}>{d.dish_name}</span>
+                        {d.hindi && <span style={{ fontSize: 12, color: K.textMuted, lineHeight: 1.3 }}>{d.hindi}</span>}
+                      </span>
+                      {isT && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', padding: '3px 9px 3px 7px', borderRadius: K.rPill, background: K.brand, color: '#fff' }}><Icon name="check" size={11} strokeWidth={2.6} />{T2('Keep')}</span>}
+                      <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.3, padding: '3px 9px', borderRadius: K.rPill, background: tt.bg, color: tt.fg, border: '1px solid ' + tt.border }}>{typeLbl}</span>
+                      <span className="dl-ddr-uses" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 5, fontSize: 12, fontWeight: 600, color: uses === 0 ? K.textFaint : K.textBody, minWidth: 70, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                        <Icon name="box" size={13} strokeWidth={1.8} />
                         {uses === 0 ? T2('unused') : uses + ' ' + T2('pkg' + (uses === 1 ? '' : 's'))}
                       </span>
                     </label>
                   );
                 })}
               </div>
-              <div className="dl-ddact" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}>
+              <div className="dl-ddact" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 12 }}>
                 <button onClick={function(){ skipDedupCluster(key); }} disabled={saving || disabled} className="dl-btn"
-                  style={{ ...btnGhost, padding: '11px 20px', fontSize: 13.5, cursor: (saving || disabled) ? 'not-allowed' : 'pointer', opacity: (saving || disabled) ? 0.5 : 1 }}>
+                  style={{ ...btnGhost, padding: '8px 16px', fontSize: 13, cursor: (saving || disabled) ? 'not-allowed' : 'pointer', opacity: (saving || disabled) ? 0.5 : 1 }}>
                   {T2('Skip')}
                 </button>
                 <button onClick={function(){ mergeDedupCluster(idx); }} disabled={saving || disabled || !target} className="dl-btn dl-btn-brand dl-ddmerge"
-                  style={{ ...btnGhost, padding: '11px 20px', fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: (saving || disabled || !target) ? 'not-allowed' : 'pointer', opacity: (saving || disabled || !target) ? 0.5 : 1 }}>
-                  <Icon name="layers" size={15} strokeWidth={1.9} />
+                  style={{ ...btnGhost, padding: '8px 16px', fontSize: 13, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 2px 8px rgba(28,61,43,.20)', cursor: (saving || disabled || !target) ? 'not-allowed' : 'pointer', opacity: (saving || disabled || !target) ? 0.5 : 1 }}>
+                  <Icon name="layers" size={14} strokeWidth={1.9} />
                   <span className="dl-ddmerge-t">{saving ? T2('Merging…') : T2('Merge into "') + target + '"'}</span>
                 </button>
               </div>
@@ -1800,20 +1922,25 @@ function DishLibrary(props) {
           );
         }
 
-        function statPill(label, n, toneKey) {
-          var t = TONES[toneKey];
+        // One count in the summary strip: coloured dot, number, label.
+        function statPill(label, n, color) {
           return (
-            <span className="dl-ddstat" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: K.rPill, background: t.bg, border: '1px solid ' + t.border, fontSize: 13, fontWeight: 600, color: t.fg }}>
-              <span style={{ fontSize: 15, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{n}</span>{label}
+            <span className="dl-ddstat" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, whiteSpace: 'nowrap' }}>
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+              <span className="dl-ddstat-n" style={{ fontSize: 15, fontWeight: 800, color: K.text, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{n}</span>
+              <span className="dl-ddstat-l" style={{ fontSize: 12.5, fontWeight: 600, color: K.textMuted, lineHeight: 1 }}>{label}</span>
             </span>
           );
         }
         function groupHead(label, n, toneKey) {
           var t = TONES[toneKey];
           return (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 15px', borderRadius: K.rPill, background: t.bg, border: '1px solid ' + t.border, color: t.fg, fontSize: 13, fontWeight: 800, marginBottom: 14 }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.fg }} />
-              {label} ({n})
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '4px 12px', borderRadius: K.rPill, background: t.bg, border: '1px solid ' + t.border, color: t.fg, fontSize: 12, fontWeight: 800, flexShrink: 0 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.fg }} />
+                {label} ({n})
+              </div>
+              <span aria-hidden="true" style={{ flex: 1, height: 1, background: t.border }} />
             </div>
           );
         }
@@ -1825,15 +1952,16 @@ function DishLibrary(props) {
             style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
             <div onClick={function(e){ e.stopPropagation(); }} className="dl-mcard"
               style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, fontFamily: K.fontBody, maxWidth: 940, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: K.shadowLift }}>
+              <ModalWatermark />
               {/* Header */}
-              <div className="dl-mhead" style={{ padding: '26px 30px 18px', flexShrink: 0 }}>
+              <div className="dl-mhead" style={{ padding: '22px 28px 16px', flexShrink: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-                    <span className="dl-mico" style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Icon name="search" size={21} strokeWidth={1.9} />
+                    <span className="dl-mico" style={{ width: 42, height: 42, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Icon name="search" size={19} strokeWidth={1.9} />
                     </span>
                     <div style={{ minWidth: 0 }}>
-                      <div className="dl-mtitle" style={{ ...KT.sectionHead, fontSize: 28, color: K.text }}>{T2('Find duplicates')}</div>
+                      <div className="dl-mtitle" style={{ ...KT.sectionHead, fontSize: 26, color: K.text }}>{T2('Find duplicates')}</div>
                       <div className="dl-msub" style={{ fontSize: 13.5, color: K.textMuted, marginTop: 3 }}>{T2('Pick the name to keep. The other dishes in the group get merged into it.')}</div>
                     </div>
                   </div>
@@ -1842,21 +1970,35 @@ function DishLibrary(props) {
                     <Icon name="close" size={17} strokeWidth={2} />
                   </button>
                 </div>
-                <div className="dl-ddstats" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-                  {statPill(T2('groups found'), totalGroups, 'idle')}
-                  {statPill(T2('resolved'), resolvedCount, 'ok')}
-                  {statPill(T2('skipped'), skippedCount, 'warn')}
-                  {statPill(T2('remaining'), remainingIdx.length, 'brand')}
-                </div>
-                {totalGroups > 0 && (
-                  <div style={{ height: 6, borderRadius: 6, background: K.idleBg, marginTop: 14, overflow: 'hidden' }}>
-                    <div style={{ width: pct + '%', height: '100%', background: K.brand, borderRadius: 6, transition: 'width .3s ease' }} />
+                {/* Summary strip: the 4 counts on one line, "x/y reviewed · %" at
+                    the right, and one bar split into merged (green) and skipped
+                    (amber). Replaces 4 coloured tiles + a separate bar. */}
+                <div className="dl-ddsum" style={{ marginTop: 16, padding: '11px 14px 12px', borderRadius: 14, background: K.surface, border: '1px solid ' + K.line }}>
+                  <div className="dl-ddsum-top" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                    <div className="dl-ddstats" style={{ display: 'flex', alignItems: 'center', gap: '6px 20px', flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
+                      {statPill(T2('groups found'), totalGroups, K.textFaint)}
+                      {statPill(T2('resolved'), resolvedCount, K.ok)}
+                      {statPill(T2('skipped'), skippedCount, K.warn)}
+                      {statPill(T2('remaining'), remainingIdx.length, K.brand)}
+                    </div>
+                    {totalGroups > 0 && (
+                      <span className="dl-ddpct" style={{ fontSize: 12.5, fontWeight: 600, color: K.textMuted, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                        {doneCount}/{totalGroups} {T2('reviewed')} · <b style={{ color: K.text, fontWeight: 800 }}>{pct}%</b>
+                      </span>
+                    )}
                   </div>
-                )}
+                  {totalGroups > 0 && (
+                    <div className="dl-ddprog" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={T2('Reviewed')}
+                      style={{ display: 'flex', gap: 2, height: 6, marginTop: 10, borderRadius: 6, background: K.idleBg, overflow: 'hidden' }}>
+                      {resolvedCount > 0 && <span style={{ width: (resolvedCount / totalGroups * 100) + '%', background: K.ok, transition: 'width .3s ease' }} />}
+                      {skippedCount > 0 && <span style={{ width: (skippedCount / totalGroups * 100) + '%', background: K.warn, transition: 'width .3s ease' }} />}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Body */}
-              <div className="dl-scroll dl-mbody" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 30px 8px' }}>
+              <div className="dl-scroll dl-mbody" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 28px 6px', borderTop: '1px solid ' + K.modalLine, background: 'rgba(241,247,243,.55)' }}>
                 {nothingFound && (
                   <div style={{ textAlign: 'center', padding: '50px 20px', color: K.textMuted, fontSize: 14 }}>
                     {T2('No duplicate candidates found in the current dish list.')}
@@ -1888,9 +2030,9 @@ function DishLibrary(props) {
               </div>
 
               {/* Footer */}
-              <div className="dl-mfoot" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '16px 30px 22px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
+              <div className="dl-mfoot" style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '12px 28px 16px', borderTop: '1px solid ' + K.modalLine, flexShrink: 0 }}>
                 <button onClick={closeDedup} disabled={dedupSavingIdx != null} className="dl-btn dl-btn-brand"
-                  style={{ ...btnGhost, padding: '12px 26px', fontSize: 14, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer' }}>
+                  style={{ ...btnGhost, padding: '10px 24px', fontSize: 13.5, fontWeight: 700, background: K.brand, border: '1px solid transparent', color: '#fff', boxShadow: '0 4px 12px rgba(28,61,43,.22)', cursor: dedupSavingIdx != null ? 'not-allowed' : 'pointer' }}>
                   {T2('Close')}
                 </button>
               </div>
@@ -1904,6 +2046,7 @@ function DishLibrary(props) {
           style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div onClick={function(e) { e.stopPropagation(); }} className="dl-mcard dl-mcard-pad"
             style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, padding: '28px 30px 24px', fontFamily: K.fontBody, maxWidth: 520, width: '100%', boxShadow: K.shadowLift }}>
+            <ModalWatermark />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginBottom: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <span className="dl-mico" style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -1950,6 +2093,7 @@ function DishLibrary(props) {
           style={{ position: 'fixed', inset: 0, background: K.modalScrim, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div onClick={function(e) { e.stopPropagation(); }} className="dl-mcard dl-mcard-pad"
             style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: K.modalRadius, padding: '28px 30px 24px', fontFamily: K.fontBody, maxWidth: 540, width: '100%', maxHeight: '90vh', overflow: 'auto', boxShadow: K.shadowLift, boxSizing: 'border-box' }}>
+            <ModalWatermark />
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 20, gap: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
                 <span className="dl-mico" style={{ width: 46, height: 46, borderRadius: K.rMd, background: K.brandBg, color: K.brand, border: '1px solid ' + K.brandBorder, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

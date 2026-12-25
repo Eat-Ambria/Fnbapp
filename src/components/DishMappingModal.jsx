@@ -14,7 +14,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { K, TONES, type as KT } from '../utils/theme.js';
-import { Icon, KModal } from './KitchenUI.jsx';
+import { Icon, KModal, ModalWatermark } from './KitchenUI.jsx';
 import { T } from '../data/translations.js';
 import {
   RECIPE_DB,
@@ -65,6 +65,17 @@ function DishMappingModal(props) {
     if (mq.addEventListener) mq.addEventListener('change', on); else mq.addListener(on);
     return function() { if (mq.removeEventListener) mq.removeEventListener('change', on); else mq.removeListener(on); };
   }, []);
+  // Phone only (UI state, no data): the Menu section list stays folded away
+  // until the search box is tapped, and folds again after a section is picked
+  // or on a tap anywhere outside the picker. Laptop keeps the list always open.
+  var [secListOpen, setSecListOpen] = useState(false);
+  var secPickRef = useRef(null);
+  useEffect(function() {
+    if (!secListOpen) return;
+    function onDown(e) { if (secPickRef.current && !secPickRef.current.contains(e.target)) setSecListOpen(false); }
+    document.addEventListener('pointerdown', onDown, true);
+    return function() { document.removeEventListener('pointerdown', onDown, true); };
+  }, [secListOpen]);
   var [sopSearch, setSopSearch]         = useState('');
   var [storeItems, setStoreItems]       = useState([]);
   var [storeItemsLoading, setStoreItemsLoading] = useState(false);
@@ -661,28 +672,32 @@ function DishMappingModal(props) {
   // Same K design tokens as the rest of the app: ivory dialog, brand-green
   // actions, status tones. Handlers/conditions below are unchanged.
   var lbl = { ...KT.label, display: 'block', color: K.textMuted, marginBottom: 8 };
-  var help = { fontSize: 12.5, lineHeight: 1.5, color: K.textMuted, marginTop: 8 };
+  var help = { fontSize: isPhone ? 12 : 12.5, lineHeight: 1.45, color: K.textMuted, marginTop: isPhone ? 6 : 8 };
   var inp = { flex: 1, minWidth: 0, padding: '11px 14px', borderRadius: K.rMd, border: '1px solid ' + K.line, background: K.surface, fontFamily: K.fontBody, fontSize: 14, color: K.text, boxSizing: 'border-box' };
   function saveBtn(isDisabled, waiting, bg) {
     return { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '11px 20px', borderRadius: K.rMd, background: bg || K.brand, border: '1px solid transparent', color: '#FFFFFF', fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: waiting ? 'wait' : (isDisabled ? 'not-allowed' : 'pointer'), opacity: isDisabled ? 0.45 : 1, boxShadow: isDisabled ? 'none' : '0 4px 12px rgba(28,61,43,.2)', whiteSpace: 'nowrap' };
   }
   var ghostBtn = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 16px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.line, color: K.textBody, fontFamily: K.fontBody, fontSize: 13, fontWeight: 600, lineHeight: 1, cursor: 'pointer', whiteSpace: 'nowrap' };
-  var divider = <div style={{ height: 1, background: K.lineSoft, margin: '20px 0' }} />;
+  var divider = <div style={{ height: 1, background: K.lineSoft, margin: isPhone ? '16px 0' : '18px 0' }} />;
+  // Phone sheet: each block (Hindi, the two mapping cards) is its own white
+  // rounded card on the ivory sheet, instead of full-bleed strips.
+  var phoneCard = { marginBottom: 12, padding: '14px 14px 16px', borderRadius: 18, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 2px rgba(17,28,51,.05), 0 6px 16px rgba(17,28,51,.05)' };
+  // Laptop: every block (Hindi and both mapping cards) is the same card - one
+  // padding, so every label, field and list inside starts at the same x.
+  var deskCard = { marginBottom: 16, padding: 20, borderRadius: K.rLg, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.06)' };
 
   // A titled card — plain function (not a component) so inputs inside keep focus across renders.
   function card(icon, toneKey, title, subtitle, children) {
     var t = TONES[toneKey];
     return (
-      <div style={isPhone
-        ? { margin: '0 -16px', padding: '18px 16px 20px', borderTop: '1px solid ' + K.modalLine }
-        : { marginBottom: 18, padding: 22, borderRadius: K.rLg, border: '1px solid ' + K.line, backgroundColor: K.surface, boxShadow: '0 1px 3px rgba(17,28,51,.06)' }}>
-        <div style={{ display: 'flex', alignItems: isPhone ? 'flex-start' : 'center', gap: isPhone ? 11 : 13, marginBottom: isPhone ? 16 : 20 }}>
-          <span style={{ width: isPhone ? 32 : 40, height: isPhone ? 32 : 40, borderRadius: isPhone ? 10 : K.rMd, background: t.bg, color: t.fg, border: '1px solid ' + t.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <Icon name={icon} size={isPhone ? 16 : 19} strokeWidth={1.9} />
+      <div className="dm-card" style={isPhone ? phoneCard : deskCard}>
+        <div style={{ display: 'flex', alignItems: isPhone ? 'flex-start' : 'center', gap: isPhone ? 11 : 12, marginBottom: isPhone ? 14 : 18, paddingBottom: isPhone ? 14 : 16, borderBottom: '1px solid ' + K.lineSoft }}>
+          <span style={{ width: isPhone ? 34 : 36, height: isPhone ? 34 : 36, borderRadius: isPhone ? 11 : 11, background: t.bg, color: t.fg, border: '1px solid ' + t.border, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+            <Icon name={icon} size={isPhone ? 16 : 17} strokeWidth={1.9} />
           </span>
           <div style={{ minWidth: 0 }}>
-            <div style={{ ...KT.cardTitle, fontSize: isPhone ? 15.5 : 16.5, lineHeight: 1.25, color: K.text }}>{title}</div>
-            <div style={{ fontSize: isPhone ? 12.5 : 13, color: K.textMuted, marginTop: 3, lineHeight: 1.4 }}>{subtitle}</div>
+            <div style={{ ...KT.cardTitle, fontSize: isPhone ? 15 : 15.5, lineHeight: 1.25, color: K.text }}>{title}</div>
+            <div style={{ fontSize: isPhone ? 12 : 12.5, color: K.textMuted, marginTop: 2, lineHeight: 1.4 }}>{subtitle}</div>
           </div>
         </div>
         {children}
@@ -718,37 +733,121 @@ function DishMappingModal(props) {
         '@keyframes dm-pop{from{transform:scale(.97);opacity:0}to{transform:none;opacity:1}}' +
         '.dm-panel{animation:dm-pop .18s ease-out both}' +
         '.dm-panel.is-sheet{animation:dm-up .22s cubic-bezier(.2,.8,.2,1) both}' +
-        '@media (prefers-reduced-motion: reduce){.dm-panel,.dm-panel.is-sheet{animation:none}}' +
+        '@media (prefers-reduced-motion: reduce){.dm-panel,.dm-panel.is-sheet,.dm-secpick .spp-list{animation:none !important}}' +
         // Phone sheet only: the shared section picker (SectionPillPicker) gets
-        //    finger-sized rows - 46px tall, hairline dividers, 20px tick boxes,
-        //    a round tap target for the subsection chevron - instead of its
-        //    compact 36px desktop rows. Scoped to .dm-panel.is-sheet so every
-        //    other screen using the picker is unchanged.
-        '.dm-panel.is-sheet .spp-search{height:44px;padding:0 14px !important;border-radius:12px !important;font-size:14px !important;background:#FFFFFF !important;border-color:' + K.line + ' !important}' +
-        '.dm-panel.is-sheet .spp-chips{gap:8px !important}' +
-        '.dm-panel.is-sheet .spp-chip{font-size:12.5px !important;padding:6px 6px 6px 12px !important;gap:7px !important}' +
-        '.dm-panel.is-sheet .spp-chip-x{width:20px !important;height:20px !important;font-size:11px !important}' +
-        '.dm-panel.is-sheet .spp-list{border-radius:14px !important;border-color:' + K.line + ' !important;background:#FFFFFF;max-height:300px !important}' +
-        '.dm-panel.is-sheet .spp-row{min-height:46px;box-sizing:border-box;gap:12px !important;padding:11px 14px !important}' +
+        //    compact but tappable rows - 40px tall, hairline dividers, 18px tick
+        //    boxes, a round tap target for the subsection chevron - and a list
+        //    capped at ~5 rows (it scrolls) so it doesn't fill the sheet.
+        //    Scoped to .dm-panel.is-sheet so every other screen using the
+        //    picker is unchanged.
+        '.dm-panel.is-sheet .spp-search{height:40px;padding:0 12px !important;border-radius:11px !important;font-size:13.5px !important;background:#FFFFFF !important;border-color:' + K.line + ' !important}' +
+        '.dm-panel.is-sheet .spp-chips{gap:6px !important}' +
+        '.dm-panel.is-sheet .spp-chip{font-size:12px !important;padding:4px 4px 4px 10px !important;gap:6px !important}' +
+        '.dm-panel.is-sheet .spp-chip-x{width:18px !important;height:18px !important;font-size:10px !important}' +
+        '.dm-panel.is-sheet .spp-list{border-radius:14px !important;border-color:' + K.line + ' !important;background:#FFFFFF;max-height:206px !important}' +
+        '.dm-panel.is-sheet .spp-row{min-height:40px;box-sizing:border-box;gap:10px !important;padding:8px 12px !important}' +
         '.dm-panel.is-sheet .spp-list > div + div > .spp-row{border-top:1px solid ' + K.lineSoft + '}' +
-        '.dm-panel.is-sheet .spp-row.is-sub{padding-left:40px !important;min-height:42px}' +
-        '.dm-panel.is-sheet .spp-name{font-size:14px !important;gap:8px !important}' +
-        '.dm-panel.is-sheet .spp-row.is-sub .spp-name{font-size:13.5px !important}' +
-        '.dm-panel.is-sheet .spp-ind{width:20px !important;height:20px !important;border-radius:6px !important;font-size:12px !important}' +
-        '.dm-panel.is-sheet .spp-chev{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0 !important;margin:-4px 0 !important;border-radius:50%;background:' + K.idleBg + '}' +
-        '.dm-panel.is-sheet .spp-chev-i{font-size:12px !important;color:' + K.textMuted + ' !important}'
+        '.dm-panel.is-sheet .spp-row.is-sub{padding-left:36px !important;min-height:38px}' +
+        '.dm-panel.is-sheet .spp-name{font-size:13.5px !important;gap:6px !important}' +
+        '.dm-panel.is-sheet .spp-row.is-sub .spp-name{font-size:13px !important}' +
+        '.dm-panel.is-sheet .spp-ind{width:18px !important;height:18px !important;border-radius:5px !important;font-size:11px !important}' +
+        '.dm-panel.is-sheet .spp-chev{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0 !important;margin:-4px 0 !important;border-radius:50%;background:' + K.idleBg + '}' +
+        '.dm-panel.is-sheet .spp-chev-i{font-size:12px !important;color:' + K.textMuted + ' !important}' +
+        // Phone: a dropdown. Folded until the search box is tapped (secListOpen),
+        //    then the list floats over the content just under the search box
+        //    (absolute, shadow) instead of pushing everything down; a chevron in
+        //    the box shows it is a dropdown.
+        '.dm-panel.is-sheet .dm-secpick{position:relative}' +
+        '.dm-panel.is-sheet .dm-secpick::after{content:"";position:absolute;right:16px;top:15px;width:7px;height:7px;border-right:2px solid ' + K.textMuted + ';border-bottom:2px solid ' + K.textMuted + ';transform:rotate(45deg);transition:transform .15s ease,top .15s ease;pointer-events:none}' +
+        '.dm-panel.is-sheet .dm-secpick.is-open::after{transform:rotate(-135deg);top:19px}' +
+        '.dm-panel.is-sheet .dm-secpick .spp-search{padding-right:38px !important}' +
+        '.dm-panel.is-sheet .dm-secpick:not(.is-open) .spp-list{display:none !important}' +
+        '.dm-panel.is-sheet .dm-secpick.is-open .spp-list{position:absolute;left:0;right:0;top:46px;z-index:5;max-height:244px !important;box-shadow:0 12px 28px rgba(17,28,51,.16),0 2px 6px rgba(17,28,51,.08)}' +
+        '.dm-panel.is-sheet .spp-search:focus{outline:none;border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + '}' +
+        '.dm-panel.is-sheet .dm-secpick.is-open .spp-list{animation:dm-pop .14s ease-out both}' +
+        // Faint leaves + toque art (KitchenUI ModalWatermark, aria-hidden) like
+        //    the app's other dialogs; everything else sits above it.
+        '.dm-panel{position:relative}' +
+        '.dm-panel > :not([aria-hidden="true"]){position:relative;z-index:1}' +
+        // Phone sheet: sentence-case field labels (not tiny caps), every field +
+        //    button on one row the same 44px height, and Retire / Done as two
+        //    equal buttons.
+        '.dm-panel.is-sheet .dm-lbl{font-size:12.5px !important;font-weight:650 !important;letter-spacing:0 !important;text-transform:none !important;color:' + K.textBody + ' !important}' +
+        '.dm-panel.is-sheet .dm-hrow > *{height:44px;box-sizing:border-box}' +
+        '.dm-panel.is-sheet .dm-hrow > button{padding-top:0 !important;padding-bottom:0 !important}' +
+        '.dm-panel.is-sheet .dm-hrow > button:disabled{background:' + K.idleBg + ' !important;color:' + K.textFaint + ' !important;border:1px solid ' + K.idleBorder + ' !important;opacity:1 !important;box-shadow:none !important}' +
+        '.dm-panel.is-sheet .dm-hin{position:relative}' +
+        '.dm-panel.is-sheet .dm-hin > .dm-in{padding-right:46px !important}' +
+        '.dm-panel.is-sheet .dm-hin > button{position:absolute;right:4px;top:4px;width:36px;height:36px;padding:0 !important;justify-content:center;border:0 !important;border-radius:9px !important;background:' + K.brandSoft + ' !important;color:' + K.brand + ' !important;box-shadow:none !important;transform:none !important;filter:none !important}' +
+        '.dm-panel.is-sheet .dm-in{min-height:44px;border-radius:12px !important}' +
+        '.dm-panel.is-sheet .dm-foot > button{flex:1 1 0;justify-content:center;height:46px;padding-top:0 !important;padding-bottom:0 !important;border-radius:14px !important}' +
+        '.dm-panel.is-sheet .dm-foot > span:empty{display:none}' +
+        // Tap focus: the app's green ring, not the browser's black one (all sizes,
+        //    keyboard focus still shows).
+        '.dm-panel .dm-btn:focus{outline:none}' +
+        '.dm-panel .dm-btn:focus-visible{outline:2px solid ' + K.brand + ';outline-offset:2px}' +
+        // Mapping type: SOP recipe / Inventory as two equal halves. SOP and
+        //    inventory pickers: status line with a dot, 42px list rows, the
+        //    clear button full width.
+        '.dm-panel.is-sheet .dm-mtype{display:grid !important;grid-template-columns:1fr 1fr;width:100% !important;box-sizing:border-box}' +
+        '.dm-panel.is-sheet .dm-mtype > button{height:36px}' +
+        '.dm-panel.is-sheet .dm-pick{padding:12px !important;border-radius:14px !important}' +
+        '.dm-panel.is-sheet .dm-pick-st{display:flex;align-items:baseline;gap:8px;font-size:13px !important;line-height:1.4;margin-bottom:10px !important}' +
+        '.dm-panel.is-sheet .dm-pick-st::before{content:"";flex-shrink:0;width:7px;height:7px;border-radius:50%;background:currentColor;transform:translateY(-1px)}' +
+        '.dm-panel.is-sheet .dm-pick .dm-in{min-height:42px}' +
+        '.dm-panel.is-sheet .dm-plist{border-radius:12px !important}' +
+        '.dm-panel.is-sheet .dm-plist > .dm-row{min-height:42px;box-sizing:border-box;align-items:center;padding:9px 12px !important;font-size:13.5px !important}' +
+        '.dm-panel.is-sheet .dm-plist > .dm-row:last-child{border-bottom:0 !important}' +
+        '.dm-panel.is-sheet .dm-pick-clear{text-align:left !important}' +
+        '.dm-panel.is-sheet .dm-pick-clear > button{width:100%;height:40px;background:rgba(255,255,255,.7) !important;border-radius:11px !important}' +
+        // An empty picker list ("No matching ...") reads as a hint, not a field.
+        '.dm-panel.is-sheet .dm-plist:has(> div:not(.dm-row):only-child){background:transparent !important;border-style:dashed !important;border-color:rgba(17,28,51,.14) !important}' +
+        '.dm-panel.is-sheet .dm-plist > div:not(.dm-row):only-child{padding:10px 12px !important;font-size:12.5px !important}' +
+        // Inventory: label on top, then the qty field and Link on one 42px row.
+        '.dm-panel.is-sheet .dm-qty{display:grid !important;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px !important;align-items:center}' +
+        '.dm-panel.is-sheet .dm-qty > span{grid-column:1/-1;font-size:12.5px !important}' +
+        '.dm-panel.is-sheet .dm-qty > input{width:100% !important;height:42px;min-height:42px;box-sizing:border-box}' +
+        '.dm-panel.is-sheet .dm-qty > button{height:42px;margin-left:0 !important;min-width:104px;padding-top:0 !important;padding-bottom:0 !important;border-radius:12px !important}' +
+        // SOP / recipe section: a tidy 2-column grid of equal tiles (icon + name,
+        //    a long name wraps to 2 lines) instead of ragged wrapping pills.
+        '.dm-panel.is-sheet .dm-cats{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px !important}' +
+        '.dm-panel.is-sheet .dm-cats > button{display:flex;align-items:center;gap:7px;min-width:0;min-height:38px;padding:6px 10px !important;border-radius:11px !important;font-size:12.5px !important;line-height:1.25 !important;text-align:left;white-space:normal;box-sizing:border-box}' +
+        // LAPTOP (not the phone sheet): one rhythm for every control - fields
+        //    and the buttons beside them all 42px; the section picker's search
+        //    and list look like the SOP / inventory ones; Mapping type is two
+        //    equal halves the width of the fields under it; the two mapping
+        //    cards sit side by side from 900px up.
+        '.dm-panel:not(.is-sheet) .dm-in{height:42px;box-sizing:border-box}' +
+        '.dm-panel:not(.is-sheet) .dm-hrow > button,.dm-panel:not(.is-sheet) .dm-hin > button,.dm-panel:not(.is-sheet) .dm-qty > button{height:42px;box-sizing:border-box;padding-top:0 !important;padding-bottom:0 !important}' +
+        '.dm-panel:not(.is-sheet) .dm-hin > button{width:42px;justify-content:center;padding-left:0 !important;padding-right:0 !important}' +
+        '.dm-panel:not(.is-sheet) .spp-search{height:42px;box-sizing:border-box;padding:0 14px !important;border-radius:' + K.rMd + 'px !important;font-size:14px !important;background:#FFFFFF !important;border-color:' + K.line + ' !important}' +
+        '.dm-panel:not(.is-sheet) .spp-search:focus{outline:none;border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + '}' +
+        '.dm-panel:not(.is-sheet) .spp-chips{margin-top:10px;gap:6px !important}' +
+        '.dm-panel:not(.is-sheet) .spp-list{border-radius:' + K.rMd + 'px !important;border-color:' + K.line + ' !important;background:#FFFFFF;max-height:264px !important}' +
+        '.dm-panel:not(.is-sheet) .spp-row{min-height:38px;box-sizing:border-box;gap:10px !important;padding:8px 14px !important}' +
+        '.dm-panel:not(.is-sheet) .spp-list > div + div > .spp-row{border-top:1px solid ' + K.lineSoft + '}' +
+        '.dm-panel:not(.is-sheet) .spp-row.is-sub{padding-left:40px !important}' +
+        '.dm-panel:not(.is-sheet) .spp-name{font-size:13.5px !important}' +
+        '.dm-panel:not(.is-sheet) .spp-row.is-sub .spp-name{font-size:13px !important}' +
+        '.dm-panel:not(.is-sheet) .dm-mtype{display:grid !important;grid-template-columns:1fr 1fr;width:100% !important;box-sizing:border-box}' +
+        '.dm-panel:not(.is-sheet) .dm-plist > .dm-row{min-height:40px;box-sizing:border-box;align-items:center;padding:9px 14px !important}' +
+        '.dm-panel:not(.is-sheet) .dm-plist > .dm-row:last-child{border-bottom:0 !important}' +
+        '.dm-panel:not(.is-sheet) .dm-pick{padding:14px !important}' +
+        '@media (min-width:900px){.dm-panel:not(.is-sheet) .dm-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}}'
       }</style>
       <div onClick={function(e) { e.stopPropagation(); }} role="dialog" aria-modal="true" aria-label={dishName}
         className={'dm-panel' + (isPhone ? ' is-sheet' : '')}
         style={{ background: K.modalBg, border: '1px solid ' + K.modalLine, borderRadius: isPhone ? '22px 22px 0 0' : K.modalRadius, maxWidth: 980, width: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: isPhone ? '0 -10px 30px rgba(10,16,12,.18)' : K.shadowLift, fontFamily: K.fontBody, ...(isPhone ? { borderBottom: 'none' } : null) }}>
+        <ModalWatermark />
         {isPhone && <div aria-hidden="true" style={{ width: 38, height: 4, borderRadius: 999, background: K.lineStrong, margin: '9px auto 0', flexShrink: 0 }} />}
 
         {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, padding: isPhone ? '12px 16px 14px' : '26px 28px 18px', flexShrink: 0, ...(isPhone ? { borderBottom: '1px solid ' + K.modalLine, marginBottom: 14 } : null) }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, padding: isPhone ? '10px 16px 14px' : '26px 28px 18px', flexShrink: 0, ...(isPhone ? { borderBottom: '1px solid ' + K.modalLine } : null) }}>
           <div style={{ minWidth: 0 }}>
-            <div style={{ ...KT.sectionHead, fontSize: isPhone ? 'clamp(20px, 5.6vw, 23px)' : 26, lineHeight: 1.2, color: K.text, wordBreak: 'break-word', fontVariantNumeric: 'lining-nums' }}>{dishName}</div>
+            <div style={{ ...KT.sectionHead, fontSize: isPhone ? 'clamp(21px, 6vw, 24px)' : 26, fontWeight: isPhone ? 700 : 600, lineHeight: 1.15, color: K.text, wordBreak: 'break-word', fontVariantNumeric: 'lining-nums' }}>{dishName}</div>
             <div style={{ marginTop: isPhone ? 7 : 8 }}>
-              <span style={{ display: 'inline-block', fontSize: isPhone ? 12 : 12.5, fontWeight: 600, padding: isPhone ? '3px 10px' : '4px 12px', borderRadius: K.rPill, background: detailPkgs.length > 0 ? K.brandBg : K.idleBg, color: detailPkgs.length > 0 ? K.brandText : K.textMuted, border: '1px solid ' + (detailPkgs.length > 0 ? K.brandBorder : K.idleBorder) }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: isPhone ? 12 : 12.5, fontWeight: 600, padding: isPhone ? '4px 11px 4px 9px' : '4px 12px', borderRadius: K.rPill, background: detailPkgs.length > 0 ? K.brandBg : K.idleBg, color: detailPkgs.length > 0 ? K.brandText : K.textMuted, border: '1px solid ' + (detailPkgs.length > 0 ? K.brandBorder : K.idleBorder) }}>
+                {isPhone && <Icon name="box" size={13} strokeWidth={1.9} />}
                 {detailPkgs.length > 0 ? T2('Used in ') + detailPkgs.length + T2(' package(s)') : T2('Not used in any package')}
               </span>
             </div>
@@ -760,21 +859,26 @@ function DishMappingModal(props) {
         </div>
 
         {/* Scrolling body */}
-        <div className="dm-body" style={{ overflowY: 'auto', overscrollBehavior: 'contain', flex: 1, minHeight: 0, padding: isPhone ? '0 16px 4px' : '4px 28px 8px' }}>
+        <div className="dm-body" style={{ overflowY: 'auto', overscrollBehavior: 'contain', flex: 1, minHeight: 0, padding: isPhone ? '14px 12px 4px' : '2px 28px 4px' }}>
 
         {/* Hindi */}
-        <div style={{ marginBottom: 18 }}>
-          <label style={lbl}>{T2('Hindi')}</label>
-          <div style={{ display: 'flex', gap: 8 }}>
+        <div className="dm-card" style={isPhone ? phoneCard : deskCard}>
+          <label className="dm-lbl" style={lbl}>{T2('Hindi')}</label>
+          <div className="dm-hrow" style={{ display: 'flex', gap: 8 }}>
+            {/* Input + globe share a wrapper (same flex/gap, so the laptop row is
+                unchanged); on a phone the globe sits INSIDE the field's right end
+                so the Hindi name gets the room. */}
+            <div className="dm-hin" style={{ display: 'flex', gap: 8, flex: 1, minWidth: 0 }}>
             <input value={hindiBuf} onChange={function(e) { setHindiBuf(e.target.value); }} className="dm-in"
               placeholder={T2('Hindi name…')} disabled={!isAdmin}
               style={inp} />
             {isAdmin && (
               <button onClick={function() { setHindiBuf(transliterateName(dishName)); }}
-                title={T2('Auto-transliterate (Sanscript ITRANS)')} className="dm-btn"
+                title={T2('Auto-transliterate (Sanscript ITRANS)')} aria-label={T2('Auto-transliterate (Sanscript ITRANS)')} className="dm-btn"
                 disabled={!!saving}
                 style={{ ...ghostBtn, padding: isPhone ? '10px 12px' : '10px 13px' }}><Icon name="globe" size={17} strokeWidth={1.9} /></button>
             )}
+            </div>
             {isAdmin && (
               <button onClick={saveHindi} disabled={!!saving || hindiSame} className="dm-btn"
                 style={saveBtn(!!saving || hindiSame, saving === 'hindi')}>
@@ -784,35 +888,43 @@ function DishMappingModal(props) {
           </div>
         </div>
 
+        {/* Laptop (>=900px): the two mapping cards side by side (.dm-cols grid,
+            CSS below); phone / narrow: stacked as before. Wrapper only. */}
+        <div className="dm-cols">
         {/* ══ Card 1 — Menu & package mapping: where this dish lives
             when building a menu, and who's using it. ══ */}
-        {card('layers', 'brand', T2('Menu & package mapping'), T2("Where this dish lives when building a menu, and who's using it."), (
+        {card('layers', 'brand', T2('Menu & package mapping'), T2('Menu sections and packages'), (
           <>
           {/* Menu section — real catalogue placement (dishes_master.section_id),
               the same two-level Sections-tab tree the Items-tab builder
               already browses, now editable right here instead of only from
               the Sections tab. */}
           <div>
-            <label style={lbl}>{T2('Menu section')}</label>
+            <label className="dm-lbl" style={lbl}>{T2('Menu section')}</label>
             {sectionsLoading && <div style={{ fontSize: 13, color: K.textMuted }}>{T2('Loading sections…')}</div>}
             {!sectionsLoading && menuSectionGroups.length === 0 && (
               <div style={{ fontSize: 13, color: K.textFaint, fontStyle: 'italic' }}>{T2('No catalogue sections yet — add one from the Sections tab.')}</div>
             )}
             {!sectionsLoading && menuSectionGroups.length > 0 && (
-              <SectionPillPicker groups={menuSectionGroups} value={detailSectionIds} searchable multiSelect
-                accent={K.brand}
-                onChange={function(id) { saveMenuSection(id); }} T2={T2} />
+              <div ref={secPickRef} className={'dm-secpick' + (secListOpen ? ' is-open' : '')}
+                onFocus={function(e) { if (e.target && e.target.classList && e.target.classList.contains('spp-search')) setSecListOpen(true); }}
+                onClick={function(e) { if (e.target && e.target.classList && e.target.classList.contains('spp-search')) setSecListOpen(true); }}>
+                <SectionPillPicker groups={menuSectionGroups} value={detailSectionIds} searchable multiSelect
+                  accent={K.brand}
+                  onChange={function(id) {
+                    saveMenuSection(id);
+                    setSecListOpen(false);
+                    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+                  }} T2={T2} />
+              </div>
             )}
-            <div style={help}>
-              {T2('Tap to tag this dish into a section, tap again to remove it — a dish can belong to more than one.')}
-            </div>
           </div>
 
           {divider}
 
           {/* Packages usage — assign / remove */}
           <div>
-            <div style={{ ...lbl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div className="dm-lbl" style={{ ...lbl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
               <span>{T2('Used in packages')} <span style={{ color: K.textFaint, fontWeight: 500 }}>({detailPkgs.length})</span></span>
               {isAdmin && available.length > 0 && (
                 <button onClick={function() { setPkgAddOpen(!pkgAddOpen); setPkgSearch(''); }} disabled={!!pkgSaving} className="dm-btn"
@@ -839,9 +951,6 @@ function DishMappingModal(props) {
                   );
                 })}
               </div>
-            )}
-            {detailPkgs.length === 0 && !pkgAddOpen && (
-              <div style={{ fontSize: 13, color: K.textFaint, fontStyle: 'italic' }}>{T2('Not used in any package.')}</div>
             )}
 
             {pkgAddOpen && (
@@ -885,7 +994,7 @@ function DishMappingModal(props) {
               <span style={{ fontSize: 14, fontWeight: 700, color: K.text }}>{T2("Don't auto-select by default")}</span>
             </label>
             <div style={{ ...help, marginLeft: 29, marginTop: 6 }}>
-              {T2('Shows as an option when building the menu, but is never bulk-added when the package is first assigned or "Load defaults" is used — for a choice between a couple of dishes inside this section.')}
+              {T2('Shown as an option, but not added automatically with the package.')}
             </div>
 
             {/* Package-specific override — the checkbox above is catalogue-wide
@@ -904,16 +1013,16 @@ function DishMappingModal(props) {
                   {seg(pkgOverrideBuf === 'never', K.brand, function() { if (isAdmin) savePkgOverride('never'); }, !isAdmin || !!saving, T2('Never auto-select here'))}
                 </div>
                 <div style={help}>
-                  {T2('Overrides the catalogue setting above, only for this one package — other packages using this dish are unaffected.')}
+                  {T2('Applies to this package only.')}
                 </div>
               </div>
             )}
 
             <div style={{ marginTop: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: K.textBody, marginBottom: 8 }}>{T2('Alternative group')}</div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="dm-hrow" style={{ display: 'flex', gap: 8 }}>
                 <input value={altGroupBuf} onChange={function(e) { setAltGroupBuf(e.target.value); }} className="dm-in"
-                  placeholder={T2('e.g. mc-paneer-choice — same tag as its alternative(s)')} disabled={!isAdmin}
+                  placeholder={T2('e.g. paneer-choice')} disabled={!isAdmin}
                   style={inp} />
                 {isAdmin && (
                   <button onClick={saveAltGroup} disabled={!!saving || altSame} className="dm-btn"
@@ -923,7 +1032,7 @@ function DishMappingModal(props) {
                 )}
               </div>
               <div style={help}>
-                {T2('Give Dish X and Dish Y the same tag and a client-facing menu preview shows them joined as "Dish X / Dish Y" — leave blank for a normal dish.')}
+                {T2('Same tag on two dishes shows them as "Dish X / Dish Y". Leave blank for a normal dish.')}
               </div>
               {altGroupSiblings.length > 0 && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: K.brandText, marginTop: 10, fontWeight: 700, padding: '5px 12px', borderRadius: K.rPill, background: K.brandBg, border: '1px solid ' + K.brandBorder }}>
@@ -944,7 +1053,7 @@ function DishMappingModal(props) {
                   </div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <input value={pkgAltGroupBuf} onChange={function(e) { setPkgAltGroupBuf(e.target.value); }} className="dm-in"
-                      placeholder={T2('e.g. mc-paneer-choice — leave blank for no group in this package')} disabled={!isAdmin}
+                      placeholder={T2('e.g. paneer-choice')} disabled={!isAdmin}
                       style={inp} />
                     {isAdmin && (
                       <button onClick={savePkgAltGroupOverride} disabled={!!saving} className="dm-btn"
@@ -961,8 +1070,8 @@ function DishMappingModal(props) {
                   </div>
                   <div style={help}>
                     {pkgAltGroupHasOverride
-                      ? T2('This package overrides the catalogue tag above — other packages using this dish are unaffected.')
-                      : T2('Currently following the catalogue tag above. Save a different tag (or save blank for no group) to override it just for this package.')}
+                      ? T2('Custom tag for this package only.')
+                      : T2('Uses the tag above. Save a different one to change it for this package only.')}
                   </div>
                 </div>
               )}
@@ -973,15 +1082,15 @@ function DishMappingModal(props) {
 
         {/* ══ Card 2 — SOP & recipe mapping: which kitchen write-up or
             inventory item this dish draws from. ══ */}
-        {card('book', 'ok', T2('SOP & recipe mapping'), T2('Which kitchen write-up or inventory item this dish draws from.'), (
+        {card('book', 'ok', T2('SOP & recipe mapping'), T2('Linked recipe or store item'), (
           <>
           {/* SOP / recipe category — which grouping this dish shows under in Build Menu */}
           <div>
-            <label style={lbl}>
+            <label className="dm-lbl" style={lbl}>
               {T2('SOP / recipe section')}
-              {!detailCatExplicit && <span style={{ textTransform: 'none', fontWeight: 500, letterSpacing: 0 }}> — {T2('unset, showing best guess')}</span>}
+              {!detailCatExplicit && <span style={{ textTransform: 'none', fontWeight: 500, letterSpacing: 0 }}> — {T2('best guess')}</span>}
             </label>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div className="dm-cats" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {(RECIPE_DB.cats || []).map(function(c) {
                 // getCatIdForDish always guesses SOMETHING even with no explicit
                 // tag — "active" (solid) means this dish is explicitly tagged
@@ -997,7 +1106,7 @@ function DishMappingModal(props) {
                       background: active ? K.brand : K.surface, color: active ? '#fff' : (guessed ? K.textMuted : K.textBody),
                       border: (guessed ? '1px dashed ' : '1px solid ') + (active ? K.brand : K.lineStrong), opacity: saving === 'cat' ? 0.6 : 1,
                       boxShadow: active ? '0 3px 10px rgba(28,61,43,.2)' : 'none' }}>
-                    {c.icon} {c.name}
+                    {c.icon} <span className="dm-cat-n">{c.name}</span>
                   </button>
                 );
               })}
@@ -1008,28 +1117,28 @@ function DishMappingModal(props) {
 
           {/* Type toggle */}
           <div>
-            <label style={lbl}>{T2('Mapping type')}</label>
-            <div style={segWrap}>
+            <label className="dm-lbl" style={lbl}>{T2('Mapping type')}</label>
+            <div className="dm-mtype" style={segWrap}>
               {seg(type === 'sop', K.ok, function() { setType('sop'); }, false, 'SOP ' + T2('recipe'))}
               {seg(type === 'store', K.teal, function() { setType('store'); loadStoreItems(); }, false, T2('Inventory'))}
             </div>
-            <div style={help}>{T2('Mutually exclusive — picking one clears the other.')}</div>
+            <div style={help}>{T2('Only one can be linked.')}</div>
           </div>
 
           {/* SOP picker */}
           {type === 'sop' && (
-          <div style={{ marginTop: 16, padding: 16, background: detailSopExplicit ? K.okBg : (detailSop ? K.idleBg : K.okBg), border: '1px solid ' + (detailSopExplicit ? K.okBorder : (detailSop ? K.lineStrong : K.okBorder)), borderRadius: K.rMd }}>
-            <div style={{ fontSize: 13.5, color: detailSopExplicit ? K.ok : (detailSop ? K.textMuted : K.ok), marginBottom: 10, fontWeight: 700 }}>
+          <div className="dm-pick" style={{ marginTop: 16, padding: 16, background: detailSopExplicit ? K.okBg : (detailSop ? K.idleBg : K.okBg), border: '1px solid ' + (detailSopExplicit ? K.okBorder : (detailSop ? K.lineStrong : K.okBorder)), borderRadius: K.rMd }}>
+            <div className="dm-pick-st" style={{ fontSize: 13.5, color: detailSopExplicit ? K.ok : (detailSop ? K.textMuted : K.ok), marginBottom: 10, fontWeight: 700 }}>
               {detailSopExplicit
                 ? T2('Currently linked to: ') + detailSopExplicit.n
                 : detailSop
-                  ? T2('Not linked yet — only looks similar to: ') + detailSop.n + T2(' (pick a recipe below to actually link it)')
+                  ? T2('Not linked. Closest match: ') + detailSop.n
                   : T2('No SOP recipe linked yet.')}
             </div>
             <input value={sopSearch} onChange={function(e) { setSopSearch(e.target.value); }} className="dm-in"
               placeholder={T2('Search recipes to link…')} disabled={!isAdmin}
               style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
-            <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface }}>
+            <div className="dm-plist" style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface }}>
               {recipesFiltered.map(function(r) {
                 var linked = detailSopExplicit && detailSopExplicit.n === r.n;
                 return (
@@ -1045,7 +1154,7 @@ function DishMappingModal(props) {
               )}
             </div>
             {isAdmin && (
-              <div style={{ marginTop: 12, textAlign: 'right' }}>
+              <div className="dm-pick-clear" style={{ marginTop: 12, textAlign: 'right' }}>
                 <button onClick={clearSop} disabled={!!saving} className="dm-btn"
                   style={{ padding: '8px 14px', borderRadius: K.rMd, background: 'transparent', border: '1px dashed ' + K.lineStrong, color: K.textMuted, fontFamily: K.fontBody, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
                   {T2('Mark as no SOP')}
@@ -1057,8 +1166,8 @@ function DishMappingModal(props) {
 
         {/* Inventory picker */}
         {type === 'store' && (
-          <div style={{ marginTop: 16, padding: 16, background: K.tealBg, border: '1px solid ' + K.tealBorder, borderRadius: K.rMd }}>
-            <div style={{ fontSize: 13.5, color: K.teal, marginBottom: 10, fontWeight: 700 }}>
+          <div className="dm-pick" style={{ marginTop: 16, padding: 16, background: K.tealBg, border: '1px solid ' + K.tealBorder, borderRadius: K.rMd }}>
+            <div className="dm-pick-st" style={{ fontSize: 13.5, color: K.teal, marginBottom: 10, fontWeight: 700 }}>
               {detailStore ? T2('Currently linked to: ') + detailStore.ops_item_name + ' · ' + (detailStore.qty_per_cover || 1) + ' ' + (detailStore.ops_item_unit || '') + '/pax' : T2('No inventory item linked yet.')}
             </div>
             {storeItemsLoading && <div style={{ fontSize: 13, color: K.textMuted, padding: '8px' }}>{T2('Loading Ops items…')}</div>}
@@ -1067,7 +1176,7 @@ function DishMappingModal(props) {
                 <input value={storeSearch} onChange={function(e) { setStoreSearch(e.target.value); }} className="dm-in"
                   placeholder={T2('Search Ops inventory…')} disabled={!isAdmin}
                   style={{ ...inp, width: '100%', flex: 'none', marginBottom: 10 }} />
-                <div style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface, marginBottom: 12 }}>
+                <div className="dm-plist" style={{ maxHeight: 170, overflowY: 'auto', border: '1px solid ' + K.line, borderRadius: K.rMd, background: K.surface, marginBottom: 12 }}>
                   {storeItemsFiltered.map(function(it) {
                     var picked = storeItemPick === it.id;
                     return (
@@ -1082,7 +1191,7 @@ function DishMappingModal(props) {
                     <div style={{ padding: '14px 12px', fontSize: 13, color: K.textMuted, textAlign: 'center' }}>{T2('No matching items.')}</div>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+                <div className="dm-qty" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: K.textBody }}>{T2('Qty per cover')}:</span>
                   <input value={storeQtyBuf} onChange={function(e) { setStoreQtyBuf(e.target.value); }} className="dm-in"
                     type="number" step="0.1" min="0" disabled={!isAdmin}
@@ -1095,7 +1204,7 @@ function DishMappingModal(props) {
                   )}
                 </div>
                 {detailStore && isAdmin && (
-                  <div style={{ textAlign: 'right' }}>
+                  <div className="dm-pick-clear" style={{ textAlign: 'right' }}>
                     <button onClick={clearStore} disabled={!!saving} className="dm-btn"
                       style={{ padding: '8px 14px', borderRadius: K.rMd, background: 'transparent', border: '1px dashed ' + K.lineStrong, color: K.textMuted, fontFamily: K.fontBody, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>
                       {T2('Remove inventory mapping')}
@@ -1108,6 +1217,8 @@ function DishMappingModal(props) {
         )}
           </>
         ))}
+        </div>
+        {/* /dm-cols */}
 
         </div>
         {/* /scrolling body */}
@@ -1127,7 +1238,7 @@ function DishMappingModal(props) {
           onClose={function() { answerConfirm(false); }} />
       </div>
         {/* Footer actions — pinned so Retire / Done are always reachable */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: isPhone ? '12px 16px calc(12px + env(safe-area-inset-bottom, 0px))' : '16px 28px 22px', borderTop: '1px solid ' + K.modalLine, background: K.modalBg, flexShrink: 0 }}>
+        <div className="dm-foot" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: isPhone ? '12px 16px calc(12px + env(safe-area-inset-bottom, 0px))' : '16px 28px 22px', borderTop: '1px solid ' + K.modalLine, background: K.modalBg, flexShrink: 0 }}>
           {isAdmin && allowDeactivate ? (
             <button onClick={handleDeactivate} disabled={!!saving} className="dm-btn"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 18px', borderRadius: K.rMd, background: K.surface, border: '1px solid ' + K.dangerBorder, color: K.danger, fontFamily: K.fontBody, fontSize: 13.5, fontWeight: 700, lineHeight: 1, cursor: saving === 'deact' ? 'wait' : 'pointer' }}>

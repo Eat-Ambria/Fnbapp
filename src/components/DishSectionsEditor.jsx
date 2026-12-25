@@ -1324,7 +1324,7 @@ function DishSectionsEditor(props) {
     const filteredDishes = searching && dishes.length !== dishesAll.length;
     // V73: drag ref/style applied to outer container; listeners applied to grip handle only.
     return (
-      <div ref={drag ? drag.ref : undefined} className={'se-card' + (isSub ? ' is-sub' : '')}
+      <div ref={drag ? drag.ref : undefined} className={'se-card' + (isSub ? ' is-sub' : '') + (isExpanded ? ' is-open' : '')}
         style={{ ...(drag ? drag.style : null), backgroundColor: K.surface, border: '1px solid ' + K.line, borderRadius: K.rLg, overflow: 'hidden', marginBottom: isSub ? 10 : 14, marginLeft: isSub ? 36 : 0, boxShadow: isSub ? 'none' : '0 1px 3px rgba(17,28,51,.10)' }}>
         <div className="se-head" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', rowGap: 8, gap: 12, padding: isSub ? '13px 4px 13px 18px' : '16px 20px', minHeight: isSub ? 64 : 70, boxSizing: 'border-box' }}>
           {isAdmin && drag && (
@@ -1544,12 +1544,18 @@ function DishSectionsEditor(props) {
     <div style={{ padding: '4px 0', fontFamily: K.fontBody }}>
       <style>{
         '.se-card{transition:box-shadow .15s ease}' +
+        // Hover lifts only where a real pointer hovers - on a phone a tap left
+        //    the card shadow / lifted button stuck on. Laptop is unchanged.
+        '@media (hover:hover){' +
         '.se-card:hover{box-shadow:' + K.shadowLift + ' !important}' +
         '.se-row{transition:background .12s ease}' +
         '.se-row:not(.is-picked):hover{background:' + K.brandBg + ' !important}' +
+        '}' +
         '.se-btn{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease,background .12s ease}' +
+        '@media (hover:hover){' +
         '.se-btn:hover:not(:disabled){filter:brightness(.93);transform:translateY(-1px);box-shadow:0 6px 16px rgba(17,28,51,.18)}' +
         '.se-select:hover{border-color:' + K.brand + ' !important}' +
+        '}' +
         '.se-search{transition:border-color .12s ease,box-shadow .12s ease}' +
         '.se-search.se-search:focus{outline:none !important;border-color:' + K.brand + ' !important;box-shadow:0 0 0 4px rgba(28,61,43,.14) !important}' +
         '.se-search::placeholder{color:' + K.textFaint + '}' +
@@ -1557,60 +1563,171 @@ function DishSectionsEditor(props) {
         '.se-menu-item:hover:not(:disabled),.se-menu-item:focus-visible{background:' + K.brandBg + ' !important;color:' + K.brand + ' !important;outline:none}' +
         '.se-menu-item.se-menu-danger:hover:not(:disabled),.se-menu-item.se-menu-danger:focus-visible{background:' + K.dangerBorder + ' !important;color:' + K.dangerHover + ' !important}' +
         '.se-chip{transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}' +
-        '.se-chip:hover{filter:brightness(.94);transform:translateY(-1px)}' +
+        '@media (hover:hover){.se-chip:hover{filter:brightness(.94);transform:translateY(-1px)}}' +
         '.se-scroll{scrollbar-width:thin;scrollbar-color:' + K.lineStrong + ' transparent}' +
+        // LAPTOP / TABLET (>=641px) - layout only. Compact header + search; the
+        //    sections become rows of ONE panel (.se-list) instead of floating
+        //    cards, subsections are indented rows inside it whose right-hand
+        //    columns line up with the parent row (same right padding, same cell
+        //    widths), and no list scrolls inside the page any more - the
+        //    dish / subsection lists grow with the page. Column headings show
+        //    from 1300px, where every row fits on one line.
+        '@media (min-width:641px){' +
+        '.se-hdr{padding:14px 20px !important;gap:14px !important;margin-bottom:12px !important}' +
+        '.se-hdr-ico{width:38px !important;height:38px !important}' +
+        '.se-hdr-ico svg{width:18px;height:18px}' +
+        '.se-hdr-title{font-size:22px !important;line-height:1.15}' +
+        '.se-hdr-chips{margin-top:5px !important;gap:6px !important}' +
+        '.se-hdr-chips > span{font-size:12px !important;padding:3px 10px !important}' +
+        '.se-hdr-add{padding:10px 18px !important;font-size:13px !important}' +
+        // Search + filter chips on ONE row: a shorter search box on the left,
+        //    the chips (and the live hint) right after it. Wraps only if the
+        //    window is too narrow for both.
+        '.se-sbar{margin-bottom:14px !important;display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px 14px}' +
+        '.se-sbox{flex:0 1 400px;min-width:260px}' +
+        '.se-sico{left:15px !important}' +
+        '.se-sico svg{width:17px;height:17px}' +
+        '.se-sinput{height:40px !important;font-size:14px !important;padding-left:42px !important;padding-right:96px !important}' +
+        '.se-kbd{padding:3px 9px !important}' +
+        '.se-chips{gap:6px 8px !important;margin-top:0 !important;padding-top:3px;flex:1 1 300px;min-width:0}' +
+        '.se-chip{height:34px !important;padding:0 14px !important;font-size:13px !important}' +
+        '.se-hint{font-size:12.5px !important}' +
+        '.se-list{background:' + K.surface + ';border:1px solid ' + K.line + ';border-radius:16px;box-shadow:0 1px 3px rgba(17,28,51,.08);overflow:hidden}' +
+        '.se-list .se-card{margin:0 !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;background-color:transparent !important}' +
+        '.se-list .se-card:hover{box-shadow:none !important}' +
+        '.se-list .se-card + .se-card{border-top:1px solid ' + K.line + ' !important}' +
+        '.se-list .se-head{min-height:56px !important;padding:10px 20px !important;gap:12px !important}' +
+        '.se-list .se-card.is-sub > .se-head{min-height:50px !important;padding:8px 20px 8px 52px !important}' +
+        '@media (hover:hover){.se-list .se-head:hover{background:' + K.brandSoft + '}}' +
+        '.se-list .se-h-name{font-size:15px !important}' +
+        '.se-list .se-card.is-sub .se-h-name{font-size:14px !important}' +
+        '.se-list .se-h-num{min-width:26px !important;height:26px !important;font-size:12px !important}' +
+        '.se-list .se-slot-sop,.se-colhead .se-hc-sop{width:180px !important}' +
+        '.se-list .se-h-dept > .se-select{width:190px !important;height:32px !important}' +
+        '.se-colhead .se-hc-dept{width:190px}' +
+        '.se-list .se-h-count,.se-colhead .se-hc-count{width:96px !important}' +
+        '.se-list .se-h-subs,.se-colhead .se-hc-subs{width:116px !important}' +
+        '.se-colhead .se-hc-more{width:34px}' +
+        '.se-list .se-card > .se-scroll{max-height:none !important;overflow:visible !important}' +
+        '.se-list .se-subs{padding:0 !important;background:' + K.surfaceAlt + ' !important}' +
+        '.se-list .se-card > .se-scroll:not(.se-subs) > .se-row{padding-left:56px !important}' +
+        '.se-list .se-card.is-sub > .se-scroll > .se-row{padding-left:88px !important}' +
+        '.se-list .se-card.is-sub{border-top:1px solid ' + K.lineSoft + ' !important}' +
+        '.se-list .se-subs > .se-card.is-sub:first-child,.se-list .se-subs > div > .se-card.is-sub:first-child{border-top:0 !important}' +
+        // Open section: tinted head + a brand bar down the left of the whole
+        //    open block (head and its dishes), brand-coloured name/chevron, and
+        //    a firmer line where the next section starts. Display only.
+        '.se-list .se-card{position:relative}' +
+        '.se-list .se-card.is-open:not(.is-sub)::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:' + K.brand + ';z-index:2;pointer-events:none}' +
+        '.se-list .se-card.is-open > .se-head{background:' + K.brandBg + ' !important;border-bottom:1px solid ' + K.brandBorder + '}' +
+        '.se-list .se-card.is-sub.is-open > .se-head{background:' + K.brandSoft + ' !important}' +
+        '.se-list .se-card.is-open > .se-head .se-h-name{color:' + K.brand + ' !important;font-weight:800 !important}' +
+        '.se-list .se-card.is-open > .se-head > .se-h-chev{color:' + K.brand + ' !important}' +
+        '.se-list .se-card.is-open > .se-head > .se-h-num{background:' + K.surface + ' !important;box-shadow:inset 0 0 0 1px ' + K.brandBorder + '}' +
+        '.se-list .se-card.is-open:not(.is-sub) + .se-card{border-top:2px solid ' + K.brandBorder + ' !important}' +
+        '}' +
+        // 641-1299px (e.g. a 1366 laptop is fine, but 1100 with the sidebar is
+        //    not): the row cells do not fit on one line, so instead of wrapping
+        //    at random they go on a second line under the name - dish count,
+        //    subsections, SOP, then the tab picker - with More at the end of
+        //    the first line (same idea as the phone layout).
+        '@media (min-width:641px) and (max-width:1299px){' +
+        '.se-list .se-head > *{order:1}' +
+        '.se-list .se-head::after{content:"";order:3;flex-basis:100%;height:0}' +
+        '.se-list .se-head > .se-h-more{order:2;margin-left:auto}' +
+        '.se-list .se-head > .se-h-count{order:4;margin-left:101px}' +
+        '.se-list .se-head > .se-h-subs{order:5}' +
+        '.se-list .se-head > .se-slot-sop{order:6}' +
+        '.se-list .se-head > .se-h-dept{order:7}' +
+        '.se-list .se-head > .se-slot-sop,.se-list .se-head > .se-h-count,.se-list .se-head > .se-h-subs{width:auto !important;justify-content:flex-start !important;min-width:0}' +
+        '.se-list .se-head > .se-slot-sop:empty,.se-list .se-head > .se-h-subs:empty{display:none !important}' +
+        '.se-list .se-head > .se-slot-sop{max-width:180px}' +
+        '.se-list .se-head{row-gap:6px !important;padding-top:10px !important;padding-bottom:12px !important}' +
+        '.se-list .se-head > .se-h-dept > .se-select{width:auto !important;min-width:170px;height:30px !important}' +
+        '.se-list .se-head > .se-slot-sop > span,.se-list .se-h-count > span,.se-list .se-h-subs > span{padding-top:4px !important;padding-bottom:4px !important}' +
+        '}' +
+        '@media (min-width:1300px){' +
+        '.se-colhead{display:flex !important;align-items:center;gap:12px;padding:10px 20px;background:' + K.brandSoft + ';border-bottom:1px solid ' + K.brandBorder + ';font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:' + K.textMuted + '}' +
+        '.se-colhead > span{flex-shrink:0}' +
+        '.se-colhead .se-hc-name{flex:1 1 0;min-width:0}' +
+        '.se-colhead .se-hc-sop{text-align:right}' +
+        '.se-colhead .se-hc-count,.se-colhead .se-hc-subs{text-align:center}' +
+        '}' +
         // PHONE (<=640px) - layout only, every control is the same element as on
-        //    laptop. Section header: grip / chevron / number / name / more on one
-        //    line; SOP, dish-count and subsection pills on the next; the Menu
-        //    Builder tab picker full width under them (it was 5 stacked rows).
+        //    laptop.
         //    Dish rows: the name gets the full width, "Add section" and the other-
         //    section pills drop under it. Inline styles need !important.
         '@media (max-width:640px){' +
-        '.se-hdr{display:grid !important;grid-template-columns:38px minmax(0,1fr) auto;grid-template-areas:"i t b" "c c c";column-gap:10px !important;row-gap:10px !important;padding:14px !important;margin-bottom:12px !important}' +
-        '.se-hdr-ico{grid-area:i;width:38px !important;height:38px !important}' +
-        '.se-hdr-ico svg{width:18px;height:18px}' +
+        // Header: one compact card - title + Add section on a line, the counts
+        //    as one quiet text line ("29 sections · 59 subsections · 822 dishes")
+        //    instead of pills; the decorative icon tile is hidden on phone.
+        '.se-hdr{display:grid !important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t b" "c c";column-gap:12px !important;row-gap:6px !important;align-items:center !important;padding:12px 12px 12px 14px !important;margin-bottom:10px !important;border-radius:16px !important}' +
+        '.se-hdr-ico{display:none !important}' +
         '.se-hdr-txt{display:contents}' +
-        '.se-hdr-title{grid-area:t;font-size:21px !important;line-height:1.15;min-width:0}' +
-        '.se-hdr-chips{grid-area:c;margin-top:0 !important;gap:6px !important}' +
-        '.se-hdr-chips > span{font-size:11.5px !important;padding:3px 10px !important}' +
+        '.se-hdr-title{grid-area:t;font-size:20px !important;line-height:1.15;min-width:0}' +
+        '.se-hdr-chips{grid-area:c;margin-top:0 !important;gap:2px 12px !important;flex-wrap:wrap}' +
+        '.se-hdr-chips > span{font-size:12px !important;font-weight:600 !important;padding:0 !important;background:transparent !important;border:0 !important;color:' + K.textMuted + ' !important;white-space:nowrap}' +
+        '.se-hdr-chips > span{display:inline-flex;align-items:center;gap:6px}' +
+        '.se-hdr-chips > span::before{content:"";width:5px;height:5px;border-radius:50%;background:' + K.lineStrong + '}' +
+        '.se-hdr-chips > .se-hdr-warn::before{background:' + K.danger + '}' +
+        '.se-hdr-chips > .se-hdr-warn{color:' + K.danger + ' !important;font-weight:700 !important}' +
         '.se-hdr-sp{display:none}' +
-        '.se-hdr-add{grid-area:b;padding:10px 14px !important;font-size:13px !important}' +
-        '.se-sbar{margin-bottom:14px !important}' +
-        '.se-sico{left:16px !important}' +
-        '.se-sinput{height:48px !important;font-size:14.5px !important;padding-left:44px !important}' +
-        '.se-sbox:not(.is-on) .se-sinput{padding-right:16px !important}' +
+        '.se-hdr-add{grid-area:b;height:38px;padding:0 14px !important;font-size:13px !important;gap:6px !important}' +
+        // Search 44px; the 3 filters as one row of equal-width pills.
+        '.se-sbar{margin-bottom:12px !important}' +
+        '.se-sico{left:15px !important}' +
+        '.se-sico svg{width:17px;height:17px}' +
+        '.se-sinput{height:44px !important;font-size:14px !important;padding-left:42px !important}' +
+        '.se-sbox:not(.is-on) .se-sinput{padding-right:14px !important}' +
         '.se-kbd{display:none}' +
-        '.se-chips{gap:8px !important;margin-top:10px !important}' +
-        '.se-chip{height:34px !important;padding:0 13px !important;font-size:13px !important}' +
-        '.se-hint{flex-basis:100%;margin-left:0 !important;font-size:12.5px !important;line-height:1.45}' +
-        '.se-card{margin-bottom:10px !important}' +
-        '.se-card.is-sub{margin-left:12px !important;margin-bottom:8px !important}' +
-        '.se-subs{padding:10px 10px 2px 0 !important}' +
-        '.se-head{gap:8px !important;row-gap:8px !important;padding:12px 8px 12px 12px !important;min-height:0 !important}' +
+        '.se-chips{display:grid !important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px !important;margin-top:8px !important}' +
+        '.se-chip{height:34px !important;padding:0 6px !important;justify-content:center;font-size:12.5px !important;gap:5px !important;box-shadow:none !important;min-width:0;white-space:nowrap}' +
+        // The hint is empty when idle (the old "words in any order" tip was
+        //    removed); the live line (match counts while searching, "drag-reorder
+        //    is off" while filtering) stays.
+        '.se-hint{grid-column:1/-1;margin:4px 0 0 2px !important;font-size:12px !important;line-height:1.45}' +
+        '.se-hint:not(.is-live){display:none !important}' +
+        // Section cards: two lines - grip / chevron / number / name / more, then
+        //    dish count, subsections, SOP and the Menu Builder tab picker as small
+        //    pills lined up under the name (the picker was a full-width box).
+        '.se-card{margin-bottom:8px !important;border-radius:14px !important}' +
+        '.se-card.is-sub{margin-left:12px !important;margin-bottom:6px !important}' +
+        '.se-subs{padding:8px 8px 2px 0 !important}' +
+        // A section dish list and subsection list were their own 440/520px
+        //    scroll boxes (and a subsection card inside had another one) - on a
+        //    phone that is scroll inside scroll, rows looked like they slid over
+        //    the next card. On phone they grow with the page instead.
+        '.se-card > .se-scroll,.se-un .se-scroll.se-scroll{max-height:none !important;overflow:visible !important}' +
+        '.se-head{gap:8px !important;row-gap:6px !important;padding:10px 6px 11px 10px !important;min-height:0 !important}' +
         '.se-head > *{order:1}' +
         '.se-head::after{content:"";order:3;flex-basis:100%;height:0}' +
         '.se-head > .se-h-more{order:2;margin-left:auto}' +
-        '.se-head > .se-slot-sop,.se-head > .se-h-count,.se-head > .se-h-subs{order:4;width:auto !important;flex:0 1 auto !important;justify-content:flex-start !important}' +
+        '.se-head > .se-h-count{order:4}' +
+        '.se-head > .se-h-subs{order:5}' +
+        '.se-head > .se-slot-sop{order:6}' +
+        '.se-head > .se-h-dept{order:7;min-width:0;max-width:100%}' +
+        '.se-head > .se-slot-sop,.se-head > .se-h-count,.se-head > .se-h-subs{width:auto !important;flex:0 1 auto !important;justify-content:flex-start !important;min-width:0}' +
         '.se-head > .se-slot-sop:empty,.se-head > .se-h-subs:empty{display:none !important}' +
-        '.se-head > .se-h-dept{order:5;flex:1 1 100% !important}' +
-        '.se-head > .se-h-dept > .se-select{width:100% !important}' +
-        '.se-h-name{flex:1 1 0 !important;min-width:0 !important;font-size:15.5px !important}' +
-        '.se-card.is-sub .se-h-name{font-size:14.5px !important}' +
-        '.se-h-num{min-width:26px !important;height:26px !important;font-size:12px !important}' +
-        '.se-head > .se-slot-sop > span,.se-h-count > span,.se-h-subs > span{font-size:11.5px !important;padding:4px 10px !important}' +
+        '.se-head > .se-h-dept > .se-select{width:auto !important;max-width:100%;height:26px !important;padding:0 8px 0 10px !important;font-size:11.5px !important;gap:4px !important}' +
+        '.se-head > .se-h-dept > .se-select svg{width:13px;height:13px}' +
+        '.se-h-name{flex:1 1 0 !important;min-width:0 !important;font-size:15px !important}' +
+        '.se-card.is-sub .se-h-name{font-size:14px !important}' +
+        '.se-h-num{min-width:24px !important;height:24px !important;font-size:11.5px !important;padding:0 6px !important}' +
+        '.se-head > .se-slot-sop > span,.se-h-count > span,.se-h-subs > span{display:inline-flex;align-items:center;height:26px;box-sizing:border-box;font-size:11.5px !important;padding:0 9px !important}' +
         '.se-head > input{flex:1 1 100% !important}' +
-        '.se-row{display:grid !important;grid-template-columns:auto auto auto minmax(0,1fr) auto;column-gap:0 !important;row-gap:0 !important;align-items:center !important;padding:11px 6px 11px 12px !important}' +
+        '.se-row{display:grid !important;grid-template-columns:auto auto auto minmax(0,1fr) auto;column-gap:0 !important;row-gap:0 !important;align-items:center !important;padding:8px 4px 10px 12px !important}' +
         '.se-r-chk{grid-column:1;grid-row:1;margin-right:10px !important}' +
         '.se-r-grip{grid-column:2;grid-row:1;margin-right:8px}' +
         '.se-r-diet{grid-column:3;grid-row:1;margin-right:10px !important}' +
-        '.se-r-name{grid-column:4;grid-row:1;font-size:14px !important;-webkit-line-clamp:3 !important}' +
+        '.se-r-name{grid-column:4;grid-row:1;font-size:14px !important;font-weight:600 !important;-webkit-line-clamp:3 !important;padding:4px 0}' +
         '.se-r-more{grid-column:5;grid-row:1}' +
-        '.se-r-others{grid-column:4 / 6;grid-row:2;justify-content:flex-start !important;max-width:none !important;margin-top:7px;padding-right:6px}' +
-        '.se-r-add{grid-column:4 / 6;grid-row:3;justify-self:start;margin-top:7px}' +
-        '.se-r-add > .se-btn{padding:6px 12px !important;font-size:12px !important}' +
+        '.se-r-others{grid-column:4 / 6;grid-row:2;justify-content:flex-start !important;max-width:none !important;margin-top:4px;padding-right:6px;gap:5px !important}' +
+        '.se-r-others > span{font-size:11.5px !important;padding:2px 4px 2px 9px !important}' +
+        '.se-r-add{grid-column:4 / 6;grid-row:3;justify-self:start;margin-top:6px}' +
+        '.se-r-add > .se-btn{height:28px;padding:0 11px 0 9px !important;font-size:12px !important;gap:4px !important;color:' + K.textMuted + ' !important;border-style:dashed !important;background:transparent !important}' +
         '.se-addsub{padding:12px !important}' +
         '.se-addsub > input{min-width:0 !important;flex-basis:100% !important}' +
-        '.se-un{margin-top:16px !important}' +
+        '.se-un{margin-top:14px !important;border-radius:14px !important}' +
         '.se-un-head{padding:12px 12px !important;gap:10px !important}' +
         '.se-un-intro{padding:12px 14px 4px !important}' +
         '.se-un-search{padding:8px 14px 12px !important}' +
@@ -1643,7 +1760,7 @@ function DishSectionsEditor(props) {
             <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{topSections.length} sections</span>
             {sections.length > topSections.length && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.idleBg, color: K.textBody, border: '1px solid ' + K.idleBorder }}>{sections.length - topSections.length} subsections</span>}
             <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.brandBg, color: K.brandText, border: '1px solid ' + K.brandBorder }}>{allDishNames.length} dishes</span>
-            {unassignedList.length > 0 && <span style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.dangerBg, color: K.danger, border: '1px solid ' + K.dangerBorder }}>{unassignedList.length} unassigned</span>}
+            {unassignedList.length > 0 && <span className="se-hdr-warn" style={{ fontSize: 12.5, fontWeight: 700, padding: '4px 12px', borderRadius: K.rPill, background: K.dangerBg, color: K.danger, border: '1px solid ' + K.dangerBorder }}>{unassignedList.length} unassigned</span>}
           </div>
         </div>
         <div className="se-hdr-sp" style={{ flex: 1 }} />
@@ -1675,17 +1792,17 @@ function DishSectionsEditor(props) {
           {[['all', 'All', topSections.length], ['filled', 'With dishes', filledCount], ['empty', 'Empty', emptyCount]].map(function(c){
             const on = statusFilter === c[0];
             return (
-              <button key={c[0]} onClick={function(){ setStatusFilter(c[0]); }} className="se-chip"
+              <button key={c[0]} onClick={function(){ setStatusFilter(c[0]); }} className={'se-chip' + (on ? ' is-on' : '')}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 38, padding: '0 16px', borderRadius: K.rPill, fontFamily: K.fontBody, fontSize: 13.5, fontWeight: on ? 700 : 600, lineHeight: 1, cursor: 'pointer',
                   background: on ? K.brand : K.surface, color: on ? '#fff' : K.textBody, border: '1px solid ' + (on ? K.brand : K.lineStrong), boxShadow: on ? '0 4px 12px rgba(28,61,43,.18)' : '0 1px 2px rgba(17,28,51,.06)' }}>
                 {c[1]} <span style={{ fontVariantNumeric: 'tabular-nums', opacity: on ? 1 : 0.7 }}>{c[2]}</span>
               </button>
             );
           })}
-          <span className="se-hint" style={{ fontSize: 13.5, color: K.textMuted, marginLeft: 4 }}>
+          <span className={'se-hint' + (searching || statusFilter !== 'all' ? ' is-live' : '')} style={{ fontSize: 13.5, color: K.textMuted, marginLeft: 4 }}>
             {searching
               ? <><b style={{ color: K.text }}>{visibleTop.length}</b> section{visibleTop.length === 1 ? '' : 's'} · <b style={{ color: K.text }}>{dishMatchTotal}</b> dish{dishMatchTotal === 1 ? '' : 'es'} match “{searchQ.trim()}”{dragOff ? ' · drag-reorder is off while searching' : ''}</>
-              : <>Words can be in any order — e.g. “paneer tikka” finds “Tikka Paneer”.{statusFilter !== 'all' ? ' · drag-reorder is off while filtering' : ''}</>}
+              : (statusFilter !== 'all' ? 'Drag-reorder is off while filtering' : null)}
           </span>
         </div>
       </div>
@@ -1737,7 +1854,19 @@ function DishSectionsEditor(props) {
       )}
 
       {hasLoadedOnce && visibleTop.length > 0 && (
-        dragOff ? (
+        <div className="se-list">
+        {/* Column headings - laptop only (hidden on phone / narrow by CSS).
+            Same widths as the row cells below, so each heading sits over its
+            column. Display only. */}
+        <div className="se-colhead" aria-hidden="true" style={{ display: 'none' }}>
+          <span className="se-hc-name">Section</span>
+          <span className="se-hc-sop">SOP</span>
+          {isAdmin && <span className="se-hc-dept">Menu Builder tab</span>}
+          <span className="se-hc-count">Dishes</span>
+          <span className="se-hc-subs">Subsections</span>
+          {isAdmin && <span className="se-hc-more" />}
+        </div>
+        {dragOff ? (
           <div>
             {visibleTop.map(function(sec){
               return <React.Fragment key={sec.id}>{sectionRow(sec, null, false)}</React.Fragment>;
@@ -1755,7 +1884,8 @@ function DishSectionsEditor(props) {
               })}
             </SortableContext>
           </DndContext>
-        )
+        )}
+        </div>
       )}
 
       {/* Unassigned bucket */}

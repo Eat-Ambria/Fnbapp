@@ -2146,3 +2146,87 @@ phase its own commit: `83b5e5c` → `90de113` → `cde3970` → `41b2ed9` → `e
   silently survive it. Confirm by checking what the actual function/menu
   names resolved to for a known test event AFTER a resync, not just that the
   sync ran without error.
+
+- 2026-12-22 Find duplicates modal (DishLibrary) redesigned on all sizes, display only:
+  stat pills became icon tiles (.dl-ddstat-ico/-n/-l; phone hides the icon), the
+  unlabelled progress strip got a "x/y reviewed · %" label + role=progressbar, the
+  body got a top divider, each group card an icon by c.reason text + count chip, and
+  Hindi moved under the dish name inside .dl-ddr-name. No handler/state changes.
+  All three DishLibrary dialogs (Find duplicates, New dish, Merge/Rename) now render
+  KitchenUI ModalWatermark (leaves + toque) like the Dashboard dialogs; a page CSS
+  rule lifts every non-aria-hidden child of .dl-mcard to z-index 1 above it.
+
+- 2026-12-22 Dish library phone cards: the Status / Sections / Used in box now starts
+  on the name column (grid areas ". s x x" / ". u u u", 4 columns) instead of under
+  the checkbox. Status + Sections are two side-by-side cells, Used in is full width;
+  each cell shows its data-label as a small sentence-case caption on top. The row
+  grid has column-gap 10px, so .dl-c-sec has margin-left:-10px to touch .dl-c-st.
+  Name 14.5/650, Hindi 12.5. Phone CSS only; laptop table unchanged.
+
+- 2026-12-22 Menu > Dish library top on a phone made compact (asked: "bahut bade"):
+  theme.js .mp-tabs tray now puts the icon BESIDE the label (row, 15px icon,
+  min-height 38) - tray 73px -> 46px; All dishes/Sections toggle, summary card
+  (numbers 18/20px), search/filter/Find duplicates/New dish (38px) shrunk in
+  DishLibrary phone CSS. Table header moved up ~80px. Phone only.
+  Follow-up: the phone totals card now reads as a legend - each stat label is
+  sentence case with a dot in its bar colour (tile style carries --dl-tone: t.fg,
+  unused on laptop), numbers neutral K.text, "Total dishes" 13px title + 21px
+  number, bar 8px with min-width 6px per segment so a 3% slice is still visible.
+
+- 2026-12-22 DishMappingModal (dish detail) phone sheet redesign: Hindi + the two
+  mapping blocks are white rounded cards (phoneCard) on the ivory sheet instead of
+  full-bleed strips; field labels (.dm-lbl) sentence case on phone; each input +
+  button row (.dm-hrow) is one 44px height; Retire / Done equal width (.dm-foot).
+  ModalWatermark added on ALL sizes (same art as Dashboard dialogs), with
+  .dm-panel > :not([aria-hidden]) lifted to z-index 1. No handler changes.
+  Follow-up (asked "extra info hata do, lambi lines simple"): removed the section
+  picker tip and the italic "Not used in any package." line (the (0) count and the
+  header chip already say it); shortened card subtitles, auto-select / alt-group /
+  per-package help, placeholders and the SOP "closest match" line (all sizes; none
+  had Hindi keys). Phone section picker compacted: 40px rows, list max ~5 rows.
+  Follow-up 2: phone Menu section picker is a DROPDOWN - folded until the
+  search box (.spp-search) is focused/tapped, list floats absolute under it
+  (top:46px, shadow) with a chevron, folds after a pick (onChange) or a
+  pointerdown outside (secListOpen + secPickRef in DishMappingModal; the shared
+  SectionPillPicker is untouched; laptop list always open). SOP / recipe section
+  pills = 2-col grid (name in span.dm-cat-n so 2-line names align). Mapping type
+  = 2 equal halves; SOP/inventory picker boxes (.dm-pick/-st/.dm-plist/.dm-qty):
+  dot status line, 42px rows, dashed empty hint, qty input + Link on one row.
+  .dm-btn:focus outline replaced by a green :focus-visible ring (all sizes).
+  Follow-up 3: Hindi row - input + globe wrapped in .dm-hin (same flex/gap, laptop
+  identical); on phone the globe sits inside the field (absolute, right 4px) so the
+  name has room; a disabled Save in a .dm-hrow is a clear neutral grey on phone.
+- 2026-12-22 - Menu > Dish library > **Sections tab phone redesign** (DishSectionsEditor,
+  phone CSS + 3 class hooks only; laptop 1366/900 pixel-identical, checked by diff).
+  ROOT CAUSE of "rows sliding over the next card" on phone: a section's dish list
+  (.se-scroll, maxHeight 440) and subsection list (.se-subs, maxHeight 520) were their
+  own scroll boxes, and an expanded subsection card inside had another one - scroll
+  inside scroll. On phone `.se-card > .se-scroll` and the Unassigned list are
+  max-height:none / overflow:visible so everything scrolls with the page.
+  Hover lifts (.se-card shadow, .se-btn translate, .se-select border, .se-chip, .se-row
+  bg) now sit inside @media (hover:hover) - on touch a tap left them stuck.
+  Header: icon tile hidden, title + Add section on a line, counts as plain text with a
+  dot each (.se-hdr-warn = red "unassigned"). Search 44px; filters = 3 equal pills
+  (.se-chip.is-on marks the active one). The "words in any order" tip is hidden on
+  phone; .se-hint.is-live (searching or filtering) still shows the match count /
+  drag-off note. Section head: grip/chevron/number/name/more, then dish count,
+  subsections, SOP and the Menu Builder tab picker as 26px pills (picker was a
+  full-width box). Dish rows tighter; "Add section" is a 28px dashed pill.
+  TRAP: the brace-balance check pairs '...' literals - an apostrophe inside a // comment
+  in the <style> block (e.g. "section's") throws it off. Note this file is LF, not CRLF.
+- 2026-12-25 - Dish library: removed the intro line "All your dishes in one place..." (div.dl-intro) on every screen size, on request; its phone-only hide rule went with it. The Hindi key in translations.js is left in place (unused, harmless).
+- 2026-12-25 - Menu: on laptop (>1024px) the Dish library All dishes / Sections toggle sits at the RIGHT END of the Menu tab row (one line instead of two). MenuPackagesView renders an empty #mp-tabs-end div as the last child of .mp-tabs; DishLibrary createPortal()s its .dl-viewtabs into it (useLayoutEffect finds the slot, so no jump). theme.js hides .mp-tabs-end:empty, so on other tabs and in the phone grid tray it takes no space. At <=1024px (Menu tab row scrolls sideways there) and on phone the toggle stays in DishLibrary as before. Same buttons, same setView - no logic change.
+- 2026-12-25 - Dish library summary tiles compacted on laptop (summaryTile inline styles): padding 16x18 -> 10x14, icon 40 -> 32, number 26 -> 21px, label 10.5px, hint one line with ellipsis + title tooltip; grid gap 14 -> 12, margin-bottom 18 -> 14. Tile height ~102 -> 77px at 1366. Phone summary card unchanged (its CSS overrides all of these with !important).
+- 2026-12-25 - Dish library laptop table (>=641px) redesigned to one line per dish, rows ~85 -> 50px: new '@media (min-width:641px)' block in DishLibrary's <style> (Hindi 1 line, status badge + SOP/store text side by side, section/package pills on one line shrinking with ellipsis + title tooltips, +N pills = .dl-more). ROOT CAUSE of a row whose columns sat out of line: DISH_TABLE_GRID_COLS used bare 'fr' tracks and each row is its own grid, so a long nowrap package pill widened its column in that row only - now minmax(0,Xfr). Header gets class dl-scroll + scrollbar-gutter:stable like the rows, so header and row columns match to the pixel. Table max-height calc(100vh - 360px) -> calc(100vh - 312px): ~8 rows visible at 1366x768 (was ~4.5). Phone cards untouched (they override grid/padding with !important; the new block is min-width only).
+  Follow-up (same day, "list niche tak kro jahan tk sidebar hai"): the guessed calc() left a ~70px gap in the real shell (its header is taller than the harness). DishLibrary now MEASURES: a no-deps useLayoutEffect (+ resize listener) sets dlTableRef.style.maxHeight so the table bottom = .ash-sidebar bottom when docked (>1024px), else the .kh-shellscroll bottom - 24px; min 320px. Written to the DOM node, no state. The inline calc(100vh - 312px) is only the first-paint fallback; phone CSS (max-height:none !important) still wins.
+- 2026-12-25 - Find duplicates modal redesign #2 (DishLibrary dedup, display only): the 4 coloured count tiles + separate bar became ONE summary strip (.dl-ddsum: dot + number + label for groups found / resolved / skipped / remaining, "x/y reviewed · %" right, one 6px bar split merged=green / skipped=amber, still role=progressbar). Each group's dishes are one bordered list (.dl-ddlist) split by hairlines instead of separately boxed rows; rows 58 -> 50px; head icon 30px; Skip/Merge 8px x 16px; header/body/footer padding trimmed. Same radio/pickDedupTarget, Skip, Merge, Close handlers. Phone: stats 2x2 grid, rows keep the radio-left wrap layout. .dl-dd-row hover is now background-only and inside @media (hover:hover).
+- 2026-12-25 - Dish library Filters panel (laptop, CSS only in the min-width:641px block): each segment group shows its caption above it via the existing data-label (Status / Used in / Sections / SOP tag), segments sit in a light tray (tabBarBg), the default "All / Any ..." pick is a quiet white chip instead of solid green (colour only when a real filter is on), Dot colour options are 30px outlined chips with a small caps label. Phone sheet unchanged. Same segItem/segGroup buttons and setters.
+- 2026-12-25 - Dish table alignment: at >=1440px viewport, Sections / Used in cells are a 3-slot grid (pill | pill | 34px +N) so the 2nd pill and +N line up row to row; a lone pill / "unused" spans the 2 pill slots. Below 1440 (incl. 1366 laptops with the sidebar docked) the free-width flex pills stay - slots there cut names to 3-4 letters. Section pills lost their inline 120px cap on laptop (max-width:100% !important). Hindi cell: line-height 20px + 2px top padding so Devanagari sits level with the English name; checkbox cells are flex-centred.
+- 2026-12-25 - Dish detail modal (DishMappingModal) LAPTOP redesign, layout only: Hindi is now a card like the other two (deskCard, padding 20) so every label/field starts at one x; the two mapping cards sit side by side from 900px (.dm-cols wrapper div + '@media (min-width:900px) .dm-panel:not(.is-sheet) .dm-cols' grid; stacked below 900 and on phone). Card heads get a hairline under them. Laptop CSS (.dm-panel:not(.is-sheet)): every field and the button beside it is 42px (.dm-in, .dm-hrow/.dm-hin/.dm-qty buttons; globe a 42px square), the shared SectionPillPicker's search/list restyled to match the SOP/inventory pickers (scoped, other screens untouched), Mapping type = 2 equal halves full width. Phone sheet unchanged.
+- 2026-12-25 - Sections tab (DishSectionsEditor) LAPTOP redesign, layout only: the section cards now sit in one bordered panel (.se-list wrapper div) as hairline-divided rows instead of separate floating cards; nested max-height scroll boxes removed on laptop (the dish list / subs scroll with the page). Fixed cell widths (SOP 180, dept 190, Dishes 96, Subsections 116, more 34) so every row's pills line up; at >=1300px a column-heading strip (.se-colhead, display:none inline, shown by CSS) labels them. 641-1299px: section head is 2 lines (name + more on line 1; Dishes / Subsections / SOP / dept on line 2 indented 101px to the name x) via flex order + a ::after flex-basis:100% break; SOP pill capped at 180px (ellipsis + title) so the dept picker never drops to a 3rd line. Header card/search/chips compacted. Phone (<=640) unchanged - .se-list has no phone CSS.
+- 2026-12-25 - Sections tab laptop: an expanded section was hard to tell from a closed one once all sections became flat rows. The card now gets an 'is-open' class (className only, from the existing isExpanded) and laptop CSS gives the open block a 4px brand bar down its left edge (::before on the top-level card, covers head + dishes + subsections), a brandBg head with a brandBorder line under it, brand-coloured bold name and chevron, a white number badge, and a 2px brandBorder line where the next section starts. An open subsection gets the lighter brandSoft head. Phone unchanged.
+- 2026-12-25 - Sections tab: removed the idle search tip ("Words can be in any order - e.g. paneer tikka finds Tikka Paneer") on user request. The .se-hint span stays and still shows the live match counts while searching and "Drag-reorder is off while filtering" when a filter chip is on; when idle it is empty. Word-order-free search itself is unchanged.
+- 2026-12-25 - Sections tab laptop: search box and the All / With dishes / Empty chips now share one row (.se-sbar flex, .se-sbox flex:0 1 400px min 260, search 40px tall; .se-chips flex:1 1 300px with 3px top padding so chip centres match the 40px box). align-items:flex-start on purpose - the live hint ("2 sections - 5 dishes match...") lives inside .se-chips and wraps under the chips on narrow laptops; with center alignment that wrap pushed the search box down. Phone unchanged.
+- 2026-12-25 - Menu > Pricing: the Add-on pricing / Package budgets toggle (PricingConfigView) now portals into MenuPackagesView's #mp-tabs-end slot on laptop (>1024px, useIsMobile false), the same way DishLibrary's All dishes / Sections toggle does, so it sits at the right end of the Dish library / Pricing / Reports tab row. <=1024 and phone: inline as before. The hooks sit above the !isAdmin early return. Same buttons, same setMode.
+- 2026-12-25 - Menu > Pricing (PricingConfigView) add-on price sheet redesign, layout only (same inputs, toggles, save functions). Section cards (Chip) are now rows - name left, price + basis toggle right - inside one white .pc-list panel per block; rows are a grid repeat(auto-fill,minmax(min(100%,360px),1fr)) with hairline dividers (.pc-list-in has margin:-1px 0 0 -1px to hide the outer edge lines). Groups (.pc-group) = same panel with a .pc-ghead bar (collapse, name, count pill, the parent section's own price). PriceInput is one bordered box with the rupee sign inside (.pc-price, focus ring via :focus-within), 0/empty values faded (.is-zero, from draft), spinners hidden. The '/pax'/'flat' word after the box (.pc-unit) is hidden by CSS because the /PAX-FLAT toggle right beside it says the same; element still rendered. RatioInput box widened 54->64 (was clipping '100' as '10('). Phone: group header wraps, name on line 1, price under it. CSS lives in PC_CSS in the same file.
+- 2026-12-25 - Menu > Reports and Analysis (MenuPackagesReportsView) redesign, display only (same filters, click-to-filter, Show more, Compute, FY stepper, search, overlay). Hero bar palette swapped to the dataviz skill's validated default slots (blue #257de0, orange #f47230, aqua #00b894, yellow #f2a600, magenta #ee7fac; Other stays K.idle) - the old brand-derived set FAILED the validator (sage + dark green below the chroma floor, sage vs gold below the normal-vision floor). In-segment % labels use PKG_HERO_INK per slot (white only on blue/Other) and hide on phone below 13%. Package list is now a table (.mpr-prow grid with column headings; swatch + bar in the package's own hero colour, grey past the top 5). Movers: centred diverging bar with -removed / +added under it, 3x2 grid (6 in a row >=1600px, 2x3 phone). Section churn (revised same day): .mpr-srow grid name | removed count | diverging bar (.mpr-s-bar, two .mpr-half with a <b> bar each, % of maxVal) | added count | net pill; counts in fixed 76px columns instead of at the bar ends, header row is sticky inside the 460px scroll box and its swatches act as the legend on laptop (the bottom legend .mpr-slegend now shows on phone only, where the headings are hidden). Phone grid areas "n n t" / "r b a". KPI tiles compacted via .mpr-kpis CSS over KStat (phone: 3-up / 2x2). Known pre-existing: clicking one package filters the data, so the hero recolours it slot 1 (blue) - colour is by rank within the filtered set.

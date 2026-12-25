@@ -1501,6 +1501,11 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
             <Icon name={t.icon} size={15} strokeWidth={1.9} /><span className="mp-tab-l">{t.l}</span>
           </button>;
         })}
+        {/* Right end of the tab row. Dish library puts its All dishes / Sections
+            toggle here on laptop (createPortal), so both sit on one line. Empty
+            on every other tab and on phone/tablet - hidden by .mp-tabs-end:empty
+            in theme.js, so it never takes a column in the phone tray. */}
+        <div id="mp-tabs-end" className="mp-tabs-end" style={{ marginLeft: "auto", alignSelf: "center", display: "flex", alignItems: "center", flexShrink: 0 }} />
       </div>
 
       {/* ════════════════════════════════════════════════════════ */}

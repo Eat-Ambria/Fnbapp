@@ -60,7 +60,100 @@ function tierTone(tier) {
 // stay stable regardless of which packages a filter leaves in the running.
 // Status tones (ok/warn/danger/info) are reserved and deliberately excluded;
 // a 6th+ package always lumps into "Other" in K.idle grey.
-var PKG_HERO_COLORS = [K.accent, K.teal, K.gold, K.sage, K.brand];
+// The 5 slots are the dataviz skill's validated default categorical order
+// (blue, orange, aqua, yellow, magenta): they pass the lightness, chroma, CVD
+// and normal-vision checks on white. The earlier brand-derived set failed
+// (sage and dark green read as grey, sage vs gold too close to tell apart).
+// Three-to-one contrast against white is relieved by the legend and the table
+// below, which carry every value as text. PKG_HERO_INK is the in-segment
+// label colour per slot (white only where white clears 4:1).
+var PKG_HERO_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+var PKG_HERO_INK = ['#FFFFFF', '#14171A', '#14171A', '#14171A', '#14171A'];
+var PKG_OTHER_BAR = '#8B95A7';
+
+// Page-local layout (display only). Phone rules collapse the package table
+// into a 2-line card per row and stack the section churn columns.
+var MPR_CSS =
+  '.mpr-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}' +
+  '@media (min-width:641px){' +
+  '.mpr-kpis .kh-stat{padding:12px 16px !important;gap:12px !important}' +
+  '.mpr-kpis .kh-stat > span:first-child{width:36px !important;height:36px !important}' +
+  '.mpr-kpis .kh-stat > span:first-child svg{width:17px;height:17px}' +
+  '.mpr-kpis .kh-stat > div > div:first-child{font-size:23px !important}' +
+  '.mpr-kpis .kh-stat > div > div:nth-child(2){margin-top:3px !important}' +
+  '}' +
+  // package table
+  '.mpr-ptab{padding:4px 12px 12px}' +
+  '.mpr-prow{display:grid;grid-template-columns:minmax(150px,1.15fr) minmax(120px,2fr) 82px 62px 82px 70px;align-items:center;column-gap:16px;padding:9px 10px;border-radius:10px}' +
+  '.mpr-prow + .mpr-prow{box-shadow:inset 0 1px 0 ' + K.lineSoft + '}' +
+  '.mpr-phead{padding:10px 10px 8px;font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:' + K.textFaint + '}' +
+  '.mpr-phead > .mpr-num,.mpr-prow > .mpr-num{text-align:right;font-variant-numeric:tabular-nums}' +
+  '.mpr-prow.is-row{cursor:pointer;transition:background .12s}' +
+  '@media (hover:hover){.mpr-prow.is-row:hover{background:' + K.surfaceAlt + '}}' +
+  '.mpr-prow.is-row.is-on{background:' + K.accentSoft + ';box-shadow:inset 3px 0 0 ' + K.accent + '}' +
+  '.mpr-pname{display:flex;align-items:center;gap:9px;min-width:0;font-size:13px;font-weight:600;color:' + K.text + '}' +
+  '.mpr-pname > b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+  '.mpr-sw{width:10px;height:10px;border-radius:3px;flex-shrink:0}' +
+  '.mpr-track{height:10px;border-radius:0 4px 4px 0;background:' + K.lineSoft + ';overflow:hidden}' +
+  '.mpr-bar{height:100%;border-radius:0 4px 4px 0}' +
+  '.mpr-prow .mpr-v{font-size:13px;font-weight:700;color:' + K.text + '}' +
+  '.mpr-prow .mpr-m{font-size:12.5px;color:' + K.textMuted + '}' +
+  '.mpr-more{display:inline-flex;align-items:center;gap:6px;border:1px solid ' + K.line + ';background:' + K.surface + ';color:' + K.accent + ';font-size:12.5px;font-weight:700;cursor:pointer;padding:7px 14px;border-radius:999px}' +
+  '@media (hover:hover){.mpr-more:hover{background:' + K.accentSoft + '}}' +
+  // section churn list: name | removed count | diverging bar | added count |
+  //    net pill. Counts sit in their own fixed columns so they line up row to
+  //    row; the bar column is capped so bars stay readable on a wide screen.
+  '.mpr-srow{display:grid;grid-template-columns:minmax(170px,1fr) 76px minmax(180px,2.2fr) 76px 84px;column-gap:12px;align-items:center;padding:0 10px;min-height:38px;border-bottom:1px solid ' + K.lineSoft + '}' +
+  '.mpr-shead{position:sticky;top:0;z-index:1;background:' + K.surface + ';min-height:34px;font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:' + K.textFaint + ';border-bottom:1px solid ' + K.line + '}' +
+  '.mpr-shead .mpr-key{display:inline-flex;align-items:center;gap:6px}' +
+  '.mpr-shead .mpr-key > i{width:9px;height:9px;border-radius:2px;display:inline-block}' +
+  '.mpr-srow.is-row{transition:background .12s}' +
+  '@media (hover:hover){.mpr-srow.is-row:hover{background:' + K.surfaceAlt + '}}' +
+  '.mpr-s-name{font-size:13px;font-weight:700;color:' + K.text + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+  '.mpr-s-num{font-size:12.5px;font-weight:600;color:' + K.textMuted + ';font-variant-numeric:tabular-nums}' +
+  '.mpr-s-rm{text-align:right}.mpr-s-ad{text-align:left}' +
+  '.mpr-s-num.is-zero{color:' + K.textFaint + ';font-weight:500}' +
+  '.mpr-s-bar{display:flex;align-items:center;height:38px;min-width:0}' +
+  '.mpr-shead .mpr-s-bar{height:auto}' +
+  '.mpr-half{flex:1;display:flex;align-items:center;height:100%;min-width:0}' +
+  '.mpr-half.is-l{justify-content:flex-end;border-right:1px solid ' + K.lineStrong + '}' +
+  '.mpr-half > b{display:block;height:12px}' +
+  '.mpr-half.is-l > b{background:' + K.danger + ';border-radius:4px 0 0 4px;margin-right:1px}' +
+  '.mpr-half.is-r > b{background:' + K.ok + ';border-radius:0 4px 4px 0;margin-left:1px}' +
+  '.mpr-s-net{justify-self:end;display:inline-flex;align-items:center;justify-content:center;min-width:52px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums}' +
+  '.mpr-shead .mpr-s-net{padding:0;min-width:0}' +
+  '.mpr-slegend{display:none}' +
+  // 6 movers: 3 x 2 on a laptop, one row of 6 on a wide screen, 2 x 3 on a
+  //    phone, so there is never a lone card on its own line
+  '.mpr-movers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}' +
+  '@media (min-width:1600px){.mpr-movers{grid-template-columns:repeat(6,minmax(0,1fr))}}' +
+  '@media (max-width:640px){.mpr-movers{grid-template-columns:repeat(2,minmax(0,1fr))}}' +
+  '.mpr-mv{border:1px solid ' + K.line + ';border-radius:12px;padding:11px 13px 10px;background:' + K.surface + ';min-width:0}' +
+  // on laptop the column headings name these numbers; on phone (no
+  //    headings) the unit words come back inline
+  '@media (min-width:641px){.mpr-unit-ph{display:none}}' +
+  '@media (max-width:640px){' +
+  '.mpr-phead{display:none !important}' +
+  '.mpr-prow{grid-template-columns:56px 104px 1fr;grid-template-areas:"n n v" "b b b" "s f a";row-gap:6px;column-gap:14px;padding:10px 8px}' +
+  '.mpr-prow > .mpr-c-name{grid-area:n}.mpr-prow > .mpr-c-plates{grid-area:v}.mpr-prow > .mpr-c-bar{grid-area:b}' +
+  '.mpr-prow > .mpr-c-share{grid-area:s}.mpr-prow > .mpr-c-fn{grid-area:f}.mpr-prow > .mpr-c-avg{grid-area:a}' +
+  '.mpr-prow > .mpr-c-share,.mpr-prow > .mpr-c-fn,.mpr-prow > .mpr-c-avg{text-align:left !important;font-size:12px !important}' +
+  '.mpr-srow{grid-template-columns:44px minmax(0,1fr) 44px;grid-template-areas:"n n t" "r b a";column-gap:8px;row-gap:2px;padding:8px 4px}' +
+  '.mpr-srow > .mpr-s-name{grid-area:n}.mpr-srow > .mpr-s-net{grid-area:t}.mpr-srow > .mpr-s-rm{grid-area:r}.mpr-srow > .mpr-s-bar{grid-area:b;height:22px}.mpr-srow > .mpr-s-ad{grid-area:a}' +
+  '.mpr-s-net{min-width:0;padding:2px 8px;font-size:11.5px}' +
+  '.mpr-s-num{font-size:11.5px}' +
+  '.mpr-slegend{display:flex}' +
+  '.mpr-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}' +
+  '.mpr-kpis.is-4{grid-template-columns:repeat(2,minmax(0,1fr))}' +
+  '.mpr-kpis .kh-stat{flex-direction:column;align-items:flex-start !important;padding:11px 12px !important;gap:8px !important}' +
+  '.mpr-kpis .kh-stat > span:first-child{width:28px !important;height:28px !important;border-radius:9px !important}' +
+  '.mpr-kpis .kh-stat > span:first-child svg{width:15px;height:15px}' +
+  '.mpr-kpis .kh-stat > div{width:100%}' +
+  '.mpr-kpis .kh-stat > div > div:first-child{font-size:18px !important}' +
+  '.mpr-kpis .kh-stat > div > div:nth-child(2){font-size:9.5px !important;margin-top:2px !important;white-space:normal !important;line-height:1.3}' +
+  '.mpr-seg-l.is-sm{display:none}' +
+  '.mpr-shead{display:none}' +
+  '}';
 
 // "Weekday, D Mon YYYY" group header for the Functions list — the date
 // string is already a plain YYYY-MM-DD (localDateStr), so Date.parse's
@@ -212,10 +305,10 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     var restPlates = rest.reduce(function (s, r) { return s + r.plates; }, 0);
     var restPct = rest.reduce(function (s, r) { return s + r.pct; }, 0);
     var slices = top.map(function (r, i) {
-      return { name: r.name, plates: r.plates, pct: r.pct, color: PKG_HERO_COLORS[i] };
+      return { name: r.name, plates: r.plates, pct: r.pct, color: PKG_HERO_COLORS[i], ink: PKG_HERO_INK[i] };
     });
     if (rest.length > 0) {
-      slices.push({ name: T2('Other') + ' (' + rest.length + ')', plates: restPlates, pct: restPct, color: K.idle });
+      slices.push({ name: T2('Other') + ' (' + rest.length + ')', plates: restPlates, pct: restPct, color: K.idle, ink: '#FFFFFF' });
     }
     return slices;
   }, [pkgAgg, T2]);
@@ -484,6 +577,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
 
   return (
     <div className="kh-scope" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <style>{MPR_CSS}</style>
       {sectionsError && (
         <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: K.dangerBg, border: "1px solid " + K.dangerBorder, color: K.danger, fontSize: 12.5, fontWeight: 600 }}>
           {T2('Couldn’t load the dish catalogue — menu-change details won’t be available until this succeeds.')}
@@ -492,7 +586,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
       )}
 
       {/* ── KPIs ──────────────────────────────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+      <div className="mpr-kpis">
         <KStat icon="calendarDays" value={filtered.length} label={T2('Functions')} toneName="info" />
         <KStat icon="plate" value={totalPlates.toLocaleString('en-IN')} label={T2('Total plates sold')} toneName="accent" />
         <KStat icon="tag" value={pkgAgg.length} label={T2('Packages used')} toneName="brand" />
@@ -512,26 +606,27 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
           <>
             {/* hero: top 5 + Other, the mix at a glance */}
             <div style={{ padding: "16px 20px 4px" }}>
-              <div style={{ display: "flex", height: 28, borderRadius: 7, overflow: "hidden", gap: 2 }}>
+              <div style={{ display: "flex", height: 30, borderRadius: 8, overflow: "hidden", gap: 2 }}>
                 {pkgHero.map(function (s, i) {
                   return (
                     <div key={i} title={s.name + ' — ' + s.plates.toLocaleString('en-IN') + ' (' + s.pct.toFixed(1) + '%)'}
                       style={{
                         width: Math.max(s.pct, 0.6) + '%', background: s.color, display: "flex", alignItems: "center",
                         justifyContent: s.pct >= 10 ? "flex-start" : "center", paddingLeft: s.pct >= 10 ? 10 : 0,
-                        color: "#fff", fontSize: s.pct >= 10 ? 12 : 10.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden",
+                        color: s.ink, fontSize: s.pct >= 10 ? 12 : 10.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden",
+                        fontVariantNumeric: "tabular-nums",
                       }}>
-                      {s.pct >= 6 ? s.pct.toFixed(1) + '%' : ''}
+                      {s.pct >= 6 ? <span className={'mpr-seg-l' + (s.pct < 13 ? ' is-sm' : '')}>{s.pct.toFixed(1) + '%'}</span> : ''}
                     </div>
                   );
                 })}
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 16, padding: "10px 2px 16px", fontSize: 12, color: K.textMuted }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", padding: "12px 2px 16px", fontSize: 12.5, color: K.textMuted }}>
                 {pkgHero.map(function (s, i) {
                   return (
-                    <span key={i}>
-                      <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: s.color, marginRight: 5 }} />
-                      {s.name} — {s.plates.toLocaleString('en-IN')}
+                    <span key={i} style={{ display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }}>
+                      <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: 3, background: s.color, marginRight: 7 }} />
+                      {s.name} — <b style={{ color: K.text, fontWeight: 700, marginLeft: 4, fontVariantNumeric: "tabular-nums" }}>{s.plates.toLocaleString('en-IN')}</b>
                     </span>
                   );
                 })}
@@ -540,27 +635,37 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
 
             {/* ranked list: every package, one hue, click to filter — same
                 row-click behavior the old table had */}
-            <div style={{ borderTop: "1px solid " + K.lineSoft, padding: "6px 8px 14px" }}>
-              {(pkgListExpanded ? pkgAgg : pkgAgg.slice(0, 8)).map(function (r) {
+            <div className="mpr-ptab" style={{ borderTop: "1px solid " + K.lineSoft }}>
+              <div className="mpr-prow mpr-phead" aria-hidden="true">
+                <span>{T2('Package')}</span>
+                <span></span>
+                <span className="mpr-num">{T2('Plates')}</span>
+                <span className="mpr-num">%</span>
+                <span className="mpr-num">{T2('Functions')}</span>
+                <span className="mpr-num">{T2('Avg pax')}</span>
+              </div>
+              {(pkgListExpanded ? pkgAgg : pkgAgg.slice(0, 8)).map(function (r, ri) {
                 var on = pkgFilter === r.name;
                 var widthPct = pkgAgg[0].plates ? (r.plates / pkgAgg[0].plates) * 100 : 0;
+                // same colour as this package's slice in the bar above; past
+                // the top 5 it is part of "Other", so it takes the grey
+                var sw = ri < 5 ? PKG_HERO_COLORS[ri] : PKG_OTHER_BAR;
                 return (
                   <div key={r.name} onClick={function () { setPkgFilter(on ? null : r.name); }}
-                    style={{ display: "grid", gridTemplateColumns: "200px 1fr 220px", alignItems: "center", gap: 14, padding: "7px 12px", borderRadius: 8, cursor: "pointer", background: on ? K.accentSoft : "transparent" }}>
-                    <div title={r.name} style={{ fontSize: 13, fontWeight: 600, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
-                    <div style={{ height: 14, background: K.lineSoft, borderRadius: 999, overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: widthPct + '%', background: K.accent, borderRadius: 999 }} />
-                    </div>
-                    <div style={{ textAlign: "right", fontSize: 12.5, color: K.textMuted, fontVariantNumeric: "tabular-nums" }}>
-                      <b style={{ color: K.text }}>{r.plates.toLocaleString('en-IN')}</b> · {r.pct.toFixed(1)}% · {r.functions} {T2('functions')} · {T2('avg pax')} {r.avgPax}
-                    </div>
+                    className={'mpr-prow is-row' + (on ? ' is-on' : '')}
+                    title={r.name + ' — ' + r.plates.toLocaleString('en-IN') + ' · ' + r.pct.toFixed(1) + '% · ' + r.functions + ' ' + T2('functions') + ' · ' + T2('avg pax') + ' ' + r.avgPax}>
+                    <div className="mpr-pname mpr-c-name"><span className="mpr-sw" style={{ background: sw }} /><b>{r.name}</b></div>
+                    <div className="mpr-track mpr-c-bar"><div className="mpr-bar" style={{ width: widthPct + '%', background: sw }} /></div>
+                    <div className="mpr-num mpr-v mpr-c-plates">{r.plates.toLocaleString('en-IN')}</div>
+                    <div className="mpr-num mpr-m mpr-c-share">{r.pct.toFixed(1)}%</div>
+                    <div className="mpr-num mpr-m mpr-c-fn">{r.functions}<span className="mpr-unit-ph"> {T2('functions')}</span></div>
+                    <div className="mpr-num mpr-m mpr-c-avg"><span className="mpr-unit-ph">{T2('avg pax')} </span>{r.avgPax}</div>
                   </div>
                 );
               })}
               {pkgAgg.length > 8 && (
-                <div style={{ textAlign: "center", paddingTop: 6 }}>
-                  <button onClick={function () { setPkgListExpanded(!pkgListExpanded); }}
-                    style={{ border: "none", background: "none", color: K.accent, fontSize: 12.5, fontWeight: 700, cursor: "pointer", padding: 6 }}>
+                <div style={{ textAlign: "center", paddingTop: 10 }}>
+                  <button className="mpr-more" onClick={function () { setPkgListExpanded(!pkgListExpanded); }}>
                     {pkgListExpanded ? T2('Show less') : T2('Show') + ' ' + (pkgAgg.length - 8) + ' ' + T2('more packages')} {pkgListExpanded ? '▴' : '▾'}
                   </button>
                 </div>
@@ -576,21 +681,21 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <ReportDateRangeCalendar value={sectionRange} onChange={setSectionRange} T2={T2} align="right" />
             <button disabled={sectionRangeActive} onClick={function () { setFyOffset(fyOffset - 1); }}
-              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              style={{ width: 30, height: 30, borderRadius: 9, border: "1px solid " + K.line, background: K.surface, cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="chevronL" size={12} />
             </button>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap" }}>{fyBounds.label}</div>
             <button disabled={sectionRangeActive} onClick={function () { setFyOffset(fyOffset + 1); }}
-              style={{ width: 24, height: 24, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              style={{ width: 30, height: 30, borderRadius: 9, border: "1px solid " + K.line, background: K.surface, cursor: sectionRangeActive ? "default" : "pointer", opacity: sectionRangeActive ? 0.4 : 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="chevronR" size={12} />
             </button>
           </div>
         }>
-        <div style={{ padding: "2px 20px 14px", fontSize: 11.5, color: K.textMuted }}>
+        <div style={{ padding: "12px 20px 14px", fontSize: 12, color: K.textMuted }}>
           {T2('Package/menu section, not SOP — summed across every diffable function in this financial year, sorted by total change')}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, padding: "0 20px 16px" }}>
+        <div className="mpr-kpis is-4" style={{ padding: "0 20px 16px" }}>
           <KStat icon="calendarDays" value={fySectionAllEvents.length} label={T2('Functions in FY')} toneName="info" />
           <KStat icon="plus" value={'+' + fySectionAgg.totalAdded} label={T2('Dishes added')} toneName="ok" />
           <KStat icon="trash" value={'−' + fySectionAgg.totalRemoved} label={T2('Dishes removed')} toneName="danger" />
@@ -628,20 +733,32 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                     always leads with the handful that actually matter */}
                 {fySectionAgg.rows.length > 6 && (
                   <>
-                    <div style={{ padding: "2px 20px 4px", fontSize: 11, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", color: K.textFaint }}>
+                    <div style={{ padding: "2px 20px 4px", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.6px", textTransform: "uppercase", color: K.textFaint }}>
                       {T2('Biggest movers')} — 6 {T2('of')} {fySectionAgg.rows.length}
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, padding: "6px 20px 16px" }}>
+                    <div className="mpr-movers" style={{ padding: "6px 20px 16px" }}>
                       {fySectionAgg.rows.slice(0, 6).map(function (r) {
                         var net = r.added - r.removed;
+                        // diverging from a centre line: removed grows left,
+                        // added grows right, both on the panel's one scale
                         return (
-                          <div key={r.label} style={{ border: "1px solid " + K.line, borderRadius: 10, padding: "10px 12px", background: K.surface }}>
-                            <div title={r.label} style={{ fontSize: 11.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.label}</div>
-                            <div style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", margin: "8px 0 6px", background: K.lineSoft }}>
-                              <div style={{ width: (r.removed / fySectionAgg.maxVal * 50) + '%', background: K.danger }} />
-                              <div style={{ width: (r.added / fySectionAgg.maxVal * 50) + '%', background: K.ok, marginLeft: "auto" }} />
+                          <div key={r.label} className="mpr-mv" title={r.label + ' — ' + T2('Removed') + ' ' + r.removed + ' · ' + T2('Added') + ' ' + r.added}>
+                            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                              <div title={r.label} style={{ flex: 1, minWidth: 0, fontSize: 12, fontWeight: 700, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.label}</div>
+                              <div style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger) }}>{net > 0 ? '+' : ''}{net}</div>
                             </div>
-                            <div style={{ fontSize: 12, fontWeight: 700, color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger) }}>{net > 0 ? '+' : ''}{net}</div>
+                            <div style={{ display: "flex", height: 8, margin: "9px 0 6px" }}>
+                              <div style={{ flex: 1, display: "flex", justifyContent: "flex-end", background: K.lineSoft, borderRadius: "4px 0 0 4px", overflow: "hidden" }}>
+                                <div style={{ width: (r.removed / fySectionAgg.maxVal * 100) + '%', background: K.danger, borderRadius: "4px 0 0 4px" }} />
+                              </div>
+                              <div style={{ width: 2, background: K.surface }} />
+                              <div style={{ flex: 1, display: "flex", background: K.lineSoft, borderRadius: "0 4px 4px 0", overflow: "hidden" }}>
+                                <div style={{ width: (r.added / fySectionAgg.maxVal * 100) + '%', background: K.ok, borderRadius: "0 4px 4px 0" }} />
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, fontWeight: 600, color: K.textMuted, fontVariantNumeric: "tabular-nums" }}>
+                              <span>−{r.removed}</span><span>+{r.added}</span>
+                            </div>
                           </div>
                         );
                       })}
@@ -652,40 +769,50 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                 {/* search, scoped to this panel only — same pattern as the
                     Functions list's own search box below */}
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 20px", borderTop: fySectionAgg.rows.length > 6 ? "1px solid " + K.lineSoft : "none", background: K.surfaceAlt }}>
-                  <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+                  <span style={{ position: "relative", display: "inline-flex", alignItems: "center", flex: "0 1 260px", minWidth: 0 }}>
                     <span style={{ position: "absolute", left: 10, display: "flex", color: K.textFaint, pointerEvents: "none" }}>
                       <Icon name="search" size={12} strokeWidth={1.9} />
                     </span>
                     <input value={sectionQuery} onChange={function (e) { setSectionQuery(e.target.value); }}
                       placeholder={T2('Search section…')}
-                      style={{ width: 200, padding: "6px 10px 6px 28px", borderRadius: 8, border: "1px solid " + K.lineStrong, background: K.surface, color: K.text, fontSize: 12.5, fontWeight: 600, fontFamily: K.fontBody }} />
+                      style={{ width: "100%", minWidth: 0, boxSizing: "border-box", padding: "7px 10px 7px 28px", borderRadius: 8, border: "1px solid " + K.lineStrong, background: K.surface, color: K.text, fontSize: 12.5, fontWeight: 600, fontFamily: K.fontBody }} />
                   </span>
-                  <div style={{ marginLeft: "auto", fontSize: 11.5, color: K.textFaint, fontWeight: 600 }}>
+                  <div style={{ marginLeft: "auto", fontSize: 11.5, color: K.textFaint, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>
                     {sectionRowsFiltered.length} / {fySectionAgg.rows.length} {T2('sections')}
                   </div>
                 </div>
 
                 {/* every section, one shared scale — bounded + scrollable once
                     the list gets long enough that an unbounded page would */}
-                <div style={{ maxHeight: fySectionAgg.rows.length > 10 ? 460 : "none", overflowY: fySectionAgg.rows.length > 10 ? "auto" : "visible", padding: "4px 20px 8px" }}>
+                <div style={{ maxHeight: fySectionAgg.rows.length > 10 ? 460 : "none", overflowY: fySectionAgg.rows.length > 10 ? "auto" : "visible", padding: "0 20px 8px" }}>
+                  {/* column headings stay pinned while the list scrolls; the
+                      swatches double as the legend on laptop */}
+                  <div className="mpr-srow mpr-shead" aria-hidden="true">
+                    <span>{T2('Section')}</span>
+                    <span className="mpr-s-rm"><span className="mpr-key"><i style={{ background: K.danger }} />{T2('Removed')}</span></span>
+                    <span className="mpr-s-bar" />
+                    <span className="mpr-s-ad"><span className="mpr-key"><i style={{ background: K.ok }} />{T2('Added')}</span></span>
+                    <span className="mpr-s-net">{T2('Net')}</span>
+                  </div>
                   {sectionRowsFiltered.length === 0 && (
                     <div style={{ padding: 20, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No section matches that search')}</div>
                   )}
                   {sectionRowsFiltered.map(function (r) {
                     var net = r.added - r.removed;
                     return (
-                      <div key={r.label}
-                        onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
-                        onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}
-                        style={{ display: "grid", gridTemplateColumns: "190px 1fr 1fr 60px", alignItems: "center", gap: 0, padding: "6px 8px", borderRadius: 6, borderBottom: "1px solid " + K.lineSoft }}>
-                        <div title={r.label} style={{ fontSize: 12.5, fontWeight: 700, color: K.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", paddingRight: 8 }}>{r.label}</div>
-                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                          <div style={{ height: 8, width: (r.removed / fySectionAgg.maxVal * 100) + '%', background: K.danger, borderRadius: "3px 0 0 3px" }} />
+                      <div key={r.label} className="mpr-srow is-row" title={r.label + ' — ' + T2('Removed') + ' ' + r.removed + ' · ' + T2('Added') + ' ' + r.added}>
+                        <div className="mpr-s-name" title={r.label}>{r.label}</div>
+                        <div className={'mpr-s-num mpr-s-rm' + (r.removed > 0 ? '' : ' is-zero')}>{r.removed > 0 ? '−' + r.removed : '0'}</div>
+                        <div className="mpr-s-bar">
+                          <div className="mpr-half is-l">
+                            {r.removed > 0 && <b style={{ width: (r.removed / fySectionAgg.maxVal * 100) + '%', minWidth: 3 }} />}
+                          </div>
+                          <div className="mpr-half is-r">
+                            {r.added > 0 && <b style={{ width: (r.added / fySectionAgg.maxVal * 100) + '%', minWidth: 3 }} />}
+                          </div>
                         </div>
-                        <div>
-                          <div style={{ height: 8, width: (r.added / fySectionAgg.maxVal * 100) + '%', background: K.ok, borderRadius: "0 3px 3px 0" }} />
-                        </div>
-                        <div style={{ textAlign: "right", fontSize: 12, fontWeight: 700, color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger), fontVariantNumeric: "tabular-nums" }}>
+                        <div className={'mpr-s-num mpr-s-ad' + (r.added > 0 ? '' : ' is-zero')}>{r.added > 0 ? '+' + r.added : '0'}</div>
+                        <div className="mpr-s-net" style={{ background: net === 0 ? K.idleBg : (net > 0 ? K.okBg : K.dangerBg), color: net === 0 ? K.idle : (net > 0 ? K.ok : K.danger) }}>
                           {net > 0 ? '+' : ''}{net}
                         </div>
                       </div>
@@ -693,7 +820,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                   })}
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "center", gap: 18, padding: "10px 20px 4px", fontSize: 11.5, color: K.textMuted }}>
+                <div className="mpr-slegend" style={{ justifyContent: "center", gap: 18, padding: "10px 20px 4px", fontSize: 11.5, color: K.textMuted }}>
                   <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: K.danger, marginRight: 5 }} />{T2('Removed')}</span>
                   <span><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 2, background: K.ok, marginRight: 5 }} />{T2('Added')}</span>
                 </div>

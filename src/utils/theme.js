@@ -1817,8 +1817,11 @@ const KITCHEN_CSS = `
    row of its own and the tabs scrolled sideways with the last one cut off
    ("Reports and..."). Now: "Menu" + the open tab beside the menu button
    (App.jsx #mp-hdr-slot), and the tabs become one tray, every tab visible,
-   icon over label - the same tray Kitchen Hub uses. Layout only: the tabs
+   icon beside label (compact) - same tray look as Kitchen Hub. Layout only: the tabs
    are the same buttons. Unscoped: the admin shell has no .kh-scope. */
+/* Right end of the Menu tab row (MenuPackagesView #mp-tabs-end) - only shows
+   when Dish library has put its All dishes / Sections toggle in it. */
+.mp-tabs-end:empty { display: none !important; }
 @media (max-width: 640px) {
   .mp-hdr-slot { display: flex !important; }
   /* The bar stays put while the page scrolls under it. With no bottom edge the
@@ -1826,14 +1829,16 @@ const KITCHEN_CSS = `
      it - same fix the Dashboard app bar has (.ash-hdrrow-dash). */
   .ash-hdrrow:has(> .mp-hdr-slot) { padding-bottom: 10px !important; border-bottom: 1px solid ${K.cardWarmLine}; }
   .mp-tabs { display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr);
-    gap: 3px !important; padding: 4px !important; margin-bottom: 14px !important; overflow: visible !important;
+    gap: 3px !important; padding: 3px !important; margin-bottom: 12px !important; overflow: visible !important;
     background: rgba(251,250,245,.9); border: 1px solid ${K.cardWarmLine}; border-radius: 16px; box-shadow: ${K.shadowCard}; }
-  .mp-tabs > .mp-tab { flex-direction: column; justify-content: center; gap: 4px !important; min-width: 0;
-    padding: 8px 4px 7px !important; border: none !important; box-shadow: none !important; border-radius: 12px !important;
+  /* Compact: icon beside the label (not over it), so the tray is ~40px tall
+     instead of ~60; a long label ("Reports and Analysis") wraps to 2 lines. */
+  .mp-tabs > .mp-tab { flex-direction: row; justify-content: center; gap: 6px !important; min-width: 0; min-height: 38px;
+    padding: 5px 6px !important; border: none !important; box-shadow: none !important; border-radius: 12px !important;
     background: transparent !important; font-size: 11.5px !important; line-height: 1.15; letter-spacing: -0.1px;
-    white-space: normal !important; text-align: center; }
+    white-space: normal !important; text-align: left; }
   .mp-tabs > .mp-tab.is-on { background: ${K.tabActiveBg} !important; color: ${K.tabActiveText} !important; }
-  .mp-tabs > .mp-tab svg { width: 18px; height: 18px; flex-shrink: 0; }
+  .mp-tabs > .mp-tab svg { width: 15px; height: 15px; flex-shrink: 0; }
   .mp-tab-l { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 }
 
