@@ -6044,7 +6044,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               </div>
                             </div>
                             <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(240px,1fr))",gap:16,marginBottom:10}}>
-                              <div>
+                              <div style={{minWidth:0}}>
                                 <label style={lbl}>{T2("Non-veg menu offset (β)")}</label>
                                 <div style={field}>
                                   <span style={pre}><Icon name="sliders" size={17} strokeWidth={1.8}/></span>
@@ -6053,8 +6053,15 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                     placeholder="1.0" style={inp}/>
                                 </div>
                               </div>
-                              <div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:10}}>
-                                <div>
+                              {/* This modal is narrower than the Add/Edit SOP
+                                  dialog this layout was copied from (560px vs
+                                  760px) — without an explicit min-width:0 a
+                                  grid item won't shrink past its content's own
+                                  intrinsic size, so the Unit <select> forced
+                                  this column wider than its 1fr share and got
+                                  clipped by the modal's own overflow:hidden. */}
+                              <div style={{display:"grid",gridTemplateColumns:"minmax(0,2fr) minmax(90px,1fr)",gap:10,minWidth:0}}>
+                                <div style={{minWidth:0}}>
                                   <label style={lbl}>{T2("Base rate (per guest)")}</label>
                                   <div style={field}>
                                     <span style={pre}><Icon name="utensils" size={17} strokeWidth={1.8}/></span>
@@ -6063,12 +6070,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                       placeholder={T2("not yet calibrated")} style={inp}/>
                                   </div>
                                 </div>
-                                <div>
+                                <div style={{minWidth:0}}>
                                   <label style={lbl}>{T2("Unit")}</label>
-                                  <div style={field}>
+                                  <div style={{...field,padding:"0 10px"}}>
                                     <select className="kh-select" value={cpModal.cpBaseRateUnit}
                                       onChange={e=>{const v=e.target.value;setCpModal(p=>({...p,cpBaseRateUnit:v}));}}
-                                      style={{...inp,cursor:"pointer"}}>
+                                      style={{...inp,padding:"14px 0",cursor:"pointer"}}>
                                       <option value="g">{T2("grams")}</option>
                                       <option value="pieces">{T2("pieces")}</option>
                                       <option value="ml">{T2("ml")}</option>
