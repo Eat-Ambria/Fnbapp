@@ -1474,10 +1474,21 @@ function MenuPackagesView({ lang = "en", currentUser = null, events = [], setEve
       {/* Phone app bar: "Menu" + the open tab, beside the menu button (the
           slot only shows at <=640px - theme.js, .mp-hdr-slot). */}
       {mpHdrSlot && createPortal(
-        <div className="mp-hdr-title" style={{ flex: "1 1 auto", minWidth: 0 }}>
-          <div style={{ ...type.pageTitle, fontSize: 21, lineHeight: 1.1, color: K.hdrTitle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{T2("Menu")}</div>
-          <div style={{ fontFamily: K.fontBody, fontSize: 11.5, color: K.hdrMeta, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {(TABS.find(function(t) { return t.v === mainTab; }) || {}).l || ""}
+        <div className="mp-hdr-title" style={{ flex: "1 1 auto", minWidth: 0, display: "flex", alignItems: "center", gap: 10 }}>
+          <span className="ash-mbar-badge" aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: K.hdrBadge, color: K.hdrBadgeIcon, boxShadow: "0 4px 12px rgba(28,61,43,.26), inset 0 1px 0 rgba(255,255,255,.12)" }}>
+            <Icon name="fileText" size={19} strokeWidth={1.7} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ ...type.pageTitle, fontSize: 21, lineHeight: 1.1, color: K.hdrTitle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{T2("Menu")}</div>
+            {(function () {
+              var cur = TABS.find(function(t) { return t.v === mainTab; }) || {};
+              return cur.l ? (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 5, maxWidth: "100%", boxSizing: "border-box", marginTop: 4, padding: "2px 9px 2px 7px", borderRadius: 999, background: K.brandBg, border: "1px solid " + K.brandBorder, color: K.brandText, fontFamily: K.fontBody, fontSize: 11, fontWeight: 600, lineHeight: "16px" }}>
+                  {cur.icon && <span style={{ display: "flex", flexShrink: 0 }}><Icon name={cur.icon} size={12} strokeWidth={2} /></span>}
+                  <span style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{cur.l}</span>
+                </div>
+              ) : null;
+            })()}
           </div>
         </div>, mpHdrSlot)}
       {/* On a phone (<=640px) theme.js turns this strip into one tray - every

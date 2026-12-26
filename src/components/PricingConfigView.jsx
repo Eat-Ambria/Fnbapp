@@ -82,14 +82,14 @@ function ModeToggle({ mode, onChange, saving }) {
 function IncludedToggle({ included, onChange, saving }) {
   return (
     <button type="button" onClick={function(){ onChange(!included); }}
-      disabled={saving}
+      disabled={saving} className={'pc-inc' + (included ? ' is-on' : '')}
       title={included ? 'Included in every package — click to price it as an add-on instead' : 'Priced as an add-on — click to mark it included in every package'}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 999,
         border: '1px solid ' + (included ? K.okBorder : K.line),
         background: included ? K.okBg : K.surfaceAlt, color: included ? K.ok : K.textMuted,
         fontSize: 10, fontWeight: 700, letterSpacing: '.3px', cursor: saving ? 'wait' : 'pointer',
         whiteSpace: 'nowrap', flexShrink: 0, opacity: saving ? 0.6 : 1 }}>
-      {included ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
+      {included ? <Icon name="tick" size={11} strokeWidth={2.6} /> : null}
       {included ? 'INCLUDED' : 'ADD-ON'}
     </button>
   );
@@ -102,7 +102,7 @@ function RatioInput({ value, onSave, saving }) {
   var [draft, setDraft] = useState(value == null ? '' : String(value));
   useEffect(function(){ setDraft(value == null ? '' : String(value)); }, [value]);
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+    <span className="pc-rat" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
       <span style={{ fontSize: 12.5, fontWeight: 700, color: K.hdrMeta }}>1 :</span>
       <input type="number" min="1" step="1" value={draft} className="pc-ratio"
         onChange={function(e){ setDraft(e.target.value); }}
@@ -140,35 +140,52 @@ function Chip({ name, sub, value, onSave, saving, mode, onModeChange, modeSaving
   );
 }
 
-function Row({ icon, name, desc, children }) {
+// One config option as a row of a .pc-list panel: name + note left, the
+// controls in a fixed-order cluster right (styled by .pc-orow in PC_CSS).
+function Row({ icon, name, desc, children, muted }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 4px',
-      borderTop: '1px solid ' + K.lineSoft }}>
+    <div className={'pc-orow' + (muted ? ' is-inc' : '')}>
       {icon && <span style={{ color: K.sage, display: 'flex', flexShrink: 0 }}>
         <Icon name={icon} size={16} strokeWidth={1.8} /></span>}
-      <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: K.hdrTitle }}>{name}</span>
-        {desc && <span style={{ display: 'block', fontSize: 12, color: K.hdrMeta, marginTop: 1 }}>{desc}</span>}
+      <span className="pc-oname" style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600, color: K.hdrTitle }}>{name}</span>
+        {desc && <span style={{ display: 'block', fontSize: 12, color: K.hdrMeta, marginTop: 2, lineHeight: 1.35 }}>{desc}</span>}
       </span>
       {children}
     </div>
   );
 }
 
-function CardShell({ icon, label, children }) {
+function CardShell({ icon, label, children, count, className }) {
   return (
-    <section style={{ borderRadius: 20, backgroundColor: K.cardWarm,
+    <section className={className} style={{ borderRadius: 20, backgroundColor: K.cardWarm,
       border: '1px solid ' + K.cardWarmLine, boxShadow: K.shadowCard, padding: '15px 16px 6px', marginBottom: 14 }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4, padding: '0 2px' }}>
         <span style={{ color: K.sage, display: 'flex', flexShrink: 0 }}><Icon name={icon} size={19} strokeWidth={1.8} /></span>
         <span style={{ ...type.sectionHead, fontSize: 17, letterSpacing: '.4px', color: K.hdrTitle }}>{label}</span>
+        {count != null && <span className="pc-gcount">{count}</span>}
       </header>
       {children}
     </section>
   );
 }
 
-function Placeholder({ icon, title, body }) {
+function Placeholder({ icon, title, body, compact }) {
+  // compact: a one-line notice, used when other cards (dept configs) follow
+  // it, so an empty catalogue does not push them half a screen down
+  if (compact) return (
+    <div className="pc-note" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', marginBottom: 14,
+      borderRadius: 14, background: K.cardWarm, border: '1px dashed ' + K.cardWarmLine }}>
+      <span style={{ width: 32, height: 32, borderRadius: 10, background: K.sageBg, border: '1px solid ' + K.sageBorder, color: K.sage,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+        <Icon name={icon} size={16} strokeWidth={1.8} />
+      </span>
+      <span style={{ minWidth: 0 }}>
+        {title && <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700, color: K.hdrTitle }}>{title}</span>}
+        <span style={{ display: 'block', fontSize: 12, color: K.hdrMeta, marginTop: 1 }}>{body}</span>
+      </span>
+    </div>
+  );
   return (
     <div style={{ padding: '56px 24px', textAlign: 'center', borderRadius: 20, backgroundColor: K.cardWarm,
       border: '1px solid ' + K.cardWarmLine, boxShadow: K.shadowCard }}>
@@ -216,6 +233,42 @@ var PC_CSS =
   '.pc-ghead > span:first-of-type{flex:1 1 calc(100% - 46px) !important;white-space:normal !important}' +
   '.pc-ghead > .pc-price{margin-left:auto}' +
   '.pc-item{padding:8px 12px !important}' +
+  '}' +
+  // dept config cards (Glassware, Bartender Ratio...): side by side when
+  //    there is room, each a white list of option rows with the controls in
+  //    one aligned cluster
+  //    (CSS columns = masonry: a short card no longer leaves a hole beside a
+  //    tall one; one column below ~1150px of content width)
+  '.pc-cfgs{column-width:560px;column-count:2;column-gap:14px}' +
+  '.pc-cfgs > .pc-cfg{break-inside:avoid;display:block}' +
+  '.pc-list-in.is-col{grid-template-columns:1fr}' +
+  '.pc-cfg{padding:15px 16px 16px !important}' +
+  '.pc-cfg > header{margin-bottom:12px !important}' +
+  '.pc-orow{display:flex;align-items:center;gap:14px;min-height:58px;padding:9px 14px;box-sizing:border-box;background:#FFFFFF;transition:background .12s}' +
+  '.pc-orow + .pc-orow{border-top:1px solid ' + K.lineSoft + '}' +
+  '@media (hover:hover){.pc-orow:hover{background:' + K.brandSoft + '}}' +
+  '.pc-octl{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-shrink:0}' +
+  '.pc-inc{min-width:94px;height:26px;justify-content:center}' +
+  '.pc-rat > span:last-child{width:42px}' +
+  // phone: two lines per option - name + Included/Add-on on top, then the
+  //    ratio / price / basis under it (::after is the line break; the control
+  //    cluster dissolves so its children can sit on either line)
+  '@media (max-width:640px){' +
+  '.pc-orow{flex-wrap:wrap;column-gap:10px;row-gap:0;padding:11px 12px}' +
+  '.pc-orow > .pc-oname{flex:1 1 0 !important}' +
+  '.pc-octl{display:contents}' +
+  '.pc-orow::after{content:"";order:1;flex-basis:100%;height:0}' +
+  '.pc-orow .pc-rat,.pc-orow .pc-price,.pc-orow .pc-mode{order:2;margin-top:9px}' +
+  '.pc-orow .pc-price{margin-left:auto}' +
+  '.pc-inc{min-width:100px}' +
+  '.pc-cfg{padding:13px 12px 12px !important}' +
+  '}' +
+  // phone: the 7 dept tabs are one swipeable strip (bleeding to the screen
+  //    edge so a cut-off tab shows there is more) instead of three wrapped rows
+  '@media (max-width:640px){' +
+  '.pc-depts{flex-wrap:nowrap !important;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:0 -12px 12px !important;padding:2px 12px 4px;scroll-padding:0 12px;gap:6px !important}' +
+  '.pc-depts::-webkit-scrollbar{display:none}' +
+  '.pc-depts > button{flex-shrink:0;padding:8px 13px !important;font-size:12.5px !important;gap:6px !important;white-space:nowrap}' +
   '}' +
   '.pc-gcount{display:inline-block;padding:2px 8px;border-radius:999px;background:#FFFFFF;border:1px solid ' + K.line + ';font-size:11px !important;color:' + K.textMuted + ' !important;vertical-align:1px}' +
   '';
@@ -427,6 +480,13 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
   var childrenOf = {};
   sections.forEach(function(s){ if (s.parent_section_id) { (childrenOf[s.parent_section_id] = childrenOf[s.parent_section_id] || []).push(s); } });
 
+  // A dept with only a handful of plain sections (no subsections) and its own
+  // configs: its section card joins the config cards' masonry at half width
+  // instead of a full-width panel that is mostly empty.
+  var smallSec = !!sectionDept && !loadingSections && topSections.length > 0 && topSections.length <= 4
+    && topSections.every(function(sec){ return (childrenOf[sec.id] || []).length === 0; })
+    && (DEPT_CONFIGS[activeDept] || []).length > 0;
+
   return (
     <div className="pc-root">
       <style>{PC_CSS}</style>
@@ -449,11 +509,16 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
       {mode === 'budgets' ? (
         <PackageBudgetView lang={lang} currentUser={currentUser} editOverride={editOverride} />
       ) : (<>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+      <div className="pc-depts" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         {SALES_DEPTS.map(function(d){
           var on = activeDept === d.id;
           return (
-            <button key={d.id} onClick={function(){ setActiveDept(d.id); }}
+            <button key={d.id} aria-pressed={on} onClick={function(e){
+              setActiveDept(d.id);
+              // phone strip scrolls sideways: bring the picked tab fully into view
+              var el = e.currentTarget;
+              if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+            }}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 16px', borderRadius: 999,
                 fontFamily: K.fontBody, fontSize: 13, fontWeight: on ? 700 : 600, cursor: 'pointer',
                 background: on ? K.brand : '#FFFFFF', color: on ? '#FFFFFF' : K.textBody,
@@ -474,17 +539,15 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
         </div>
       )}
 
-      {sectionDept && (
+      {sectionDept && !smallSec && (
         loadingSections ? (
           <Placeholder icon="listCheck" title={T2('Loading…')} body={T2('Fetching catalogue sections.')} />
         ) : topSections.length === 0 ? (
-          <Placeholder icon="listCheck" title={T2('No sections yet')}
+          <Placeholder icon="listCheck" title={T2('No sections yet')} compact={(DEPT_CONFIGS[activeDept] || []).length > 0}
             body={T2('Add sections in Dish Library → Sections first, then set add-on pricing here.')} />
         ) : (
           <CardShell icon="listCheck" label={T2(SALES_DEPT_MAP[activeDept].name) + ' — ' + T2('add-on price per section')}>
-            <div style={{ fontSize: 12, color: K.hdrMeta, padding: '0 2px 12px' }}>
-              {T2('Charged per pax when a dish from this section is added as an extra beyond the package.')}
-            </div>
+            <div aria-hidden="true" style={{ height: 8 }} />
             {(function(){
               // Sections with subsections get their own row-block (header +
               // a mini-grid of just their children) so a group never shares a
@@ -562,13 +625,25 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
           return <Placeholder icon="sliders" title={(deptMeta && T2(deptMeta.name)) + ' — ' + T2('no configs yet')}
             body={T2('This department has no configs set up to price.')} />;
         }
-        return configs.map(function(cfg){
+        return <div className="pc-cfgs">{smallSec && (
+          <CardShell key="__sections" icon="listCheck" className="pc-cfg" count={topSections.length}
+            label={T2(SALES_DEPT_MAP[activeDept].name) + ' — ' + T2('add-on price per section')}>
+            <div className="pc-list"><div className="pc-list-in is-col">
+              {topSections.map(function(sec){
+                return <Chip key={sec.id} name={sec.name} value={sec.addon_price_per_pax} mode={sec.pricing_mode}
+                  saving={savingKey === 'sec:' + sec.id} onSave={function(v){ saveSectionPrice(sec.id, v); }}
+                  modeSaving={savingKey === 'secmode:' + sec.id} onModeChange={function(m){ saveSectionMode(sec.id, m); }} />;
+              })}
+            </div></div>
+          </CardShell>
+        )}{configs.map(function(cfg){
           var icon = TYPE_ICONS[cfg.type] || 'sliders';
           if (cfg.type === 'count') {
             return (
-              <CardShell key={cfg.key} icon={icon} label={cfg.label}>
-                <Row name={T2('Per unit')} desc={T2('Extra charge for each unit above the base count.')}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <CardShell key={cfg.key} icon={icon} label={cfg.label} className="pc-cfg">
+                <div className="pc-list">
+                <Row name={T2('Per unit')} desc={T2('Extra charge for each unit above the base count.')} muted={!!cfg.isIncluded}>
+                  <span className="pc-octl">
                     <IncludedToggle included={!!cfg.isIncluded} saving={savingKey === 'definc:' + activeDept + ':' + cfg.key}
                       onChange={function(v){ saveDefIncluded(activeDept, cfg.key, v); }} />
                     <PriceInput value={cfg.pricePerPax} saving={savingKey === 'def:' + activeDept + ':' + cfg.key}
@@ -578,20 +653,21 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
                       onChange={function(m){ saveDefMode(activeDept, cfg.key, m); }} />
                   </span>
                 </Row>
+                </div>
               </CardShell>
             );
           }
           var list = cfg.type === 'ratio' ? (cfg.ratios || []) : (cfg.options || []);
           return (
-            <CardShell key={cfg.key} icon={icon} label={cfg.label}>
+            <CardShell key={cfg.key} icon={icon} label={cfg.label} className="pc-cfg" count={list.length || null}>
               {list.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: K.textFaint, padding: '4px 2px 10px' }}>{T2('No options set up yet.')}</div>
-              ) : list.map(function(opt){
+              ) : <div className="pc-list">{list.map(function(opt){
                 var name = cfg.type === 'ratio' ? opt.label : opt.name;
                 var desc = cfg.type === 'ratio' ? null : opt.desc;
                 return (
-                  <Row key={opt.id} name={name} desc={desc}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <Row key={opt.id} name={name} desc={desc} muted={!!opt.is_included}>
+                    <span className="pc-octl">
                       <IncludedToggle included={!!opt.is_included} saving={savingKey === 'optinc:' + activeDept + ':' + cfg.key + ':' + opt.id}
                         onChange={function(v){ saveOptionIncluded(activeDept, cfg.key, opt.id, v); }} />
                       {cfg.type === 'ratio' && (
@@ -606,10 +682,10 @@ function PricingConfigView({ lang = 'en', currentUser = null, editOverride = und
                     </span>
                   </Row>
                 );
-              })}
+              })}</div>}
             </CardShell>
           );
-        });
+        })}</div>;
       })()}
 
       <KToast open={!!toast} toneName={toast && toast.tone} title={toast && toast.title}

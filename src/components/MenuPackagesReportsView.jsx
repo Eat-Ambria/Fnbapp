@@ -23,20 +23,13 @@ import { safeArr, localDateStr } from '../utils/helpers.js';
 import { resolvePkgName } from '../lib/eventItems.js';
 import { fetchCatalogueSections, fetchEventMenuRows, computeEventReport, quickClassifyEvent, salesPersonBucket, fyBoundsForOffset, dedupeLmsEvents } from '../lib/menuReportData.js';
 import { ReportDateRangeCalendar } from './ReportDateRangeCalendar.jsx';
+import { ReportSelect } from './ReportSelect.jsx';
 
 var PAGE_SIZE = 50;
 // Above this many diffable functions in a financial year, the per-section
 // breakdown waits for an explicit "Compute" click instead of auto-fetching —
 // the deferred "Phase 5" threshold from this feature's original scope cut.
 var FY_AUTO_FETCH_LIMIT = 300;
-
-function fieldStyle() {
-  return {
-    display: "flex", alignItems: "center", gap: 7, padding: "8px 11px", borderRadius: 8,
-    border: "1px solid " + K.lineStrong, background: K.surfaceAlt, color: K.text,
-    fontSize: 13, fontWeight: 600, fontFamily: K.fontBody,
-  };
-}
 
 function diffCounts(diff) {
   if (!diff) return { added: 0, removed: 0 };
@@ -153,7 +146,64 @@ var MPR_CSS =
   '.mpr-kpis .kh-stat > div > div:nth-child(2){font-size:9.5px !important;margin-top:2px !important;white-space:normal !important;line-height:1.3}' +
   '.mpr-seg-l.is-sm{display:none}' +
   '.mpr-shead{display:none}' +
-  '}';
+  // Functions panel, phone: header nav on its own full-width line (Load left,
+  //    page + arrows right), filters as a grid, search full width, and each
+  //    table row a 3-line card (guest + pax / venue + package / sales + quality)
+  'div:has(> .mpr-fnav){flex:1 1 100%;margin-left:0 !important}' +
+  // same 14px left edge for the panel title, the filters and the rows
+  'div:has(> div > .mpr-fnav){padding:14px !important;row-gap:10px}' +
+  '.mpr-fnav{width:100%}' +
+  '.mpr-fnav{gap:8px !important}' +
+  '.mpr-fnav > .mpr-fpage{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+  '.mpr-fpage-w{display:none}' +
+  '.mpr-fnav > .mpr-fpg{width:32px !important;height:32px !important;display:flex;align-items:center;justify-content:center}' +
+  '.mpr-fbar{display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px !important;padding:12px 14px !important}' +
+  '.mpr-fbar > div{min-width:0}' +
+  '.mpr-fbar > div > button{width:100%;max-width:none !important;justify-content:flex-start;overflow:hidden}' +
+  '.mpr-fbar > div:first-child,.mpr-fbar > .mpr-fchip,.mpr-fbar > .mpr-fsearch{grid-column:1 / -1}' +
+  '.mpr-fbar > div > .rs-trigger > span:last-child{margin-left:auto !important}' +
+  '.mpr-fbar > div:first-child > button > svg:last-child{margin-left:auto}' +
+  '.mpr-fbar > .mpr-fchip{justify-self:start}' +
+  '.mpr-fsearch{margin-left:0 !important}' +
+  '.mpr-fsearch > input{width:100% !important;box-sizing:border-box}' +
+  '.mpr-ftab,.mpr-ftab tbody{display:block}' +
+  '.mpr-fhead{display:none}' +
+  '.mpr-fgrp,.mpr-fempty{display:block}' +
+  '.mpr-fgrp > td,.mpr-fempty > td{display:block;padding-left:14px !important;padding-right:14px !important}' +
+  '.mpr-frow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 76px;grid-template-areas:"g g x" "v k k" "s q q";column-gap:10px;row-gap:3px;padding:11px 14px;border-bottom:1px solid ' + K.lineSoft + '}' +
+  '.mpr-frow > td{display:block;padding:0 !important;border:0 !important;min-width:0;font-size:12.5px}' +
+  '.mpr-frow > .mpr-f-g{grid-area:g;font-size:14px;line-height:1.3}' +
+  '.mpr-frow > .mpr-f-x{grid-area:x;text-align:right;white-space:nowrap;font-weight:700;color:' + K.text + ' !important}' +
+  '.mpr-frow > .mpr-f-v{grid-area:v;color:' + K.textMuted + ' !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.mpr-frow > .mpr-f-k{grid-area:k;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.mpr-frow > .mpr-f-s{grid-area:s;align-self:center;color:' + K.textMuted + ' !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.mpr-frow > .mpr-f-q{grid-area:q;justify-self:end;text-align:right;margin-top:3px}' +
+  '.mpr-frow > .mpr-f-q > div{justify-content:flex-end}' +
+  '}' +
+  // function detail overlay — centred dialog on laptop, bottom sheet on phone
+  '.mpr-ov{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:5vh 20px;background:rgba(17,28,51,.45);animation:mprOvFade .16s ease-out}' +
+  '.mpr-ov-card{background:' + K.surface + ';border-radius:16px;box-shadow:' + K.shadowLift + ';width:100%;max-width:720px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;animation:mprOvIn .2s cubic-bezier(.2,.8,.2,1)}' +
+  '.mpr-ov-body{overflow-y:auto;overscroll-behavior:contain;min-height:0}' +
+  '.mpr-ov-x{width:34px;height:34px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:9px;border:none;background:transparent;color:' + K.textMuted + ';cursor:pointer;margin:-4px -6px 0 0;transition:background .12s,color .12s}' +
+  '.mpr-ov-x:focus-visible{outline:2px solid ' + K.accent + ';outline-offset:1px}' +
+  '@media (hover:hover){.mpr-ov-x:hover{background:' + K.surfaceAlt + ';color:' + K.text + '}}' +
+  '.mpr-ov-seg > button,.mpr-ov-more{transition:background .12s,color .12s,border-color .12s}' +
+  '.mpr-ov-seg > button:focus-visible,.mpr-ov-more:focus-visible{outline:2px solid ' + K.accent + ';outline-offset:1px}' +
+  '@media (hover:hover){.mpr-ov-seg > button[aria-pressed="false"]:hover{background:' + K.surfaceAlt + ';color:' + K.text + '}.mpr-ov-more:hover{background:' + K.surfaceHover + ';border-color:' + K.lineStrong + '}}' +
+  '@keyframes mprOvFade{from{opacity:0}}' +
+  '@keyframes mprOvIn{from{opacity:0;transform:translateY(8px) scale(.985)}}' +
+  '@keyframes mprOvUp{from{transform:translateY(100%)}}' +
+  '@media (max-width:640px){' +
+  '.mpr-ov{align-items:flex-end;padding:0}' +
+  '.mpr-ov-card{max-width:none;border-radius:18px 18px 0 0;max-height:92vh;max-height:92dvh;animation:mprOvUp .24s cubic-bezier(.2,.8,.2,1)}' +
+  '.mpr-ov-pad{padding-left:16px !important;padding-right:16px !important}' +
+  '.mpr-ov-body{padding-bottom:calc(16px + env(safe-area-inset-bottom)) !important}' +
+  '.mpr-ov-head{padding-top:16px !important;padding-bottom:14px !important;gap:12px !important}' +
+  '.mpr-ov-av{width:38px !important;height:38px !important;font-size:18px !important;border-radius:11px !important}' +
+  '.mpr-ov-seg > button{padding:7px 4px !important;gap:5px !important}' +
+  '.mpr-ov-sum{padding:12px !important}' +
+  '}' +
+  '@media (prefers-reduced-motion:reduce){.mpr-ov,.mpr-ov-card{animation:none}}';
 
 // "Weekday, D Mon YYYY" group header for the Functions list — the date
 // string is already a plain YYYY-MM-DD (localDateStr), so Date.parse's
@@ -256,6 +306,14 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
     return Object.keys(map).map(function (k) { return { key: k, label: map[k] }; })
       .sort(function (a, b) { return a.label.localeCompare(b.label); });
   }, [allEvents]);
+
+  // ReportSelect option shape ({ value, label }) for the two filter dropdowns
+  var venueOptions = useMemo(function () {
+    return venues.map(function (v) { return { value: v, label: v }; });
+  }, [venues]);
+  var salesSelectOptions = useMemo(function () {
+    return salesOptions.map(function (o) { return { value: o.key, label: o.label }; });
+  }, [salesOptions]);
 
   // Shared with the FY section-churn panel below, which applies the same
   // venue/sales-person/cancelled/package filters but over its OWN financial-
@@ -691,11 +749,7 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
             </button>
           </div>
         }>
-        <div style={{ padding: "12px 20px 14px", fontSize: 12, color: K.textMuted }}>
-          {T2('Package/menu section, not SOP — summed across every diffable function in this financial year, sorted by total change')}
-        </div>
-
-        <div className="mpr-kpis is-4" style={{ padding: "0 20px 16px" }}>
+        <div className="mpr-kpis is-4" style={{ padding: "16px 20px" }}>
           <KStat icon="calendarDays" value={fySectionAllEvents.length} label={T2('Functions in FY')} toneName="info" />
           <KStat icon="plus" value={'+' + fySectionAgg.totalAdded} label={T2('Dishes added')} toneName="ok" />
           <KStat icon="trash" value={'−' + fySectionAgg.totalRemoved} label={T2('Dishes removed')} toneName="danger" />
@@ -829,49 +883,46 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
           </>
         )}
 
-        <div style={{ padding: "12px 20px", fontSize: 11.5, color: K.textMuted, background: K.surfaceAlt, borderTop: "1px solid " + K.lineSoft, lineHeight: 1.5 }}>
-          {T2('Rows sorted by total change (added + removed), highest first. Bars share one scale across both columns. "Not diffable" covers both functions whose Items tab was never opened and ones with nothing sensible to diff against (no package, or a package with no baseline dishes) — same data-quality rule as the rest of this report.')}
-        </div>
       </KPanel>
 
       {/* ── Function list ────────────────────────────────────────── */}
       <KPanel title={T2('Functions')} icon="clipboard"
         right={
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div className="mpr-fnav" style={{ display: "flex", alignItems: "center", gap: 10 }}>
             {pageNeedsLoad && (
               <KButton size="sm" variant="soft" icon={pageLoading ? "refresh" : "chart"} disabled={pageLoading}
                 onClick={loadMenusForPage}>{pageLoading ? T2('Loading…') : T2('Load menu changes')}</KButton>
             )}
-            <div style={{ fontSize: 12, color: K.textMuted, fontWeight: 600 }}>
-              {T2('Page')} {safePage + 1} / {pageCount}
+            <div className="mpr-fpage" style={{ fontSize: 12, color: K.textMuted, fontWeight: 600 }}>
+              <span className="mpr-fpage-w">{T2('Page')} </span>{safePage + 1} / {pageCount}
             </div>
-            <button disabled={safePage === 0} onClick={function () { setPage(safePage - 1); }}
+            <button className="mpr-fpg" aria-label={T2('Previous page')} disabled={safePage === 0} onClick={function () { setPage(safePage - 1); }}
               style={{ width: 26, height: 26, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: safePage === 0 ? "default" : "pointer", opacity: safePage === 0 ? 0.4 : 1 }}>
               <Icon name="chevronL" size={13} />
             </button>
-            <button disabled={safePage >= pageCount - 1} onClick={function () { setPage(safePage + 1); }}
+            <button className="mpr-fpg" aria-label={T2('Next page')} disabled={safePage >= pageCount - 1} onClick={function () { setPage(safePage + 1); }}
               style={{ width: 26, height: 26, borderRadius: 7, border: "1px solid " + K.line, background: "transparent", cursor: safePage >= pageCount - 1 ? "default" : "pointer", opacity: safePage >= pageCount - 1 ? 0.4 : 1 }}>
               <Icon name="chevronR" size={13} />
             </button>
           </div>
         }>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "14px 20px", borderBottom: "1px solid " + K.lineSoft }}>
+        <div className="mpr-fbar" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "14px 20px", borderBottom: "1px solid " + K.lineSoft }}>
           <ReportDateRangeCalendar value={range} onChange={setRange} T2={T2} />
-          <select value={venue} onChange={function (e) { setVenue(e.target.value); }} style={fieldStyle()}>
-            <option value="all">{T2('All venues')}</option>
-            {venues.map(function (v) { return <option key={v} value={v}>{v}</option>; })}
-          </select>
-          <select value={salesKey} onChange={function (e) { setSalesKey(e.target.value); }} style={fieldStyle()}>
-            <option value="all">{T2('All sales people')}</option>
-            {salesOptions.map(function (o) { return <option key={o.key} value={o.key}>{o.label}</option>; })}
-          </select>
+          {/* styled dropdowns (same values / setters as the native selects
+              they replace; "all" = no filter) */}
+          <ReportSelect value={venue} onChange={setVenue} icon="building" T2={T2}
+            allLabel={T2('All venues')} ariaLabel={T2('Venue')}
+            options={venueOptions} />
+          <ReportSelect value={salesKey} onChange={setSalesKey} icon="users" T2={T2}
+            allLabel={T2('All sales people')} ariaLabel={T2('Sales person')}
+            options={salesSelectOptions} />
           {pkgFilter && (
-            <button onClick={function () { setPkgFilter(null); }}
+            <button className="mpr-fchip" onClick={function () { setPkgFilter(null); }}
               style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", borderRadius: 999, border: "1px solid " + K.accentBorder, background: K.accentSoft, color: K.accent, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
               {pkgFilter}<Icon name="close" size={12} strokeWidth={2.2} />
             </button>
           )}
-          <span style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: "auto" }}>
+          <span className="mpr-fsearch" style={{ position: "relative", display: "inline-flex", alignItems: "center", marginLeft: "auto" }}>
             <span style={{ position: "absolute", left: 11, display: "flex", color: K.textFaint, pointerEvents: "none" }}>
               <Icon name="search" size={13} strokeWidth={1.9} />
             </span>
@@ -881,9 +932,9 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
           </span>
         </div>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+          <table className="mpr-ftab" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <thead>
-              <tr>
+              <tr className="mpr-fhead">
                 {[T2('Guest'), T2('Venue'), T2('Pax'), T2('Package'), T2('Sales person'), T2('Data quality')].map(function (h, i) {
                   return <th key={i} style={{ textAlign: i === 2 ? "right" : "left", padding: "10px 16px", borderBottom: "1px solid " + K.line, color: K.textMuted, fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em" }}>{h}</th>;
                 })}
@@ -891,12 +942,12 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
             </thead>
             <tbody>
               {pageRows.length === 0 && (
-                <tr><td colSpan={6} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</td></tr>
+                <tr className="mpr-fempty"><td colSpan={6} style={{ padding: 24, textAlign: "center", color: K.textFaint, fontSize: 13 }}>{T2('No functions match these filters')}</td></tr>
               )}
               {pageGroups.map(function (g) {
                 return (
                   <React.Fragment key={g.date}>
-                    <tr>
+                    <tr className="mpr-fgrp">
                       <td colSpan={6} style={{ padding: "10px 16px 5px", fontSize: 11, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", color: K.textFaint, background: K.surfaceAlt, borderBottom: "1px solid " + K.lineSoft }}>
                         {dateGroupLabel(g.date)} — {g.rows.length} {g.rows.length === 1 ? T2('function') : T2('functions')}
                       </td>
@@ -908,17 +959,17 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
                       var qt = quickTier(e);
                       var counts = report ? diffCounts(report.diff) : null;
                       return (
-                        <tr key={e.id} onClick={function () { openEvent(e); }} style={{ cursor: "pointer" }}
+                        <tr key={e.id} className="mpr-frow" onClick={function () { openEvent(e); }} style={{ cursor: "pointer" }}
                           onMouseEnter={function (ev) { ev.currentTarget.style.background = K.surfaceAlt; }}
                           onMouseLeave={function (ev) { ev.currentTarget.style.background = "transparent"; }}>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.text, fontWeight: 600 }}>
+                          <td className="mpr-f-g" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.text, fontWeight: 600 }}>
                             {e.guest || T2('Function')}
                           </td>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{e.venue || ''}</td>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{e.pax || 0}</td>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{pkgName || <span style={{ color: K.textFaint }}>{T2('No package')}</span>}</td>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{sp.label}</td>
-                          <td style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft }}>
+                          <td className="mpr-f-v" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{e.venue || ''}</td>
+                          <td className="mpr-f-x" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, textAlign: "right", color: K.textBody, fontVariantNumeric: "tabular-nums" }}>{e.pax || 0}<span className="mpr-unit-ph"> {T2('pax')}</span></td>
+                          <td className="mpr-f-k" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{pkgName || <span style={{ color: K.textFaint }}>{T2('No package')}</span>}</td>
+                          <td className="mpr-f-s" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft, color: K.textBody }}>{sp.label}</td>
+                          <td className="mpr-f-q" style={{ padding: "10px 16px", borderBottom: "1px solid " + K.lineSoft }}>
                             {report ? (
                               <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                 <KPill toneName={tierTone(report.classification.tier)} size="sm">{report.classification.label}</KPill>
@@ -958,88 +1009,254 @@ export function MenuPackagesReportsView({ lang = "en", currentUser = null, event
   );
 }
 
+var OUTSIDE_PREFIX = /^Outside the package:\s*/;
+
+function OvNotice({ icon, tone, children }) {
+  var danger = tone === 'danger';
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 14px", borderRadius: 10, fontSize: 13, lineHeight: 1.45,
+      background: danger ? K.dangerBg : K.surface, color: danger ? K.danger : K.textMuted, border: "1px solid " + (danger ? K.dangerBorder : K.line) }}>
+      <span style={{ flexShrink: 0, marginTop: 1, display: "flex" }}><Icon name={icon} size={15} strokeWidth={2} /></span>
+      <span style={{ minWidth: 0 }}>{children}</span>
+    </div>
+  );
+}
+
+function OvGroupHead({ children, count, icon, toneName }) {
+  var warn = toneName === 'warn';
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: warn ? K.warn : K.brandText, marginTop: 4 }}>
+      <span style={{ display: "flex" }}><Icon name={icon} size={14} strokeWidth={2} /></span>
+      <span>{children}</span>
+      <span style={{ fontSize: 11, fontWeight: 700, color: warn ? K.warn : K.brandText, background: warn ? K.warnBg : K.brandBg, border: "1px solid " + (warn ? K.warnBorder : K.brandBorder), borderRadius: 999, padding: "0 7px", lineHeight: "17px", letterSpacing: 0 }}>{count}</span>
+      <span style={{ flex: 1, height: 1, background: warn ? K.warnBorder : K.brandBorder, opacity: .7 }} />
+    </div>
+  );
+}
+
+// Long lists fold after this many chips (a fold that would hide only one or
+// two is not worth the extra tap, so those just show).
+var OV_CHIP_LIMIT = 8;
+
+function OvChips({ items, kind, T2 }) {
+  var [all, setAll] = useState(false);
+  var foldable = items.length > OV_CHIP_LIMIT + 2;
+  var shown = (all || !foldable) ? items : items.slice(0, OV_CHIP_LIMIT);
+  var add = kind === 'add';
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {shown.map(function (n, i) {
+        return (
+          <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 7, maxWidth: "100%", boxSizing: "border-box", padding: "4px 10px 4px 5px", borderRadius: 8,
+            fontSize: 12.5, fontWeight: 600, lineHeight: 1.3, color: add ? K.text : K.textMuted,
+            background: add ? K.okBg : K.surface, border: "1px solid " + (add ? K.okBorder : K.line) }}>
+            <span aria-hidden="true" style={{ width: 17, height: 17, borderRadius: 5, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 13, fontWeight: 800, lineHeight: 1, background: add ? K.ok : K.dangerBg, color: add ? "#FFFFFF" : K.danger }}>{add ? '+' : '−'}</span>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{n}</span>
+          </span>
+        );
+      })}
+      {foldable && (
+        <button type="button" className="mpr-ov-more" onClick={function () { setAll(!all); }}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 10px", borderRadius: 8, border: "1px dashed " + K.line, background: K.surfaceAlt,
+            fontSize: 12, fontWeight: 700, color: K.textBody, cursor: "pointer", fontFamily: K.fontBody, lineHeight: 1.45 }}>
+          {all ? T2('Show less') : '+' + (items.length - OV_CHIP_LIMIT) + ' ' + T2('more')}
+          <span style={{ display: "flex", transform: all ? "rotate(180deg)" : "none" }}><Icon name="chevronD" size={12} strokeWidth={2.2} /></span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+function OvSubhead({ kind, count, T2 }) {
+  var add = kind === 'add';
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, letterSpacing: ".05em", textTransform: "uppercase", color: add ? K.ok : K.danger, margin: "0 0 7px" }}>
+      <span style={{ width: 6, height: 6, borderRadius: 99, background: add ? K.ok : K.danger }} />
+      {add ? T2('Added') : T2('Removed')}
+      <span style={{ color: K.textFaint, fontWeight: 600 }}>{count}</span>
+    </div>
+  );
+}
+
+function ovMatches(s, filter) {
+  if (filter === 'added') return s.added.length > 0;
+  if (filter === 'removed') return s.removed.length > 0;
+  return s.added.length > 0 || s.removed.length > 0;
+}
+
+function OvSection({ s, outside, filter, T2 }) {
+  var label = outside ? String(s.label || '').replace(OUTSIDE_PREFIX, '') : s.label;
+  var showAdd = filter !== 'removed' && s.added.length > 0;
+  var showRem = filter !== 'added' && s.removed.length > 0;
+  var both = showAdd && showRem;
+  var count = { fontSize: 11.5, fontWeight: 700, borderRadius: 999, padding: "1px 8px", lineHeight: "18px" };
+  return (
+    <div style={{ border: (outside ? "1px dashed " + K.warnBorder : "1px solid " + K.line), borderRadius: 12, padding: "12px 14px 14px", background: K.surface, boxShadow: outside ? "none" : "0 1px 2px rgba(17,28,51,.05)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+        <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+          background: outside ? K.warnBg : K.brandBg, color: outside ? K.warn : K.brand }}>
+          <Icon name={outside ? "tag" : "utensils"} size={15} strokeWidth={1.9} />
+        </span>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, color: K.text, lineHeight: 1.3 }}>{label}</div>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+          {s.added.length > 0 && <span style={Object.assign({}, count, { color: K.ok, background: K.okBg })}>+{s.added.length}</span>}
+          {s.removed.length > 0 && <span style={Object.assign({}, count, { color: K.danger, background: K.dangerBg })}>−{s.removed.length}</span>}
+        </div>
+      </div>
+      {showAdd && (
+        <div>
+          {both && <OvSubhead kind="add" count={s.added.length} T2={T2} />}
+          <OvChips items={s.added} kind="add" T2={T2} />
+        </div>
+      )}
+      {both && <div style={{ height: 1, background: K.lineSoft, margin: "12px 0" }} />}
+      {showRem && (
+        <div>
+          {both && <OvSubhead kind="rem" count={s.removed.length} T2={T2} />}
+          <OvChips items={s.removed} kind="rem" T2={T2} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EventReportOverlay({ event, report, loading, failed, T2, onClose }) {
   var sp = salesPersonBucket(event);
   var diff = report && report.diff;
+  var [filter, setFilter] = useState('all');
+  useEffect(function () {
+    function onKey(e) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return function () { window.removeEventListener('keydown', onKey); };
+  }, [onClose]);
+
+  var showDiff = !loading && !failed && !!diff;
+  var changed = showDiff ? diff.sections.filter(function (s) { return s.added.length > 0 || s.removed.length > 0; }) : [];
+  var totAdd = 0, totRem = 0;
+  if (showDiff) {
+    changed.concat(diff.outside).forEach(function (s) { totAdd += s.added.length; totRem += s.removed.length; });
+  }
+  // The All / Added / Removed switch only earns its place when both kinds exist.
+  var canFilter = totAdd > 0 && totRem > 0;
+  var f = canFilter ? filter : 'all';
+  var visChanged = changed.filter(function (s) { return ovMatches(s, f); });
+  var visOutside = showDiff ? diff.outside.filter(function (s) { return ovMatches(s, f); }) : [];
+  var meta = [
+    { icon: "calendar", text: event.date + (event.time ? ' · ' + event.time : '') },
+    event.venue ? { icon: "building", text: event.venue } : null,
+    { icon: "users", text: (event.pax || 0) + ' ' + T2('pax') },
+    { icon: "contact", text: sp.label },
+  ].filter(Boolean);
+  var segs = [['all', T2('All'), totAdd + totRem], ['added', T2('Added'), totAdd], ['removed', T2('Removed'), totRem]];
+
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(17,28,51,0.45)", zIndex: 60, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "4vh 20px", overflowY: "auto" }}>
-      <div onClick={function (e) { e.stopPropagation(); }}
-        style={{ background: K.surface, borderRadius: 16, boxShadow: K.shadowLift, width: "100%", maxWidth: 720, overflow: "hidden" }}>
-        <div style={{ padding: "18px 22px", borderBottom: "1px solid " + K.lineSoft, display: "flex", alignItems: "flex-start", gap: 14 }}>
+    <div className="mpr-ov" onClick={onClose}>
+      <div className="mpr-ov-card" role="dialog" aria-modal="true" aria-label={event.guest || T2('Function')} onClick={function (e) { e.stopPropagation(); }}>
+        <div className="mpr-ov-pad mpr-ov-head" style={{ padding: "18px 22px 16px", display: "flex", alignItems: "flex-start", gap: 14, flexShrink: 0,
+          background: "linear-gradient(180deg, " + K.brandSoft + " 0%, " + K.surface + " 100%)", borderBottom: "1px solid " + K.lineSoft }}>
+          <span className="mpr-ov-av" aria-hidden="true" style={{ width: 46, height: 46, borderRadius: 13, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+            background: K.brand, color: "#FFFFFF", fontFamily: K.fontDisplay, fontSize: 22, fontWeight: 700, boxShadow: "0 4px 12px rgba(28,61,43,.25)" }}>
+            {String(event.guest || T2('Function')).trim().charAt(0).toUpperCase()}
+          </span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 17, fontWeight: 700, color: K.text, fontFamily: K.fontDisplay }}>{event.guest || T2('Function')}</div>
-            <div style={{ fontSize: 12.5, color: K.textMuted, marginTop: 4, display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <span>{event.date}{event.time ? ' · ' + event.time : ''}</span>
-              <span>{event.venue || ''}</span>
-              <span>{event.pax || 0} {T2('pax')}</span>
-              <span>{sp.label}</span>
+            <div style={{ fontSize: 19, fontWeight: 700, color: K.text, fontFamily: K.fontDisplay, lineHeight: 1.25, overflowWrap: "anywhere" }}>{event.guest || T2('Function')}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", columnGap: 14, rowGap: 5, marginTop: 7 }}>
+              {meta.map(function (m) {
+                return (
+                  <span key={m.icon} style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 12.5, color: K.textBody, minWidth: 0 }}>
+                    <span style={{ color: K.brandText, opacity: .75, display: "flex", flexShrink: 0 }}><Icon name={m.icon} size={13} strokeWidth={1.9} /></span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{m.text}</span>
+                  </span>
+                );
+              })}
             </div>
           </div>
-          <button onClick={onClose} style={{ background: "transparent", border: "none", cursor: "pointer", color: K.textMuted, padding: 4 }}>
+          <button type="button" className="mpr-ov-x" onClick={onClose} aria-label={T2('Close')}>
             <Icon name="close" size={18} strokeWidth={2} />
           </button>
         </div>
 
-        <div style={{ padding: "18px 22px", display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className="mpr-ov-body mpr-ov-pad" style={{ padding: "16px 22px 20px", display: "flex", flexDirection: "column", gap: 12, background: K.canvas }}>
           {report && (
-            <div>
-              <KPill toneName={tierTone(report.classification.tier)}>{report.classification.label}</KPill>
-              {report.pkgName && <span style={{ marginLeft: 10, fontSize: 13, color: K.textBody, fontWeight: 600 }}>{report.pkgName}</span>}
+            <div className="mpr-ov-sum" style={{ padding: "14px 16px", borderRadius: 14, background: K.surface, border: "1px solid " + K.line, boxShadow: "0 1px 2px rgba(17,28,51,.05)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: 9, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", background: K.brandBg, color: K.brand }}>
+                  <Icon name="box" size={17} strokeWidth={1.9} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase", color: K.textFaint }}>{T2('Package')}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: K.text, marginTop: 1, overflowWrap: "anywhere" }}>{report.pkgName || '—'}</div>
+                </div>
+                <KPill toneName={tierTone(report.classification.tier)}>{report.classification.label}</KPill>
+              </div>
+              {showDiff && (totAdd > 0 || totRem > 0) && (
+                <div style={{ marginTop: 14, paddingTop: 13, borderTop: "1px solid " + K.lineSoft }}>
+                  <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 18, rowGap: 4, fontVariantNumeric: "tabular-nums" }}>
+                    <span style={{ fontSize: 12.5, color: K.textMuted }}><b style={{ fontSize: 20, color: totAdd > 0 ? K.ok : K.textFaint, marginRight: 4 }}>{totAdd > 0 ? '+' + totAdd : '0'}</b>{T2('added')}</span>
+                    <span style={{ fontSize: 12.5, color: K.textMuted }}><b style={{ fontSize: 20, color: totRem > 0 ? K.danger : K.textFaint, marginRight: 4 }}>{totRem > 0 ? '−' + totRem : '0'}</b>{T2('removed')}</span>
+                    <span style={{ fontSize: 12.5, color: K.textMuted, marginLeft: "auto" }}><b style={{ fontSize: 14, color: K.text, marginRight: 4 }}>{changed.length + diff.outside.length}</b>{T2('sections')}</span>
+                  </div>
+                  <div aria-hidden="true" style={{ display: "flex", gap: 2, height: 8, marginTop: 9, borderRadius: 999, overflow: "hidden", background: K.lineSoft }}>
+                    {totAdd > 0 && <span style={{ flex: totAdd, background: K.ok }} />}
+                    {totRem > 0 && <span style={{ flex: totRem, background: K.danger }} />}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {showDiff && canFilter && (
+            <div style={{ position: "sticky", top: -16, zIndex: 2, background: K.canvas, margin: "-4px 0", padding: "4px 0" }}>
+              <div className="mpr-ov-seg" role="group" aria-label={T2('Show')} style={{ display: "flex", gap: 3, padding: 3, borderRadius: 11, background: K.surface, border: "1px solid " + K.line }}>
+                {segs.map(function (sg) {
+                  var on = f === sg[0];
+                  return (
+                    <button key={sg[0]} type="button" aria-pressed={on} onClick={function () { setFilter(sg[0]); }}
+                      style={{ flex: 1, minWidth: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "7px 10px", borderRadius: 8, border: "none",
+                        background: on ? K.brand : "transparent", color: on ? "#FFFFFF" : K.textMuted, fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: K.fontBody, whiteSpace: "nowrap" }}>
+                      {sg[1]}
+                      <span style={{ fontSize: 11, fontWeight: 700, padding: "0 6px", borderRadius: 999, lineHeight: "17px", fontVariantNumeric: "tabular-nums",
+                        background: on ? "rgba(255,255,255,.2)" : K.surfaceAlt, color: on ? "#FFFFFF" : K.textBody }}>{sg[2]}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
           {!event.event_items_initialized && (
-            <div style={{ fontSize: 13, color: K.textMuted, padding: "14px 0" }}>
+            <OvNotice icon="note">
               {T2('This function’s Items tab was never opened in the app — the kitchen menu it shipped with is the only record, and it isn’t a dish-by-dish diff against the package.')}
-            </div>
+            </OvNotice>
           )}
 
           {loading && event.event_items_initialized && (
-            <div style={{ fontSize: 13, color: K.textMuted, padding: "14px 0" }}>{T2('Loading menu changes…')}</div>
+            <OvNotice icon="clock">{T2('Loading menu changes…')}</OvNotice>
           )}
 
           {failed && !loading && (
-            <div style={{ fontSize: 13, color: K.danger, padding: "14px 0" }}>{T2('Couldn’t load this function’s menu changes. Close this and try again.')}</div>
+            <OvNotice icon="alert" tone="danger">{T2('Couldn’t load this function’s menu changes. Close this and try again.')}</OvNotice>
           )}
 
-          {!loading && !failed && diff && (
+          {showDiff && (
             <>
-              {diff.sections.filter(function (s) { return s.added.length > 0 || s.removed.length > 0; }).map(function (s) {
-                return (
-                  <div key={s.key} style={{ border: "1px solid " + K.lineSoft, borderRadius: 10, padding: "12px 14px" }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text, marginBottom: 8 }}>{s.label}</div>
-                    {s.added.length > 0 && (
-                      <div style={{ fontSize: 12.5, color: K.ok, marginBottom: s.removed.length > 0 ? 6 : 0 }}>
-                        <b>+{s.added.length}</b> {s.added.join(', ')}
-                      </div>
-                    )}
-                    {s.removed.length > 0 && (
-                      <div style={{ fontSize: 12.5, color: K.danger }}>
-                        <b>−{s.removed.length}</b> {s.removed.join(', ')}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
               {diff.sections.every(function (s) { return s.added.length === 0 && s.removed.length === 0; }) && diff.outside.length === 0 && (
-                <div style={{ fontSize: 13, color: K.textMuted, padding: "10px 0" }}>{T2('No changes from the package default.')}</div>
-              )}
-              {diff.outside.map(function (s) {
-                return (
-                  <div key={s.key} style={{ border: "1px dashed " + K.lineStrong, borderRadius: 10, padding: "12px 14px" }}>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: K.text, marginBottom: 8 }}>{s.label}</div>
-                    {s.added.length > 0 && <div style={{ fontSize: 12.5, color: K.ok }}><b>+{s.added.length}</b> {s.added.join(', ')}</div>}
-                    {s.removed.length > 0 && <div style={{ fontSize: 12.5, color: K.danger }}><b>−{s.removed.length}</b> {s.removed.join(', ')}</div>}
-                  </div>
-                );
-              })}
-              {diff.unsectioned.length > 0 && (
-                <div style={{ fontSize: 12, color: K.textMuted }}>
-                  {T2('Selected but not placed in any section')}: {diff.unsectioned.join(', ')}
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px", borderRadius: 10, background: K.okBg, border: "1px solid " + K.okBorder, color: K.ok, fontSize: 13, fontWeight: 600 }}>
+                  <Icon name="tick" size={16} strokeWidth={2.2} />{T2('No changes from the package default.')}
                 </div>
               )}
+              {visChanged.length > 0 && <OvGroupHead icon="utensils" count={visChanged.length}>{T2('Package sections')}</OvGroupHead>}
+              {visChanged.map(function (s) { return <OvSection key={s.key} s={s} filter={f} T2={T2} />; })}
+              {visOutside.length > 0 && <OvGroupHead icon="tag" toneName="warn" count={visOutside.length}>{T2('Outside the package')}</OvGroupHead>}
+              {visOutside.map(function (s) { return <OvSection key={s.key} s={s} outside filter={f} T2={T2} />; })}
+              {diff.unsectioned.length > 0 && (
+                <OvNotice icon="layers">
+                  <b style={{ color: K.textBody }}>{T2('Selected but not placed in any section')}:</b> {diff.unsectioned.join(', ')}
+                </OvNotice>
+              )}
               {diff.notCompared.length > 0 && (
-                <div style={{ fontSize: 11.5, color: K.textFaint }}>
+                <div style={{ fontSize: 11.5, color: K.textFaint, lineHeight: 1.45, padding: "0 2px" }}>
                   {T2('Not compared (package section has no linked catalogue section)')}: {diff.notCompared.join(', ')}
                 </div>
               )}

@@ -86,8 +86,14 @@ export function ReportDateRangeCalendar({ value, onChange, T2, align = 'left' })
       var r = btnRef.current.getBoundingClientRect();
       var below = window.innerHeight - r.bottom > POPOVER_EST_HEIGHT + 12;
       var next = below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 };
-      if (align === 'right') next.right = Math.max(8, window.innerWidth - r.right);
-      else next.left = r.left;
+      // Clamp inside the viewport: on a phone a right-anchored popover under a
+      // mid-screen button would otherwise start off the left edge.
+      // width is the content box; padding 14 + border 1 each side add 30px.
+      var w = Math.min(POPOVER_WIDTH, window.innerWidth - 16 - 30);
+      var outer = w + 30;
+      var left = align === 'right' ? r.right - outer : r.left;
+      next.left = Math.max(8, Math.min(left, window.innerWidth - outer - 8));
+      next.width = w;
       setPos(next);
     }
     place();
