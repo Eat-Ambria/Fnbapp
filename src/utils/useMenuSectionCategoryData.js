@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase.js";
 import { MENU_CATEGORIES, computeMenuByCategory, attachGroupTimings } from "../lib/serviceMenuCategories.js";
 import { TIMING_FIELD_GROUPS, buildSectionTimingLookup, buildSectionParentByChildName, resolveTimingField, formatSectionTiming } from "../lib/sectionTimingMap.js";
 import { subVenueFor, sessionLabelFor } from "./useManpowerPlanData.js";
+import { time12 } from "./helpers.js";
 
 // `groups`: one category's own groups, already timing-sorted by
 // attachGroupTimings — its first entry is the earliest-timed one if any
@@ -16,7 +17,14 @@ import { subVenueFor, sessionLabelFor } from "./useManpowerPlanData.js";
 // *this page's* earliest counter, not the function as a whole. Falls back to
 // the function's own start time (labeled "Function") when nothing on this
 // page has a timing mapped — never a guessed time.
-export function buildHeaderInfo(event, groups) {
+// functionStartTime: the FP-declared event_function_plans.function_start_time
+// (already "07:00 PM"-formatted), when known — preferred over the raw
+// events.time column for the "Function" fallback below, same reasoning
+// ServiceManpowerPlanPage's own header gives: events.time is a coarse time
+// entered at booking and can go stale once the real Function Plan is filled
+// in, which would otherwise contradict this page's own group timings (all
+// computed off this same FP field via attachGroupTimings).
+export function buildHeaderInfo(event, groups, functionStartTime) {
   var ev = event || {};
   var earliest = (groups || [])[0];
   var hasLiveBy = !!(earliest && earliest.hasTime);
@@ -26,7 +34,7 @@ export function buildHeaderInfo(event, groups) {
     session: sessionLabelFor(ev),
     pax: ev.pax ? String(ev.pax) : '',
     liveByLabel: hasLiveBy ? 'Live By' : 'Function',
-    liveByValue: hasLiveBy ? earliest.time : (ev.time || ''),
+    liveByValue: hasLiveBy ? earliest.time : (functionStartTime || (ev.time ? time12(ev.time) : '')),
   };
 }
 
@@ -35,6 +43,14 @@ export function useMenuSectionCategoryData(event) {
   var [err, setErr] = useState("");
   var [byCategory, setByCategory] = useState({});
   var [reminders, setReminders] = useState({});
+  // The FP-declared "Function start" time (event_function_plans.function_start_time,
+  // already stored "07:00 PM"-formatted by FunctionPlanTab's own TimeInput12) —
+  // exposed for ServiceManpowerPlanPage's header, which otherwise has no other
+  // way to reach this same fetch. Deliberately NOT the raw events.time column:
+  // that's a coarse time entered at booking and can go stale once the real
+  // Function Plan is filled in, the exact two-copies-of-one-fact split this
+  // file's own header comment already warns about.
+  var [functionStartTime, setFunctionStartTime] = useState('');
   // Which event id `byCategory`/`reminders` actually belong to. Switching to
   // a different event only flips `loading` back to true once this effect
   // RUNS (after the prop change has already painted), so a close-then-
@@ -91,13 +107,14 @@ export function useMenuSectionCategoryData(event) {
           (dishSectionsMap[r.dish_name] = dishSectionsMap[r.dish_name] || []).push({ section_id: r.section_id });
         });
         var byCat = computeMenuByCategory(uniqueDishNames, dishSectionsMap, sectionsById, categoryMapBySection);
-        var functionStartTime = fpRow && fpRow.function_start_time;
-        Object.keys(byCat).forEach(function (cat) { byCat[cat] = attachGroupTimings(byCat[cat], resolveTime, functionStartTime); });
+        var startTime = fpRow && fpRow.function_start_time;
+        Object.keys(byCat).forEach(function (cat) { byCat[cat] = attachGroupTimings(byCat[cat], resolveTime, startTime); });
         setByCategory(byCat);
         var rem = {};
         MENU_CATEGORIES.forEach(function (c) { rem[c.key] = []; });
         (res[3].data || []).forEach(function (r) { if (rem[r.category_key]) rem[r.category_key].push(r.label); });
         setReminders(rem);
+        setFunctionStartTime(startTime || '');
         setLoading(false);
         setLoadedForId(event.id);
       });
@@ -118,5 +135,6 @@ export function useMenuSectionCategoryData(event) {
     err: err,
     byCategory: effectiveLoading ? {} : byCategory,
     reminders: effectiveLoading ? {} : reminders,
+    functionStartTime: effectiveLoading ? '' : functionStartTime,
   };
 }

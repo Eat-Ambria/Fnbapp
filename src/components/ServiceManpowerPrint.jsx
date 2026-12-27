@@ -17,6 +17,7 @@
 import React from "react";
 import { SERVICE_MANPOWER_ROLES } from "../lib/serviceManpowerPlan.js";
 import { subVenueFor, sessionLabelFor } from "../utils/useManpowerPlanData.js";
+import { time12 } from "../utils/helpers.js";
 
 function prettyDate(d) {
   try {
@@ -31,14 +32,21 @@ function prettyDate(d) {
 // this sheet's "Live By"/"Function" label choice is simpler (a Service
 // function always has a plain start time, no per-section earliest-time logic
 // to pick between).
-function HeaderInfoBox({ event, PT, date }) {
+function HeaderInfoBox({ event, PT, date, functionStartTime }) {
+  // Prefer the FP's own declared "Function start" (event_function_plans.
+  // function_start_time, already "07:00 PM"-formatted) over the raw
+  // events.time column — the latter is just a coarse time entered at
+  // booking and can go stale once the real Function Plan is filled in, so
+  // showing it here could contradict the Menu-by-Section pages that follow
+  // (their own timings are all computed off this same FP field).
+  var functionTime = functionStartTime || (event.time ? time12(event.time) : "");
   var cellsRaw = [
     { label: "Sub-Venue", value: PT(subVenueFor(event)), wide: true },
     { label: "Venue", value: PT(event.venue || ""), wide: true },
     { label: "Session", value: PT(sessionLabelFor(event)) },
     { label: "Date", value: date },
     { label: "Pax", value: event.pax },
-    { label: "Function Time", value: event.time },
+    { label: "Function Time", value: functionTime },
   ].filter(function (c) { return c.value; });
   if (cellsRaw.length === 0) return null;
   return (
@@ -61,7 +69,7 @@ var tdStyle = { border: "1px solid #000", padding: "4px 7px", fontSize: 12 };
 // `PT` (the print-language translator) is passed in from the caller's own
 // English/हिंदी toggle state — this page has no language control of its own,
 // since it's just the first page of MenuSectionChecklistPrint's single print.
-export function ServiceManpowerPlanPage({ event, plan, vendors, reqsForEvent, PT }) {
+export function ServiceManpowerPlanPage({ event, plan, vendors, reqsForEvent, PT, functionStartTime }) {
   var rows = (plan && plan.rows) || [];
   var totals = (plan && plan.totals) || { waiter: 0, captain: 0 };
   var sortedVendors = (vendors || []).slice().sort(function (a, b) { return (a.name || "").localeCompare(b.name || ""); });
@@ -73,7 +81,7 @@ export function ServiceManpowerPlanPage({ event, plan, vendors, reqsForEvent, PT
         <div style={{ textAlign: "right", fontSize: 18, fontWeight: 700 }}>{event.guest || event.name}</div>
       </div>
 
-      <HeaderInfoBox event={event} PT={PT} date={event.date ? prettyDate(event.date) : ''} />
+      <HeaderInfoBox event={event} PT={PT} date={event.date ? prettyDate(event.date) : ''} functionStartTime={functionStartTime} />
 
       <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 5, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <span>{PT("Manpower — Planned vs Actual")} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {rows.length} {PT("particulars")}</span></span>

@@ -139,7 +139,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors,
   var T2 = function (s) { return T(s, lang || "en"); };
   var [printLang, setPrintLang] = React.useState("en");
   var PT = function (s) { return T(s, printLang); };
-  var { loading, err, byCategory, reminders } = useMenuSectionCategoryData(event);
+  var { loading, err, byCategory, reminders, functionStartTime } = useMenuSectionCategoryData(event);
 
   if (!event) return null;
 
@@ -172,9 +172,14 @@ export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors,
           button/overlay — whenever the caller passes manpower data in
           (currently only DeptView's Service dept does). vendors !== undefined
           is the guard, since an empty array is still a real "no vendors yet"
-          state worth printing, unlike undefined (caller didn't pass any). */}
+          state worth printing, unlike undefined (caller didn't pass any).
+          Renders regardless of the category-data fetch's own loading/err
+          state below — plan/vendors/reqsForEvent all come from the caller as
+          props, not from that fetch, so an unrelated category-data failure
+          shouldn't hide this page too. functionStartTime is simply '' until
+          that fetch resolves, which HeaderInfoBox already falls back on. */}
       {vendors !== undefined && (
-        <ServiceManpowerPlanPage event={event} plan={plan} vendors={vendors} reqsForEvent={reqsForEvent} PT={PT} />
+        <ServiceManpowerPlanPage event={event} plan={plan} vendors={vendors} reqsForEvent={reqsForEvent} PT={PT} functionStartTime={functionStartTime} />
       )}
 
       {/* A category with nothing on the menu AND no standing reminders has
@@ -192,7 +197,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors,
         return printable.map(function (cat) {
           var groups = byCategory[cat.key] || [];
           var rem = reminders[cat.key] || [];
-          var info = buildHeaderInfo(event, groups);
+          var info = buildHeaderInfo(event, groups, functionStartTime);
           return (
           <div key={cat.key} className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 14 }}>
