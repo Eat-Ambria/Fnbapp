@@ -10,6 +10,7 @@ import { T } from "../data/translations.js";
 import { dishLabel } from "../data/recipeData.js";
 import { MENU_CATEGORIES } from "../lib/serviceMenuCategories.js";
 import { useMenuSectionCategoryData, buildHeaderInfo } from "../utils/useMenuSectionCategoryData.js";
+import { ServiceManpowerPlanPage } from "./ServiceManpowerPrint.jsx";
 
 // Pass Around Snacks is the one category whose own print page is a hand-
 // filled paper form, not a read-only list — see PassAroundRotationTable's
@@ -128,7 +129,7 @@ function PassAroundRotationTable({ groups, PT, printLang }) {
   );
 }
 
-export function MenuSectionChecklistPrint({ event, onClose, lang }) {
+export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors, reqsForEvent }) {
   // The app chrome (Close/Print, the title bar) follows whichever language
   // the screen that opened this is already in; the PRINTED page content is a
   // separate, explicit choice — same reasoning DayDishSheetPrint.jsx's own
@@ -144,7 +145,7 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
 
   return createPortal(
     <div className="mscp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .mscp-print-root, .mscp-print-root * { visibility: visible !important; } .mscp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mscp-no-print { display: none !important; } .mscp-page + .mscp-page { page-break-before: always; } table.mscp-rot-table { page-break-inside: auto; } table.mscp-rot-table thead { display: table-header-group; } table.mscp-rot-table tr { page-break-inside: avoid; break-inside: avoid; } table.mscp-rot-table tbody { break-inside: avoid; } }"}</style>
+      <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .mscp-print-root, .mscp-print-root * { visibility: visible !important; } .mscp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .mscp-no-print { display: none !important; } .mscp-page + .mscp-page { page-break-before: always; } table.mscp-rot-table { page-break-inside: auto; } table.mscp-rot-table thead { display: table-header-group; } table.mscp-rot-table tr { page-break-inside: avoid; break-inside: avoid; } table.mscp-rot-table tbody { break-inside: avoid; } table.mscp-plain-table { page-break-inside: auto; } table.mscp-plain-table thead { display: table-header-group; } table.mscp-plain-table tr { page-break-inside: avoid; break-inside: avoid; } }"}</style>
       <div className="mscp-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
         <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{T2("Menu by Section")} — {event.guest || event.name}</div>
         <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden" }}>
@@ -166,6 +167,15 @@ export function MenuSectionChecklistPrint({ event, onClose, lang }) {
 
       {loading && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#555", fontStyle: "italic" }}>{T2("Loading…")}</div>}
       {!loading && err && <div className="mscp-no-print" style={{ padding: 24, fontSize: 13, color: "#B42318" }}>{T2("Could not load: ")}{err}</div>}
+
+      {/* Manpower Plan is page 1 of this same print — not a separate
+          button/overlay — whenever the caller passes manpower data in
+          (currently only DeptView's Service dept does). vendors !== undefined
+          is the guard, since an empty array is still a real "no vendors yet"
+          state worth printing, unlike undefined (caller didn't pass any). */}
+      {vendors !== undefined && (
+        <ServiceManpowerPlanPage event={event} plan={plan} vendors={vendors} reqsForEvent={reqsForEvent} PT={PT} />
+      )}
 
       {/* A category with nothing on the menu AND no standing reminders has
           nothing to print — skip its page entirely rather than hand over a

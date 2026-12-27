@@ -1,10 +1,11 @@
-// Ambria FnB — Service Manpower Plan print: a single-page, black-and-white
-// paper form for one function. Page 1 (the only page today, named "first
-// page" since more may be added later) is the Planned-vs-Actual particular
-// table already shown live on the Service → Manpower tab, plus the standing
-// Vendor Requirement list below it — both already computed by DeptView.jsx's
-// own render for the selected function (sel.plan, svcVendors, vendorReqs), so
-// this component takes them as props instead of re-fetching, same reasoning
+// Ambria FnB — Service Manpower Plan print page: page 1 of the Service dept's
+// unified function print (see MenuSectionChecklistPrint.jsx, which renders
+// this first, then the 6 Menu-by-Section pages after it — one print, one
+// button, not two separate overlays). Black-and-white only, no tints.
+//
+// Takes `plan`/`vendors`/`reqsForEvent` as props rather than re-fetching —
+// both are already computed by DeptView.jsx's own render for the selected
+// function (sel.plan, svcVendors, vendorReqs), same reasoning
 // DayDishSheetPrint.jsx gives for taking its grouping data as props.
 //
 // Actual columns are always blank on paper (pen-fillable), even for a
@@ -14,8 +15,6 @@
 // been entered (reqsForEvent[vendor.id]), and stay blank otherwise — a vendor
 // with no row isn't necessarily "0 required", just not decided yet.
 import React from "react";
-import { createPortal } from "react-dom";
-import { T } from "../data/translations.js";
 import { SERVICE_MANPOWER_ROLES } from "../lib/serviceManpowerPlan.js";
 import { subVenueFor, sessionLabelFor } from "../utils/useManpowerPlanData.js";
 
@@ -59,144 +58,117 @@ function HeaderInfoBox({ event, PT, date }) {
 var thStyle = { border: "1px solid #000", padding: "4px 7px", background: "#F2F2F2", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3 };
 var tdStyle = { border: "1px solid #000", padding: "4px 7px", fontSize: 12 };
 
-export function ServiceManpowerPrint({ event, plan, vendors, reqsForEvent, onClose, lang }) {
-  var T2 = function (s) { return T(s, lang || "en"); };
-  var [printLang, setPrintLang] = React.useState("en");
-  var PT = function (s) { return T(s, printLang); };
-
-  if (!event) return null;
-
+// `PT` (the print-language translator) is passed in from the caller's own
+// English/हिंदी toggle state — this page has no language control of its own,
+// since it's just the first page of MenuSectionChecklistPrint's single print.
+export function ServiceManpowerPlanPage({ event, plan, vendors, reqsForEvent, PT }) {
   var rows = (plan && plan.rows) || [];
   var totals = (plan && plan.totals) || { waiter: 0, captain: 0 };
   var sortedVendors = (vendors || []).slice().sort(function (a, b) { return (a.name || "").localeCompare(b.name || ""); });
 
-  return createPortal(
-    <div className="svcmp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
-      <style>{"@page { size: A4 portrait; margin: 14mm; } @media print { body * { visibility: hidden !important; } .svcmp-print-root, .svcmp-print-root * { visibility: visible !important; } .svcmp-print-root { position: absolute !important; inset: auto !important; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; overflow: visible !important; } .svcmp-no-print { display: none !important; } table.svcmp-table { page-break-inside: auto; } table.svcmp-table thead { display: table-header-group; } table.svcmp-table tr { page-break-inside: avoid; } }"}</style>
-
-      <div className="svcmp-no-print" style={{ position: "sticky", top: 0, zIndex: 1, background: "#FAF9F4", borderBottom: "1px solid #E8E3D6", padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, justifyContent: "flex-end" }}>
-        <div style={{ marginRight: "auto", fontSize: 12, color: "#374867", fontWeight: 600 }}>{T2("Service Manpower Plan")} — {event.guest || event.name}</div>
-        <div style={{ display: "flex", border: "1px solid #E8E3D6", borderRadius: 8, overflow: "hidden" }}>
-          <button onClick={function () { setPrintLang("en"); }}
-            style={{ padding: "7px 14px", border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "en" ? "#8A70C8" : "#FFFFFF", color: printLang === "en" ? "#fff" : "#374867" }}>
-            English
-          </button>
-          <button onClick={function () { setPrintLang("hi"); }}
-            style={{ padding: "7px 14px", border: "none", borderLeft: "1px solid #E8E3D6", cursor: "pointer", fontSize: 11, fontWeight: 700, background: printLang === "hi" ? "#8A70C8" : "#FFFFFF", color: printLang === "hi" ? "#fff" : "#374867" }}>
-            हिंदी
-          </button>
-        </div>
-        <button onClick={onClose} style={{ padding: "8px 16px", borderRadius: 8, background: "#FFFFFF", border: "1px solid #E8E3D6", color: "#374867", fontSize: 11, fontWeight: 600, cursor: "pointer" }}>{T2("Close")}</button>
-        <button onClick={function () { window.print(); }}
-          style={{ padding: "8px 16px", borderRadius: 8, background: "#8A70C8", border: "none", color: "#fff", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
-          🖨 {T2("Print")}
-        </button>
+  return (
+    <div className="mscp-page" style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif", minHeight: "70vh" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
+        <div style={{ fontSize: 26, fontWeight: 700 }}>{PT("Service Manpower Plan")}</div>
+        <div style={{ textAlign: "right", fontSize: 18, fontWeight: 700 }}>{event.guest || event.name}</div>
       </div>
 
-      <div style={{ padding: "16px 20px 24px", color: "#000", fontFamily: "Georgia, 'Times New Roman', serif" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
-          <div style={{ fontSize: 26, fontWeight: 700 }}>{PT("Service Manpower Plan")}</div>
-          <div style={{ textAlign: "right", fontSize: 18, fontWeight: 700 }}>{event.guest || event.name}</div>
-        </div>
+      <HeaderInfoBox event={event} PT={PT} date={event.date ? prettyDate(event.date) : ''} />
 
-        <HeaderInfoBox event={event} PT={PT} date={event.date ? prettyDate(event.date) : ''} />
-
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 5, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-          <span>{PT("Manpower — Planned vs Actual")} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {rows.length} {PT("particulars")}</span></span>
-          <span style={{ fontStyle: "italic", fontWeight: 700 }}>{PT("Fill in Actual on-site")}</span>
-        </div>
-        {rows.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic", marginBottom: 14 }}>{PT("No Service Manpower Baseline is set up for this package's profile yet.")}</div>
-        ) : (
-          <table className="svcmp-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed", marginBottom: 14 }}>
-            <colgroup>
-              <col style={{ width: "40%" }} />
-              <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
-              <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th rowSpan={2} style={Object.assign({}, thStyle, { textAlign: "left", verticalAlign: "bottom" })}>{PT("Particular")}</th>
-                <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Planned")}</th>
-                <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Actual")}</th>
-              </tr>
-              <tr>
-                {SERVICE_MANPOWER_ROLES.map(function (r) {
-                  return <th key={"p" + r.key} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT(r.label)}</th>;
-                })}
-                {SERVICE_MANPOWER_ROLES.map(function (r) {
-                  return <th key={"a" + r.key} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT(r.label)}</th>;
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(function (row, ri) {
-                return (
-                  <tr key={row.key} style={{ background: ri % 2 === 1 ? "rgba(0,0,0,.02)" : "transparent" }}>
-                    <td style={tdStyle}>{PT(row.label)}</td>
-                    <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{row.waiter}</td>
-                    <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{row.captain}</td>
-                    <td style={Object.assign({}, tdStyle, { height: 20 })} />
-                    <td style={Object.assign({}, tdStyle, { height: 20 })} />
-                  </tr>
-                );
-              })}
-              <tr style={{ background: "#F2F2F2" }}>
-                <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", fontWeight: 700 })}>{PT("Total")}</td>
-                <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", textAlign: "center", fontWeight: 700 })}>{totals.waiter}</td>
-                <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", textAlign: "center", fontWeight: 700 })}>{totals.captain}</td>
-                <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000" })} />
-                <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000" })} />
-              </tr>
-            </tbody>
-          </table>
-        )}
-
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 5 }}>
-          {PT("Vendor Requirement")} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {sortedVendors.length} {PT("vendors")}</span>
-        </div>
-        {sortedVendors.length === 0 ? (
-          <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No vendors set up yet.")}</div>
-        ) : (
-          <table className="svcmp-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
-            <colgroup>
-              <col style={{ width: "40%" }} />
-              <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
-              <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
-            </colgroup>
-            <thead>
-              <tr>
-                <th rowSpan={2} style={Object.assign({}, thStyle, { textAlign: "left", verticalAlign: "bottom" })}>{PT("Vendor")}</th>
-                <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Planned")}</th>
-                <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Actual")}</th>
-              </tr>
-              <tr>
-                <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Waiter")}</th>
-                <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Captain")}</th>
-                <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Waiter")}</th>
-                <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Captain")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedVendors.map(function (v, vi) {
-                var req = (reqsForEvent || {})[v.id];
-                var plannedW = req && req.planned_waiter != null ? req.planned_waiter : null;
-                var plannedC = req && req.planned_captain != null ? req.planned_captain : null;
-                return (
-                  <tr key={v.id} style={{ background: vi % 2 === 1 ? "rgba(0,0,0,.02)" : "transparent" }}>
-                    <td style={tdStyle}>{v.name}</td>
-                    <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{plannedW != null ? plannedW : ""}</td>
-                    <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{plannedC != null ? plannedC : ""}</td>
-                    <td style={Object.assign({}, tdStyle, { height: 20 })} />
-                    <td style={Object.assign({}, tdStyle, { height: 20 })} />
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+      <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 5, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <span>{PT("Manpower — Planned vs Actual")} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {rows.length} {PT("particulars")}</span></span>
+        <span style={{ fontStyle: "italic", fontWeight: 700 }}>{PT("Fill in Actual on-site")}</span>
       </div>
-    </div>,
-    document.body
+      {rows.length === 0 ? (
+        <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic", marginBottom: 14 }}>{PT("No Service Manpower Baseline is set up for this package's profile yet.")}</div>
+      ) : (
+        <table className="mscp-plain-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed", marginBottom: 14 }}>
+          <colgroup>
+            <col style={{ width: "40%" }} />
+            <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
+            <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th rowSpan={2} style={Object.assign({}, thStyle, { textAlign: "left", verticalAlign: "bottom" })}>{PT("Particular")}</th>
+              <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Planned")}</th>
+              <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Actual")}</th>
+            </tr>
+            <tr>
+              {SERVICE_MANPOWER_ROLES.map(function (r) {
+                return <th key={"p" + r.key} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT(r.label)}</th>;
+              })}
+              {SERVICE_MANPOWER_ROLES.map(function (r) {
+                return <th key={"a" + r.key} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT(r.label)}</th>;
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(function (row, ri) {
+              return (
+                <tr key={row.key} style={{ background: ri % 2 === 1 ? "rgba(0,0,0,.02)" : "transparent" }}>
+                  <td style={tdStyle}>{PT(row.label)}</td>
+                  <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{row.waiter}</td>
+                  <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{row.captain}</td>
+                  <td style={Object.assign({}, tdStyle, { height: 20 })} />
+                  <td style={Object.assign({}, tdStyle, { height: 20 })} />
+                </tr>
+              );
+            })}
+            <tr style={{ background: "#F2F2F2" }}>
+              <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", fontWeight: 700 })}>{PT("Total")}</td>
+              <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", textAlign: "center", fontWeight: 700 })}>{totals.waiter}</td>
+              <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000", textAlign: "center", fontWeight: 700 })}>{totals.captain}</td>
+              <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000" })} />
+              <td style={Object.assign({}, tdStyle, { borderTop: "2px solid #000" })} />
+            </tr>
+          </tbody>
+        </table>
+      )}
+
+      <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 5 }}>
+        {PT("Vendor Requirement")} <span style={{ fontWeight: 400, color: "#777", textTransform: "none", letterSpacing: 0 }}>· {sortedVendors.length} {PT("vendors")}</span>
+      </div>
+      {sortedVendors.length === 0 ? (
+        <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No vendors set up yet.")}</div>
+      ) : (
+        <table className="mscp-plain-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
+          <colgroup>
+            <col style={{ width: "40%" }} />
+            <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
+            <col style={{ width: "15%" }} /><col style={{ width: "15%" }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th rowSpan={2} style={Object.assign({}, thStyle, { textAlign: "left", verticalAlign: "bottom" })}>{PT("Vendor")}</th>
+              <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Planned")}</th>
+              <th colSpan={2} style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Actual")}</th>
+            </tr>
+            <tr>
+              <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Waiter")}</th>
+              <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Captain")}</th>
+              <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Waiter")}</th>
+              <th style={Object.assign({}, thStyle, { textAlign: "center" })}>{PT("Captain")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sortedVendors.map(function (v, vi) {
+              var req = (reqsForEvent || {})[v.id];
+              var plannedW = req && req.planned_waiter != null ? req.planned_waiter : null;
+              var plannedC = req && req.planned_captain != null ? req.planned_captain : null;
+              return (
+                <tr key={v.id} style={{ background: vi % 2 === 1 ? "rgba(0,0,0,.02)" : "transparent" }}>
+                  <td style={tdStyle}>{v.name}</td>
+                  <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{plannedW != null ? plannedW : ""}</td>
+                  <td style={Object.assign({}, tdStyle, { textAlign: "center", fontWeight: 700 })}>{plannedC != null ? plannedC : ""}</td>
+                  <td style={Object.assign({}, tdStyle, { height: 20 })} />
+                  <td style={Object.assign({}, tdStyle, { height: 20 })} />
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }
