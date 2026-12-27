@@ -2405,7 +2405,7 @@ export default function App() {
         {/* Expand sits beside the plate, not on a strip of its own above it —
             a whole row of the screen for one button, and only while the
             sidebar was shut. Same as the tablet shell. */}
-        <div className={"ash-hdrrow"+(screen==="dashboard"?" ash-hdrrow-dash":"")} style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
+        <div className={"ash-hdrrow"+(screen==="dashboard"?" ash-hdrrow-dash":"")+(screen==="transport"?" ash-hdrrow-app":"")} style={{position:"relative",zIndex:2,flexShrink:0,padding:"10px 32px 0",display:"flex",alignItems:"center",gap:12}}>
           {!sideOpen&&(
             <button className="ash-iconbtn kh-rip" onPointerDown={ripple} onClick={()=>setSideOpen(true)}
               title={T2("Expand")} aria-label={T2("Expand")}

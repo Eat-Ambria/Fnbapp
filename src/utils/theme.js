@@ -1813,6 +1813,38 @@ const KITCHEN_CSS = `
   .ash-ico-narrow { display: flex !important; }
   .ash-hdrrow-dash > .ash-dashslot { display: contents !important; }
 }
+/* Brand plate meta line on a phone (<=640px): the date and the live function
+   ("GUEST (250 pax · 14:12)") used to wrap into five or six lines beside the
+   badge. Now one line each, cut with an ellipsis, and the dot between them is
+   dropped because they no longer sit side by side. Same text, same icons. */
+@media (max-width: 640px) {
+  .ash-plate-text > div:nth-child(2) { flex-direction: column; align-items: flex-start !important; flex-wrap: nowrap !important; gap: 1px !important; }
+  .ash-plate-text > div:nth-child(2) > span { max-width: 100%; min-width: 0; white-space: nowrap; gap: 5px !important; }
+  .ash-plate-text > div:nth-child(2) > span:not(:has(*)) { display: none !important; }
+  .ash-plate-text > div:nth-child(2) > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ash-plate-text > div:nth-child(2) > span > svg { flex-shrink: 0; }
+}
+/* Transport on a phone (App.jsx adds .ash-hdrrow-app to its header row):
+   the brand plate card becomes the same flat app bar Menu and Kitchen Hub
+   have - 38px badge, 21px title, today's date as a small brand pill, the
+   live event line under it - with a hairline under the bar. Same plate
+   markup and data; only its look changes, and only at <=640px.
+   NOTE: no backticks in this block (template literal). */
+@media (max-width: 640px) {
+  .ash-hdrrow-app { padding-bottom: 10px !important; border-bottom: 1px solid ${K.cardWarmLine}; }
+  .ash-hdrrow-app ~ .kh-shellscroll { padding-top: 12px !important; }
+  .ash-hdrrow-app > .ash-plate { background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 0 !important; border-radius: 0 !important; gap: 10px !important; min-height: 0 !important; }
+  .ash-hdrrow-app .ash-plate-badge { width: 38px !important; height: 38px !important; border-radius: 12px !important;
+    box-shadow: 0 4px 12px rgba(28,61,43,.26), inset 0 1px 0 rgba(255,255,255,.12) !important; }
+  .ash-hdrrow-app .ash-plate-badge svg { width: 19px !important; height: 19px !important; }
+  .ash-hdrrow-app .ash-plate-title { font-size: 21px !important; line-height: 1.1 !important; }
+  .ash-hdrrow-app .ash-plate-text > div:nth-child(2) { margin-top: 4px !important; gap: 3px !important; }
+  .ash-hdrrow-app .ash-plate-text > div:nth-child(2) > span:first-child { padding: 2px 9px 2px 7px; border-radius: 999px;
+    background: ${K.brandBg}; border: 1px solid ${K.brandBorder}; color: ${K.brandText}; font-size: 11px; font-weight: 600; line-height: 16px; }
+  .ash-hdrrow-app .ash-plate-text > div:nth-child(2) > span:last-child:not(:first-child) { font-size: 11.5px; padding-left: 2px; }
+}
+
 /* Menu (Menu Packages) on a phone. The menu button used to sit alone on a
    row of its own and the tabs scrolled sideways with the last one cut off
    ("Reports and..."). Now: "Menu" + the open tab beside the menu button
@@ -1912,8 +1944,11 @@ const KITCHEN_CSS = `
    tablet. NOTE: no backticks in this block (template literal). */
 @media (max-width: 640px) {
   /* Header row: the hub portals its title + Reset current in beside the menu
-     button, so the slot takes the rest of the row. */
-  #kh-hdr-slot { flex: 1 1 auto !important; min-width: 0; }
+     button, so the slot takes the rest of the row. Only the hub's own slot
+     (a direct child of the row): the other screens keep an empty slot inside
+     their brand plate, and growing that one took half the plate and squeezed
+     the title and date into a narrow column. */
+  .ash-hdrrow > #kh-hdr-slot { flex: 1 1 auto !important; min-width: 0; }
   /* Reset is a rare, destructive admin action: kept quiet on the bar. */
   #kh-hdr-slot .kh-mbar-reset .kh-btn { height: 36px; padding: 0 11px !important; border-radius: 11px !important;
     background: rgba(255,255,255,.72) !important; border-color: ${K.cardWarmLine} !important; box-shadow: none !important;

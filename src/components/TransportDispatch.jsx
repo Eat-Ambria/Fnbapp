@@ -1,5 +1,6 @@
 // Ambria FnB — Transport & Dispatch
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { C, VEHICLES, COLD_ITEMS, AMBRIA_VENUES } from '../data/constants.js';
 import { T } from '../data/translations.js';
 import { TODAY, TOMORROW, DAY_AFTER, safeArr, safePct, calcDispatch, localDateStr } from '../utils/helpers.js';
@@ -12,6 +13,7 @@ import { describeEventMenu } from '../data/menuPackages.js';
 import { logActivity } from './ActivityLog.jsx';
 import { K, type } from '../utils/theme.js';
 import { Icon } from './Icons.jsx';
+import { KModal } from './KitchenUI.jsx';
 import { getScreenAccess } from '../data/permissions.js';
 
 // A plain controlled <input> shows whatever `value` the parent passes on
@@ -46,6 +48,289 @@ function DraftInput({ value, onCommit, ...rest }) {
         if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; onCommit(draft); }
       }}
     />
+  );
+}
+
+// Phone layout (<=640px) for this screen. Layout only: every tile, button
+// and field is the same element as on a laptop; these rules only resize and
+// reflow them. Inline styles win over classes, hence !important.
+var TD_PHONE_CSS = '@media (max-width:640px){' +
+  // Today's Plan / Fleet: one tray, two equal halves (same tray as Menu's tabs).
+  // Same tray as Menu's tabs (.mp-tabs): 3px inset, 38px tabs, dark active.
+  '.td-tabs{display:grid !important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px !important;padding:3px !important;margin-bottom:12px !important;' +
+    'border:1px solid ' + K.cardWarmLine + ' !important;border-radius:16px;background:rgba(251,250,245,.9);box-shadow:' + K.shadowCard + '}' +
+  '.td-tabs > button{justify-content:center;gap:6px !important;padding:5px 8px !important;min-height:38px;font-size:12.5px !important;border:none !important;border-radius:12px !important;box-shadow:none !important}' +
+  '.td-tabs > button.is-on{background:' + K.tabActiveBg + ' !important;color:' + K.tabActiveText + ' !important}' +
+  '.td-tabs > button:not(.is-on){background:transparent !important}' +
+  '.td-tabs > button svg{width:15px;height:15px}' +
+  // KPI tiles: 3 across (fleet / all events / today), then 2 (today's dishes / vehicles).
+  '.td-kpis{grid-template-columns:repeat(6,minmax(0,1fr)) !important;gap:8px !important;margin-bottom:14px !important}' +
+  '.td-kpis > div{grid-column:span 2;flex-direction:column;align-items:flex-start !important;gap:8px !important;padding:11px 11px 10px !important;border-radius:15px !important}' +
+  '.td-kpis > div:nth-child(n+4){grid-column:span 3;flex-direction:row;align-items:center !important;gap:10px !important}' +
+  '.td-kpis > div > span:first-child{width:30px !important;height:30px !important;border-radius:9px !important}' +
+  '.td-kpis > div > span:first-child svg{width:16px;height:16px}' +
+  '.td-kpis > div > div > div:first-child{font-size:20px !important}' +
+  '.td-kpis > div > div > div:nth-child(2){font-size:11.5px !important;line-height:1.3;margin-top:1px !important}' +
+  // Event summary: date tile beside the name + venue, everything else full width under them.
+  '.td-evsum{display:grid !important;grid-template-columns:58px minmax(0,1fr);column-gap:12px !important;row-gap:4px !important;align-items:center !important;padding:14px !important;border-radius:18px !important}' +
+  '.td-evsum > div:first-child{grid-row:span 2;width:58px !important;border-radius:11px !important;align-self:start}' +
+  '.td-evsum > div:first-child > div:nth-child(1){font-size:10px !important;padding:3px 0 !important;letter-spacing:.8px !important}' +
+  '.td-evsum > div:first-child > div:nth-child(2){font-size:22px !important;padding-top:2px !important}' +
+  '.td-evsum > div:first-child > div:nth-child(3){font-size:8.5px !important;padding-bottom:5px !important;letter-spacing:.3px !important}' +
+  '.td-evinfo{display:contents}' +
+  '.td-evname{align-self:end;gap:8px !important}' +
+  '.td-evname > span:first-child{font-size:20px !important;line-height:1.15 !important}' +
+  '.td-evvenue{align-self:start;margin-top:0 !important;font-size:13px !important;gap:6px !important;min-width:0}' +
+  '.td-evvenue svg{width:14px;height:14px;flex-shrink:0}' +
+  '.td-evmeta{grid-column:1 / -1;margin-top:8px !important;gap:8px 12px !important;font-size:13px !important;padding:10px 0 0;border-top:1px solid ' + K.cardWarmLine + '}' +
+  '.td-evmeta svg{width:15px;height:15px}' +
+  '.td-evstats{grid-column:1 / -1;margin-top:8px;padding:10px 0 0 !important;border-left:none !important;border-top:1px solid ' + K.cardWarmLine + ';gap:14px !important;min-height:0 !important;flex-wrap:nowrap !important}' +
+  '.td-evstats > div:first-child{min-width:0 !important}' +
+  '.td-evstats svg{width:18px;height:18px}' +
+  '.td-evveh{padding-left:14px !important;flex-shrink:0}' +
+  // Dispatch Plan / Ready for Transport cards.
+  '.td-card{padding:14px !important;border-radius:18px !important}' +
+  '.td-cardhd{gap:10px;margin-bottom:12px !important}' +
+  '.td-cardhd > span:first-child{gap:9px !important;font-size:11.5px !important;letter-spacing:1px !important}' +
+  '.td-cardhd > span:first-child svg{width:17px;height:17px}' +
+  '.td-addveh{padding:9px 14px !important;font-size:13px !important;gap:6px !important;flex-shrink:0}' +
+  '.td-asgn{padding:12px !important}' +
+  '.td-asgnhd{gap:8px !important}' +
+  '.td-asgnno{width:26px !important;height:26px !important;font-size:12.5px !important}' +
+  '.td-asgntruck{display:none !important}' +
+  '.td-asgnst{padding:4px 9px !important;font-size:11.5px !important}' +
+  '.td-asgnact{gap:6px !important}' +
+  '.td-asgnact > button{font-size:13px !important;padding-left:6px !important;padding-right:6px !important}' +
+  // Ready for Transport: station tiles two per row.
+  '.td-stchips{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:6px !important}' +
+  '.td-sttile{padding:8px 9px !important;column-gap:8px !important;grid-template-columns:28px minmax(0,1fr) !important}' +
+  '.td-sttile > span:first-child{width:28px !important;height:28px !important;font-size:14px !important;border-radius:8px !important}' +
+  '.td-sttile > span:nth-child(2) > span:first-child{font-size:12px !important}' +
+  '.td-readynote{padding:10px 12px !important;font-size:12px !important}' +
+  '.td-sthead{flex-wrap:wrap;row-gap:8px !important}' +
+  '.td-sthead > div:first-child{flex:1 1 auto;min-width:0}' +
+  '.td-sthead > div:first-child > span:nth-child(2){white-space:nowrap}' +
+  '.td-sthead > select{margin-left:0 !important;max-width:none !important;flex:1 1 100%;padding:8px 12px !important;font-size:13px !important}' +
+  // Add / Edit Vehicle: 16px fields so iOS does not zoom into them.
+  '.td-vehform input,.td-vehform select{font-size:16px !important}' +
+  // Fleet on a phone: two cards per row. Each card stacks: icon + status
+  // pill, plate, type, a 2-line note, the route inset, then Edit / Delete
+  // as two equal icon buttons pinned to the bottom (margin-top:auto) so
+  // both cards in a row line their buttons up.
+  '.td-fleethd{gap:8px !important;margin-bottom:12px !important}' +
+  '.td-fleetadd{padding:9px 14px !important;font-size:13px !important;min-height:38px}' +
+  '.td-fleetgrid{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:10px !important}' +
+  '.td-vcard{padding:10px !important;gap:8px !important;border-radius:16px !important;min-width:0}' +
+  '.td-vtop{display:grid !important;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"tile stat" "name name" "type type" "note note";align-items:center;gap:0 !important;row-gap:3px !important}' +
+  '.td-vtop > div,.td-vnamerow{display:contents !important}' +
+  '.td-vtile{grid-area:tile;width:34px !important;height:34px !important;border-radius:10px !important;font-size:17px !important;margin-bottom:4px}' +
+  '.td-vstat{grid-area:stat;justify-self:end;padding:2px 7px !important;font-size:10.5px !important;gap:4px !important;max-width:100%}' +
+  '.td-vname{grid-area:name;font-size:14px !important;letter-spacing:.1px !important}' +
+  '.td-vtype{grid-area:type;margin-top:0 !important}' +
+  '.td-vnote{grid-area:note;font-size:11.5px !important;margin-top:1px !important;line-height:1.35 !important;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}' +
+  '.td-vroute{padding:7px 8px !important;gap:4px !important;font-size:11.5px !important;border-radius:10px !important}' +
+  '.td-vroute > div{gap:6px !important}' +
+  '.td-vdest{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}' +
+  // Actions: a hairline above, then a full-width labelled Edit and a square
+  // neutral Delete (red only on press) -- calmer than two equal slabs.
+  '.td-vact{margin-top:auto !important;gap:6px !important;padding-top:8px;border-top:1px solid ' + K.cardWarmLine + '}' +
+  '.td-vact > button{height:40px;padding:0 !important;justify-content:center;border-radius:10px !important}' +
+  '.td-vact > .td-vedit{flex:1 1 auto;gap:6px !important;font-size:13px !important}' +
+  '.td-vact > .td-del{flex:0 0 40px;width:40px}' +
+  '.td-vact > button:active{transform:scale(.97)}' +
+  '.td-vact > .td-del:active{background:' + K.danger + ' !important;border-color:' + K.danger + ' !important;color:#FFFFFF !important}' +
+  '}';
+
+// Hover / press feedback for Transport. Only on devices that really hover,
+// so a phone tap never leaves a card stuck in its lifted state.
+var TD_HOVER_CSS =
+  '.td-kpi,.td-vcard{transition:transform .18s cubic-bezier(.2,.7,.3,1),box-shadow .18s ease,border-color .18s ease}' +
+  '.td-vtile{transition:transform .2s cubic-bezier(.2,.7,.3,1)}' +
+  '.td-del,.td-press,.td-dish,.td-stcol{transition:background-color .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease,transform .15s ease,filter .15s ease}' +
+  '.td-press:active,.td-dish:active{transform:scale(.97)}' +
+  '.td-card select,.td-vehform select,.td-vehform input{transition:border-color .15s ease,box-shadow .15s ease}' +
+  '.td-vehform input:focus,.td-vehform select:focus,.td-card select:focus{border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + '}' +
+  '.td-fpill{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease,transform .15s ease}' +
+  '.td-fpill:active{transform:scale(.96)}' +
+  '.td-vpick{transition:border-color .15s ease,box-shadow .15s ease}.td-vopt{transition:background-color .12s ease}' +
+  '.td-vpick:focus-visible{outline:none;border-color:' + K.brand + ' !important;box-shadow:0 0 0 3px ' + K.brandBg + ' !important}' +
+  '.td-fpill:focus-visible,.td-del:focus-visible,.td-press:focus-visible,.td-fleetadd:focus-visible{outline:2px solid ' + K.brand + ';outline-offset:2px}' +
+  '@media (hover:hover){' +
+    '.td-kpi:hover,.td-vcard:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(17,28,51,.10) !important;border-color:' + K.brandBorder + ' !important}' +
+    '.td-vcard:hover .td-vtile{transform:scale(1.06)}' +
+    '.td-fpill[aria-pressed="false"]:hover{box-shadow:0 2px 8px rgba(17,28,51,.12);filter:brightness(.97)}' +
+    '.td-del:hover{background:' + K.danger + ' !important;border-color:' + K.danger + ' !important;color:#FFFFFF !important}' +
+    '.td-dish:hover{box-shadow:0 3px 10px rgba(17,28,51,.12);filter:brightness(.97)}' +
+    '.td-stcol:hover{box-shadow:0 3px 10px rgba(17,28,51,.08);filter:brightness(.98)}' +
+    '.td-press:hover{filter:brightness(.94);box-shadow:0 3px 10px rgba(17,28,51,.12)}' +
+    '.td-vpick:not(:disabled):hover{border-color:' + K.brandBorder + ' !important}' +
+    '.td-card select:hover,.td-vehform select:hover,.td-vehform input:hover{border-color:' + K.brandBorder + ' !important}' +
+  '}' +
+  '@media (prefers-reduced-motion:reduce){' +
+    '.td-kpi,.td-vcard,.td-vtile,.td-del,.td-press,.td-dish,.td-stcol,.td-fpill{transition:none !important}' +
+    '.td-kpi:hover,.td-vcard:hover,.td-vcard:hover .td-vtile,.td-press:active,.td-dish:active,.td-fpill:active{transform:none !important}' +
+  '}';
+
+// Fleet tab: tone per vehicle status (the strings getVehicleLocation returns)
+// and per vehicle type. Display only.
+function vehStatusTone(st) {
+  if (st === "En Route") return { fg: "#1B5EAB", bg: "#EAF1FB", bd: "#C9DBF3", dot: "#1B5EAB" };
+  if (st === "At Venue" || st === "Completed") return { fg: K.ok, bg: K.okBg, bd: K.okBorder, dot: K.ok };
+  if (st === "Loaded" || st === "Planning") return { fg: K.warn, bg: K.warnBg, bd: K.warnBorder, dot: K.warn };
+  return { fg: K.hdrMeta, bg: "#F1EFE9", bd: K.cardWarmLine, dot: "#A3A39A" };
+}
+var VEH_TYPE = {
+  dry:   { label: "Dry goods",      icon: "box",       fg: K.brandText, bg: K.brandBg, bd: K.brandBorder },
+  cold:  { label: "Refrigerated",   icon: "snowflake", fg: "#0369A1",   bg: K.infoBg,  bd: K.infoBorder },
+  quick: { label: "Quick delivery", icon: "clock",     fg: K.warn,      bg: K.warnBg,  bd: K.warnBorder },
+};
+
+// Dispatch Plan: which truck fills a slot. Replaces the browser's native
+// <select> (its open list is a plain OS menu that cannot be styled) with a
+// trigger + portalled list: type tile, name, type label, and the same two
+// notes the old option text carried ("in slot N" = disabled, "also on X
+// today" = allowed but confirmed by the caller). Display only: picking a row
+// calls onPick(id) exactly where the select's onChange used to act.
+// options: [{ id, name, icon, type, slot, alsoOn }]
+function VehiclePicker({ value, options, locked, lockedTitle, onPick, T2 }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState(null);
+  const [hi, setHi] = useState(-1);
+  const btnRef = useRef(null);
+  const popRef = useRef(null);
+  const listRef = useRef(null);
+  const cur = options.find(o => o.id === value);
+  const curTy = VEH_TYPE[(cur && cur.type)] || VEH_TYPE.dry;
+  const pickable = i => i >= 0 && i < options.length && !options[i].slot;
+  const coarse = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+  function openList() {
+    if (locked) return;
+    setHi(Math.max(0, options.findIndex(o => o.id === value)));
+    setOpen(true);
+  }
+  function close(refocus) { setOpen(false); if (refocus && btnRef.current) btnRef.current.focus(); }
+  function choose(o) {
+    if (!o || o.slot) return;
+    close(true);
+    if (o.id !== value) onPick(o.id);
+  }
+  function step(dir) {
+    setHi(h => { let i = h; for (let n = 0; n < options.length; n++) { i += dir; if (i < 0 || i >= options.length) return h; if (pickable(i)) return i; } return h; });
+  }
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function place() {
+      if (!btnRef.current) return;
+      const r = btnRef.current.getBoundingClientRect();
+      const w = Math.min(Math.max(r.width, 280), 360, window.innerWidth - 16);
+      const estH = Math.min(options.length * 50 + 64, 420);
+      const below = window.innerHeight - r.bottom > estH || r.top < estH;
+      const next = below ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 };
+      next.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+      next.width = w;
+      next.maxHeight = Math.max(200, (below ? window.innerHeight - r.bottom : r.top) - 18);
+      setPos(next);
+    }
+    place();
+    function onDocDown(e) {
+      if (btnRef.current && btnRef.current.contains(e.target)) return;
+      if (popRef.current && popRef.current.contains(e.target)) return;
+      setOpen(false);
+    }
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("touchstart", onDocDown);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("touchstart", onDocDown);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, options.length]);
+  useEffect(() => { if (open && pos && listRef.current) listRef.current.focus(); }, [open, pos]);
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const el = listRef.current.querySelector('[data-i="' + hi + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  }, [hi, open]);
+
+  function onKey(e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(options[hi]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    else if (e.key === 'Tab') setOpen(false);
+  }
+  const freeCount = options.filter(o => !o.slot && !o.alsoOn && o.id !== value).length;
+
+  return (
+    <div className="td-vpickwrap" style={{flex:"1 1 100%",order:9,minWidth:0}}>
+      <button ref={btnRef} type="button" className="td-vpick" aria-haspopup="listbox" aria-expanded={open}
+        aria-label={T2("Vehicle")+': '+(cur?cur.name:value)} disabled={locked} title={locked?lockedTitle:undefined}
+        onClick={() => { if (open) close(false); else openList(); }}
+        onKeyDown={e => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openList(); } }}
+        style={{width:"100%",display:"flex",alignItems:"center",gap:9,padding:"5px 10px 5px 5px",minHeight:42,boxSizing:"border-box",borderRadius:11,
+          border:`1px solid ${open?K.brand:K.cardWarmLine}`,background:"#FFFFFF",boxShadow:open?`0 0 0 3px ${K.brandBg}`:"none",
+          cursor:locked?"not-allowed":"pointer",opacity:locked?0.75:1,fontFamily:K.fontBody,textAlign:"left"}}>
+        <span aria-hidden="true" style={{width:30,height:30,borderRadius:8,flexShrink:0,background:curTy.bg,border:`1px solid ${curTy.bd}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,lineHeight:1}}>{(cur&&cur.icon)||"🚛"}</span>
+        <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.15}}>
+          <span style={{fontSize:14,fontWeight:700,color:K.hdrTitle,letterSpacing:.3,fontVariantNumeric:"tabular-nums",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{cur?cur.name:value}</span>
+          <span style={{fontSize:11,fontWeight:600,color:curTy.fg,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2(curTy.label)}</span>
+        </span>
+        <span aria-hidden="true" style={{display:"flex",flexShrink:0,color:locked?K.textFaint:K.hdrMeta,transform:open?"rotate(180deg)":"none",transition:"transform .15s"}}>
+          <Icon name={locked?"lock":"chevronD"} size={14} strokeWidth={2}/>
+        </span>
+      </button>
+      {open && pos && createPortal(
+        <div ref={popRef} onKeyDown={onKey} className="td-vpop"
+          style={{position:"fixed",zIndex:9500,top:pos.top,bottom:pos.bottom,left:pos.left,width:pos.width,maxHeight:pos.maxHeight,display:"flex",flexDirection:"column",
+            background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,borderRadius:14,boxShadow:K.shadowLift,boxSizing:"border-box",fontFamily:K.fontBody,overflow:"hidden"}}>
+          <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8,padding:"11px 14px 9px",borderBottom:`1px solid ${K.cardWarmLine}`}}>
+            <span style={{fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",color:K.hdrMeta}}>{T2("Choose vehicle")}</span>
+            <span style={{fontSize:11.5,fontWeight:600,color:K.ok}}>{freeCount} {T2("free")}</span>
+          </div>
+          <div ref={listRef} role="listbox" tabIndex={-1} aria-label={T2("Choose vehicle")}
+            style={{overflowY:"auto",outline:"none",overscrollBehavior:"contain",padding:6}}>
+            {options.map((o,i) => {
+              const sel = o.id === value;
+              const ty = VEH_TYPE[o.type] || VEH_TYPE.dry;
+              const isHi = i === hi && !o.slot;
+              return (
+                <div key={o.id} role="option" aria-selected={sel} aria-disabled={!!o.slot} data-i={i} className="td-vopt"
+                  onMouseEnter={() => { if (!o.slot) setHi(i); }}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => choose(o)}
+                  title={o.slot ? T2("Already in slot")+' '+o.slot : undefined}
+                  style={{display:"flex",alignItems:"center",gap:10,minHeight:coarse?52:46,boxSizing:"border-box",padding:"6px 8px",borderRadius:10,
+                    cursor:o.slot?"not-allowed":"pointer",opacity:o.slot?0.55:1,
+                    background:sel?K.brandBg:(isHi?"#F6F4EE":"transparent"),boxShadow:sel?`inset 0 0 0 1px ${K.brandBorder}`:"none"}}>
+                  <span aria-hidden="true" style={{width:32,height:32,borderRadius:9,flexShrink:0,background:ty.bg,border:`1px solid ${ty.bd}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:17,lineHeight:1,filter:o.slot?"grayscale(1)":"none"}}>{o.icon||"🚛"}</span>
+                  <span style={{flex:1,minWidth:0,display:"flex",flexDirection:"column",lineHeight:1.2}}>
+                    <span style={{fontSize:14,fontWeight:sel?800:700,color:sel?K.brandText:K.hdrTitle,letterSpacing:.3,fontVariantNumeric:"tabular-nums",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{o.name}</span>
+                    {o.alsoOn
+                      ? <span style={{display:"flex",alignItems:"center",gap:4,fontSize:11.5,fontWeight:600,color:K.warn,marginTop:2,minWidth:0}}>
+                          <Icon name="alert" size={11} strokeWidth={2.2}/><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2("also on")} {o.alsoOn} {T2("today")}</span>
+                        </span>
+                      : <span style={{fontSize:11.5,fontWeight:500,color:K.hdrMeta,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2(ty.label)}</span>}
+                  </span>
+                  {o.slot
+                    ? <span style={{display:"inline-flex",alignItems:"center",gap:4,flexShrink:0,padding:"3px 8px",borderRadius:999,background:"#F1EFE9",border:`1px solid ${K.cardWarmLine}`,fontSize:11,fontWeight:700,color:K.hdrMeta}}><Icon name="lock" size={10} strokeWidth={2.2}/>{T2("in slot")} {o.slot}</span>
+                    : sel
+                      ? <span style={{display:"flex",flexShrink:0,color:K.brand}}><Icon name="tick" size={17} strokeWidth={2.4}/></span>
+                      : o.alsoOn
+                        ? <span style={{flexShrink:0,padding:"3px 8px",borderRadius:999,background:K.warnBg,border:`1px solid ${K.warnBorder}`,fontSize:11,fontWeight:700,color:K.warn}}>{T2("Busy")}</span>
+                        : <span style={{flexShrink:0,padding:"3px 8px",borderRadius:999,background:K.okBg,border:`1px solid ${K.okBorder}`,fontSize:11,fontWeight:700,color:K.ok}}>{T2("Free")}</span>}
+                </div>
+              );
+            })}
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
   );
 }
 
@@ -151,6 +436,13 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
       dispatchedAt: r.dispatched_at || undefined, arrivedAt: r.arrived_at || undefined, unloadedAt: r.unloaded_at || undefined };
   }
   const [dispatchRows, setDispatchRows] = useState([]);
+  // One in-app dialog for the whole screen (replaces the browser's native
+  // alert()/confirm() popups). `dlg` holds the KModal props; null = closed.
+  // A plain message has no onConfirm, so KModal shows a single OK button.
+  const [dlg, setDlg] = useState(null);
+  function tellUser(title, body, toneName){
+    setDlg({ tone: toneName||'danger', icon: toneName==='warn'?'lock':'alert', title, body });
+  }
   // Per-row write queue: without this, firing several patchAsgn calls for the
   // SAME row close together (the debounced driver-name commit landing right
   // after a status change, say) could have their writes actually reach
@@ -197,7 +489,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
         if(prevRow) return p.map(r=>r.id===id?prevRow:r);
         return p.filter(r=>r.id!==id);
       });
-      alert('Could not save dispatch update: '+(e.message||e)+'. Reverting.');
+      tellUser(T2('Could not save dispatch update'), String(e.message||e)+'. '+T2('Reverting.'));
     });
   }
   // A truck is LOCKED -- it can no longer be deleted or swapped out -- once its
@@ -214,7 +506,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
   }
   function removeAsgn(evId, vehicleId){
     if(asgnLocked(evId, vehicleId)){
-      alert(T2('This truck has a driver and is already loaded, so it cannot be deleted.'));
+      tellUser(T2('Truck is locked'), T2('This truck has a driver and is already loaded, so it cannot be deleted.'), 'warn');
       return;
     }
     const ev = safeEvs.find(e=>e.id===evId);
@@ -236,7 +528,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
     dbDelete('transport_dispatch_assignments', 'id', id).catch(e=>{
       console.error('[Transport] dispatch delete failed:',e);
       if(prevRow) setDispatchRows(p=>p.some(r=>r.id===id)?p:[...p, prevRow]);
-      alert('Could not remove vehicle assignment: '+(e.message||e)+'. Restoring.');
+      tellUser(T2('Could not remove vehicle assignment'), String(e.message||e)+'. '+T2('Restoring.'));
     });
   }
 
@@ -306,6 +598,9 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
   const [editVehId,   setEditVehId]   = useState(null);
   const [vehForm,     setVehForm]     = useState({id:"",name:"",icon:"🚛",type:"dry",note:"",base_location:"AP Kitchen"});
   const [delVehId,    setDelVehId]    = useState(null);
+  // Fleet tab: tap a status pill ("2 Planning") to show only those vehicles.
+  // Display filter only — nothing is written anywhere. null = show all.
+  const [fleetFilter, setFleetFilter] = useState(null);
   const [challanFor,  setChallanFor]  = useState(null); // {evId, vehicleId}
 
   // Items currently tagged to this vehicle for this event that have been
@@ -351,7 +646,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
     // that, so this now just refuses instead of "adding" by damaging an
     // existing slot — the button itself is also disabled for the same
     // reason (see hasSpare below).
-    if(!freeFleet.length){ alert(T2('Every fleet vehicle is already assigned to this event — remove one, or add a vehicle in Fleet.')); return; }
+    if(!freeFleet.length){ tellUser(T2('No spare vehicle'), T2('Every fleet vehicle is already assigned to this event — remove one, or add a vehicle in Fleet.'), 'warn'); return; }
     // Prefer a vehicle that isn't already out on a different event today;
     // only offer to double-book one — with an explicit confirm naming the
     // other event — when every remaining vehicle is already committed
@@ -360,9 +655,26 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
     // that identical vehicle with no way to reach any other one. Try each
     // remaining free vehicle in turn instead of stopping at the first.
     const free = freeFleet.find(v=>!vehicleBusyElsewhereToday(v.id, evId, ev?.date));
-    const spare = free || freeFleet.find(v=>confirm(v.name+' '+T2('is also assigned to')+' "'+vehicleBusyElsewhereToday(v.id, evId, ev?.date)+'" '+T2('today — assign it here as well?')));
-    if(!spare) return;
-    patchAsgn(evId, spare.id, { driver:"", dispatch_time:calcDispatch(ev?.time||""), status:"Planning" });
+    const assign = spare => patchAsgn(evId, spare.id, { driver:"", dispatch_time:calcDispatch(ev?.time||""), status:"Planning" });
+    if(free){ assign(free); return; }
+    // Same order as the old confirm() loop: ask about each busy vehicle in
+    // turn; "No" moves on to the next one, and after the last one nothing
+    // is added.
+    const offer = i => {
+      if(i>=freeFleet.length){ setDlg(null); return; }
+      const v = freeFleet[i];
+      const last = i===freeFleet.length-1;
+      setDlg({
+        tone:'warn', icon:'truck',
+        title: v.name+' '+T2('is busy today'),
+        body: v.name+' '+T2('is also assigned to')+' "'+vehicleBusyElsewhereToday(v.id, evId, ev?.date)+'" '+T2('today — assign it here as well?'),
+        confirmLabel: T2('Assign here'),
+        cancelLabel: last ? T2('Cancel') : T2('Next vehicle'),
+        onConfirm: ()=>{ setDlg(null); assign(v); },
+        onClose: ()=>offer(i+1),
+      });
+    };
+    offer(0);
   }
 
   // ── Dispatch status flow: Planning → Loaded → Dispatched → At Venue → Unloaded ──
@@ -440,7 +752,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
         if (prevVeh) return p.map(v => v.id === vid ? prevVeh : v);
         return p.filter(v => v.id !== vid);
       });
-      alert('Could not save vehicle: ' + (e.message||e) + '. Please try again.');
+      tellUser(T2('Could not save vehicle'), String(e.message||e) + '. ' + T2('Please try again.'));
     });
   }
   function deleteVehicle(vid) {
@@ -449,7 +761,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
     dbDelete("vehicles", "id", vid).catch(e => {
       console.error("vehicle delete:", e);
       if (prevVeh) setFleetList(p => p.some(v=>v.id===vid)?p:[...p, prevVeh]);
-      alert('Could not delete vehicle: ' + (e.message||e) + '. Restoring.');
+      tellUser(T2('Could not delete vehicle'), String(e.message||e) + '. ' + T2('Restoring.'));
     });
     setDelVehId(null);
   }
@@ -473,10 +785,19 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
   );
   const todayEvsAll = safeEvs.filter(e=>e.date===TODAY);
   const todayDishTotal = todayEvsAll.reduce((n,ev)=>n+menuArr(ev).filter(d=>!isExcludedFromKitchenTracking(d, ev)).length,0);
+  // If the filtered status no longer has any vehicle (e.g. a realtime update
+  // moved the last Planning truck to Loaded), fall back to showing all so
+  // the grid never goes blank with no visible way out.
+  const fleetFilterOn = !!fleetFilter && fleetList.some(v=>getVehicleLocation(v.id).status===fleetFilter);
   const todayVehTotal = todayEvsAll.reduce((n,ev)=>n+((dispatches.find(d=>d.evId===ev.id)||{assignments:[]}).assignments.length),0);
 
   return (
     <div style={{fontFamily:K.fontBody}}>
+      <style>{TD_PHONE_CSS+TD_HOVER_CSS}</style>
+      <KModal open={!!dlg} toneName={dlg&&dlg.tone} icon={dlg&&dlg.icon} title={dlg&&dlg.title} body={dlg&&dlg.body}
+        confirmLabel={dlg&&dlg.confirmLabel} confirmIcon={dlg&&dlg.confirmIcon}
+        cancelLabel={(dlg&&dlg.cancelLabel)||T2("Cancel")}
+        onConfirm={dlg&&dlg.onConfirm} onClose={(dlg&&dlg.onClose)||(()=>setDlg(null))} width={440}/>
       {/* ── ODC MENU NOT CONFIRMED WARNING ── */}
       {(()=>{
         const odcUnconfirmed = safeEvs.filter(ev=>ev.venue==="Outdoor Catering (ODC)"&&!ev.odc_menu_confirmed&&(ev.date===TODAY||ev.date===TOMORROW));
@@ -497,9 +818,9 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
       })()}
 
       {/* ── Tabs ── */}
-      <div style={{display:"flex",gap:10,marginBottom:16,paddingBottom:14,borderBottom:`1px solid ${K.cardWarmLine}`}}>
+      <div className="td-tabs" style={{display:"flex",gap:10,marginBottom:16,paddingBottom:14,borderBottom:`1px solid ${K.cardWarmLine}`}}>
         {[{v:"todayplan",l:T2("Today's Plan"),i:"calendarDays"},{v:"fleet",l:T2("Fleet"),i:"truck"}].filter(t=>transportTabVisible(t.v)).map(t=>{const on=activeTab===t.v;return(
-          <button key={t.v} onClick={()=>setActiveTab(t.v)} className={on?undefined:"kh-calnav"}
+          <button key={t.v} onClick={()=>setActiveTab(t.v)} className={on?"is-on":"kh-calnav"} aria-pressed={on}
             style={{display:"inline-flex",alignItems:"center",gap:10,padding:"11px 30px",borderRadius:12,fontSize:14,fontWeight:on?700:600,cursor:"pointer",fontFamily:K.fontBody,
               background:on?K.brand:K.cardWarm,color:on?"#FFFFFF":K.hdrTitle,border:`1px solid ${on?K.brand:K.cardWarmLine}`,boxShadow:K.shadowCard}}>
             <Icon name={t.i} size={17} strokeWidth={1.9}/>{t.l}
@@ -629,22 +950,22 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
           return (
             <div key={ev.id} style={{marginBottom:22}}>
               {/* ── Event summary ── */}
-              <div style={{...cardS,display:"flex",alignItems:"center",gap:24,flexWrap:"wrap",padding:"16px 22px",marginBottom:14,borderLeft:`4px solid ${K.gold}`}}>
+              <div className="td-evsum" style={{...cardS,display:"flex",alignItems:"center",gap:24,flexWrap:"wrap",padding:"16px 22px",marginBottom:14,borderLeft:`4px solid ${K.gold}`}}>
                 <div style={{width:84,flexShrink:0,borderRadius:12,overflow:"hidden",textAlign:"center",background:"#FBF6EC",border:`1px solid ${K.goldSoft}`,boxShadow:K.shadowCard}}>
                   <div style={{background:"#B98A3E",color:"#FFFFFF",fontSize:12,fontWeight:700,letterSpacing:1,padding:"5px 0"}}>{monShort}</div>
                   <div style={{...type.pageTitle,fontSize:30,fontWeight:700,color:K.hdrTitle,lineHeight:1.2,paddingTop:4}}>{ed||""}</div>
                   <div style={{fontSize:11,fontWeight:700,color:K.hdrMeta,letterSpacing:.6,paddingBottom:8}}>{dayCap}</div>
                 </div>
-                <div style={{flex:"1 1 340px",minWidth:0}}>
-                  <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+                <div className="td-evinfo" style={{flex:"1 1 340px",minWidth:0}}>
+                  <div className="td-evname" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
                     <span style={{...type.pageTitle,fontSize:28,fontWeight:700,color:K.hdrTitle,lineHeight:1.15}}>{ev.guest}</span>
                     {isLms&&<span style={{padding:"3px 10px",borderRadius:7,background:"#E6EEFB",color:"#1B5EAB",fontSize:12,fontWeight:700}}>LMS</span>}
                   </div>
-                  <div style={{display:"flex",alignItems:"center",gap:8,marginTop:6,fontSize:14,color:K.textBody}}>
+                  <div className="td-evvenue" style={{display:"flex",alignItems:"center",gap:8,marginTop:6,fontSize:14,color:K.textBody}}>
                     <Icon name="building" size={16} strokeWidth={1.8}/>
                     {ev.venue==="Outdoor Catering (ODC)"&&ev.odc_location?<span><b style={{color:C.purple}}>{ev.odc_location}</b>{ev.odc_address?" · "+ev.odc_address:""}</span>:ev.venue}
                   </div>
-                  <div style={{display:"flex",alignItems:"center",gap:18,marginTop:10,flexWrap:"wrap",fontSize:14,color:K.hdrTitle}}>
+                  <div className="td-evmeta" style={{display:"flex",alignItems:"center",gap:18,marginTop:10,flexWrap:"wrap",fontSize:14,color:K.hdrTitle}}>
                     <span style={{display:"inline-flex",alignItems:"center",gap:8}}><Icon name="clock" size={17} strokeWidth={1.8}/><b>{ev.time||"TBD"}</b></span>
                     {divider}
                     <span style={{display:"inline-flex",alignItems:"center",gap:8}}>
@@ -655,7 +976,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                     <span style={{display:"inline-flex",alignItems:"center",gap:8}}><Icon name="plate" size={17} strokeWidth={1.8}/><b>{describeEventMenu(ev)}</b></span>
                   </div>
                 </div>
-                <div style={{flex:"1 1 260px",display:"flex",alignItems:"center",flexWrap:"wrap",gap:26,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`,minHeight:64}}>
+                <div className="td-evstats" style={{flex:"1 1 260px",display:"flex",alignItems:"center",flexWrap:"wrap",gap:26,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`,minHeight:64}}>
                   <div style={{flex:1,minWidth:150}}>
                     <div style={{display:"flex",alignItems:"center",gap:10}}>
                       <span style={{color:"#B98A3E",display:"flex"}}><Icon name="utensils" size={22} strokeWidth={1.8}/></span>
@@ -665,10 +986,10 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                       </div>
                     </div>
                     <div style={{height:7,borderRadius:99,background:"#E9E6DE",marginTop:8,overflow:"hidden"}}>
-                      <div style={{height:"100%",width:readyPct+"%",borderRadius:99,background:readyPct===100?K.ok:K.brand,transition:"width .4s"}}/>
+                      <div style={{height:"100%",width:Math.min(100,readyPct)+"%",borderRadius:99,background:readyPct===100?K.ok:K.brand,transition:"width .4s"}}/>
                     </div>
                   </div>
-                  <div style={{display:"flex",alignItems:"center",gap:10,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`}}>
+                  <div className="td-evveh" style={{display:"flex",alignItems:"center",gap:10,paddingLeft:24,borderLeft:`1px solid ${K.cardWarmLine}`}}>
                     <span style={{color:"#B98A3E",display:"flex"}}><Icon name="truck" size={22} strokeWidth={1.8}/></span>
                     <div>
                       <div style={{fontSize:11,fontWeight:700,color:K.hdrMeta,textTransform:"uppercase",letterSpacing:.6}}>{T2("Vehicles")}</div>
@@ -682,7 +1003,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   itself is tracked on the dish chips below; a tile is the
                   truck's own status (Planning → Loaded → Dispatched → At Venue
                   → Unloaded). ── */}
-              <div style={{...cardS,padding:"16px 18px",marginBottom:14}}>
+              <div className="td-card" style={{...cardS,padding:"16px 18px",marginBottom:14}}>
                 {(()=>{
                   // From dispatchRows, not dispatch.assignments — see addVehicle's
                   // own comment: assignments excludes a tombstoned ('Removed')
@@ -692,9 +1013,9 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   const usedVehIds = new Set(dispatchRows.filter(r=>r.event_id===ev.id).map(r=>r.vehicle_id));
                   const hasSpareVeh = fleetList.some(v=>!usedVehIds.has(v.id));
                   return (
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <div className="td-cardhd" style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
                   <span style={{display:"inline-flex",alignItems:"center",gap:12,...eyebrow}}><Icon name="truck" size={20} strokeWidth={1.8}/>{T2("Dispatch Plan")}</span>
-                  <button onClick={()=>addVehicle(ev.id)} disabled={!hasSpareVeh} className={hasSpareVeh?"kh-hovercard":undefined}
+                  <button className={"td-addveh"+(hasSpareVeh?" kh-hovercard":"")} onClick={()=>addVehicle(ev.id)} disabled={!hasSpareVeh}
                     title={hasSpareVeh?undefined:T2('Every fleet vehicle is already assigned to this event — remove one, or add a vehicle in Fleet')}
                     style={{display:"inline-flex",alignItems:"center",gap:8,padding:"10px 20px",borderRadius:12,border:"none",fontSize:14,fontWeight:700,fontFamily:K.fontBody,
                       cursor:hasSpareVeh?"pointer":"not-allowed",background:hasSpareVeh?K.brand:"#E9E6DE",color:hasSpareVeh?"#FFFFFF":K.textFaint,boxShadow:hasSpareVeh?K.shadowCard:"none"}}>
@@ -706,10 +1027,10 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                 {/* 380px was wider than a phone's own content area, so a
                     single assignment card never had room to lay out at all
                     there — just overflowed sideways instead of wrapping to
-                    its own row. 280px still fits every field at a readable
+                    its own row. min(100%, 320px): 320 gives the side-by-side next-step + Challan buttons room on laptop; 100% caps it to the phone width. Still fits every field at a readable
                     width and is narrow enough that one card alone fits on
                     phone. */}
-                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(280px, 1fr))",gap:16,maxWidth:dispatch.assignments.length<3?900:"none"}}>
+                <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(min(100%, 320px), 1fr))",gap:16,maxWidth:dispatch.assignments.length<3?900:"none"}}>
                   {dispatch.assignments.map((asgn,ai)=>{
                     const loc=getVehicleLocation(asgn.vehicleId);
                     const loadedCount=loadedRowsFor(ev.id,asgn.vehicleId).length;
@@ -735,70 +1056,109 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                     const busyOtherEvent = {};
                     fleetList.forEach(fv=>{ if(!takenElsewhere[fv.id]){ const other=vehicleBusyElsewhereToday(fv.id, ev.id, ev.date); if(other) busyOtherEvent[fv.id]=other; } });
                     return (
-                      <div key={asgn.vehicleId} style={{borderRadius:14,background:"#FBFAF6",border:`1px solid ${K.cardWarmLine}`,padding:"14px 14px 12px"}}>
-                        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:12}}>
-                          <span style={{width:32,height:32,borderRadius:"50%",flexShrink:0,background:"#EEF0EA",color:K.hdrTitle,fontSize:13.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center"}}>{ai+1}</span>
-                          <span style={{color:K.hdrTitle,display:"flex"}}><Icon name="truck" size={20} strokeWidth={1.8}/></span>
-                          <select value={asgn.vehicleId} onChange={e=>{
-                            const newVid = e.target.value;
+                      <div key={asgn.vehicleId} className="td-asgn" style={{borderRadius:16,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,boxShadow:"0 1px 2px rgba(17,28,51,.04), 0 4px 14px rgba(17,28,51,.05)",padding:"14px",display:"flex",flexDirection:"column",gap:12}}>
+                        <div className="td-asgnhd" style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:10,rowGap:10}}>
+                          <span className="td-asgnno" style={{width:30,height:30,borderRadius:"50%",flexShrink:0,background:K.brand,color:"#FFFFFF",fontSize:13,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",fontVariantNumeric:"tabular-nums"}}>{ai+1}</span>
+                          <span className="td-asgntruck" style={{color:K.hdrMeta,display:"flex"}}><Icon name="truck" size={18} strokeWidth={1.8}/></span>
+                          <span className="td-asgnlbl" style={{flex:1,minWidth:0,fontSize:11,fontWeight:700,letterSpacing:1,textTransform:"uppercase",color:K.hdrMeta}}>{T2("Vehicle")}</span>
+                          {/* Custom picker (was a native <select>). onPick is the old
+                              onChange body unchanged, minus the e.target.value snap-backs a
+                              custom list doesn't need (it never shows an unconfirmed pick). */}
+                          <VehiclePicker value={asgn.vehicleId} locked={locked} T2={T2}
+                            lockedTitle={T2('Locked — driver is filled and the truck is loaded')}
+                            options={(fleetList.some(fv=>fv.id===asgn.vehicleId)?[]:[{id:asgn.vehicleId,name:asgn.vehicleId}])
+                              .concat(fleetList.map(fv=>({id:fv.id,name:fv.name,icon:fv.icon,type:fv.type,slot:takenElsewhere[fv.id]||0,alsoOn:busyOtherEvent[fv.id]||null})))}
+                            onPick={newVid=>{
                             if(newVid===asgn.vehicleId) return;
-                            // This is a controlled <select> — the browser already shows
-                            // newVid in the DOM the instant the user picks it, before
-                            // this handler runs. Bailing out below with no state change
-                            // left the dropdown visually showing the unconfirmed/rejected
-                            // vehicle until some unrelated re-render happened to correct
-                            // it. Snap it back to the real value on every early return.
-                            if(takenElsewhere[newVid]){ e.target.value=asgn.vehicleId; return; } // stale option list (e.g. a realtime update just assigned it) — ignore
-                            if(busyOtherEvent[newVid] && !confirm(T2('This vehicle is also assigned to')+' "'+busyOtherEvent[newVid]+'" '+T2('today — assign it here as well?'))){ e.target.value=asgn.vehicleId; return; }
+                            if(takenElsewhere[newVid]) return; // stale option list (e.g. a realtime update just assigned it) — ignore
                             // Swapping which truck fills this slot is a new assignment
                             // identity (vehicleId is the DB key) — carry over the plan
                             // (driver/time) but reset physical status, since the new
                             // truck hasn't actually been loaded yet.
-                            removeAsgn(ev.id, asgn.vehicleId);
-                            patchAsgn(ev.id, newVid, { driver:asgn.driver, dispatch_time:asgn.dispatchTime, status:"Planning" });
-                          }} disabled={locked} title={locked?T2('Locked — driver is filled and the truck is loaded'):undefined}
-                            style={{...inp,flex:1,minWidth:0,width:"auto",fontWeight:600,padding:"8px 10px",...(locked?{opacity:0.7,cursor:"not-allowed"}:null)}}>
-                            {fleetList.some(fv=>fv.id===asgn.vehicleId) ? null : <option value={asgn.vehicleId}>{asgn.vehicleId}</option>}
-                            {fleetList.map(fv=><option key={fv.id} value={fv.id} disabled={!!takenElsewhere[fv.id]}>{fv.name}{takenElsewhere[fv.id]?(' — '+T2('in slot')+' '+takenElsewhere[fv.id]):(busyOtherEvent[fv.id]?(' — '+T2('also on')+' '+busyOtherEvent[fv.id]+' '+T2('today')):'')}</option>)}
-                          </select>
-                          <span style={{padding:"7px 16px",borderRadius:8,fontSize:12.5,fontWeight:600,whiteSpace:"nowrap",
-                            background:done?K.okBg:asgn.status==="Loaded"?K.warnBg:"#E7EEE5",color:done?K.ok:asgn.status==="Loaded"?K.warn:K.brandText}}>{T2(asgn.status)}</span>
-                          <button onClick={()=>{ if(!locked) removeAsgn(ev.id, asgn.vehicleId); }} disabled={locked}
+                            const doSwap = ()=>{
+                              removeAsgn(ev.id, asgn.vehicleId);
+                              patchAsgn(ev.id, newVid, { driver:asgn.driver, dispatch_time:asgn.dispatchTime, status:"Planning" });
+                            };
+                            if(busyOtherEvent[newVid]){
+                              const nv = fleetList.find(v=>v.id===newVid);
+                              setDlg({
+                                tone:'warn', icon:'truck',
+                                title: (nv?nv.name:newVid)+' '+T2('is busy today'),
+                                body: T2('This vehicle is also assigned to')+' "'+busyOtherEvent[newVid]+'" '+T2('today — assign it here as well?'),
+                                confirmLabel: T2('Assign here'),
+                                onConfirm: ()=>{ setDlg(null); doSwap(); },
+                              });
+                              return;
+                            }
+                            doSwap();
+                          }}/>
+                          <span className="td-asgnst" style={{display:"inline-flex",alignItems:"center",gap:6,padding:"5px 11px",borderRadius:999,fontSize:12,fontWeight:700,whiteSpace:"nowrap",
+                            background:done?K.okBg:asgn.status==="Loaded"?K.warnBg:"#E7EEE5",color:done?K.ok:asgn.status==="Loaded"?K.warn:K.brandText,
+                            border:`1px solid ${done?K.okBorder:asgn.status==="Loaded"?K.warnBorder:K.brandBorder}`}}>
+                            <span aria-hidden="true" style={{width:6,height:6,borderRadius:99,background:"currentColor"}}/>{T2(asgn.status)}</span>
+                          <button onClick={()=>{ if(!locked) removeAsgn(ev.id, asgn.vehicleId); }} disabled={locked} className={locked?undefined:"td-del"}
                             title={locked?T2("Locked — driver is filled and the truck is loaded, so it cannot be deleted"):T2("Remove")}
-                            style={{width:30,height:30,borderRadius:8,flexShrink:0,background:locked?"#EFEDE6":"#FBEDEA",border:"none",color:locked?K.textFaint:K.danger,cursor:locked?"not-allowed":"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>
+                            style={{width:32,height:32,borderRadius:9,flexShrink:0,background:locked?"#EFEDE6":"#FBEDEA",border:"none",color:locked?K.textFaint:K.danger,cursor:locked?"not-allowed":"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}>
                             <Icon name={locked?"lock":"close"} size={14} strokeWidth={2.2}/>
                           </button>
                         </div>
-                        <div style={{display:"grid",gridTemplateColumns:"1.4fr 1fr",gap:10,marginBottom:10}}>
-                          <label><span style={lbl}>{T2("Driver")}</span>
+                        {/* Journey: Planning → Loaded → Dispatched → At Venue → Unloaded.
+                            Display only — reads asgn.status, the buttons below still move it. */}
+                        {(()=>{
+                          const STEPS=["Loaded","Dispatched","At Venue","Unloaded"];
+                          const reached={"Planning":0,"Loaded":1,"Dispatched":2,"At Venue":3,"Unloaded":4}[asgn.status]||0;
+                          return (
+                            <div className="td-asgnsteps" role="img" aria-label={T2("Status")+': '+T2(asgn.status)} style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:4}}>
+                              {STEPS.map((stp,si)=>{
+                                const on=si<reached, nowNext=si===reached;
+                                return (
+                                  <div key={stp} style={{minWidth:0}}>
+                                    <div style={{height:4,borderRadius:99,background:on?(reached===4?K.ok:K.brand):nowNext?K.brandBorder:"#ECE9E1"}}/>
+                                    <div style={{marginTop:5,fontSize:10.5,fontWeight:on||nowNext?700:500,color:on?K.hdrTitle:nowNext?K.brandText:K.textFaint,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2(stp)}</div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
+                        <div className="td-asgnflds" style={{display:"grid",gridTemplateColumns:"1.4fr 1fr",gap:10}}>
+                          <label style={{minWidth:0}}><span style={{...lbl,display:"flex",alignItems:"center",gap:5,whiteSpace:"nowrap",overflow:"hidden"}}><Icon name="contact" size={13} strokeWidth={1.9}/>{T2("Driver")}</span>
                             <DraftInput value={asgn.driver} placeholder={T2("Driver")} onCommit={v=>{
                               updAsgn(ev.id, asgn.vehicleId, "driver", v);
                             }} style={inp}/></label>
-                          <label><span style={lbl}>{T2("Departure time")}</span>
+                          <label style={{minWidth:0}}><span style={{...lbl,display:"flex",alignItems:"center",gap:5,whiteSpace:"nowrap",overflow:"hidden"}}><Icon name="clock" size={13} strokeWidth={1.9}/>{T2("Departure time")}</span>
                             <input type="time" value={asgn.dispatchTime} onChange={e=>{updAsgn(ev.id,asgn.vehicleId,"dispatchTime",e.target.value);}} style={inp}/></label>
                         </div>
-                        <div title={loc.at+(loc.dest?" → "+loc.dest:"")}
-                          style={{display:"flex",alignItems:"center",gap:10,padding:"7px 10px",borderRadius:9,background:"#F1EFE9",fontSize:12.5,color:K.textBody,marginBottom:10,overflow:"hidden",whiteSpace:"nowrap"}}>
-                          <span style={{color:K.hdrMeta}}>{T2("Route")}</span>
-                          <span style={{color:"#B98A3E",display:"flex"}}><Icon name="building" size={14} strokeWidth={1.9}/></span>
-                          <span>{loc.at}</span>
-                          {loc.dest&&<><span style={{color:K.hdrTitle,fontWeight:700}}>→</span><span style={{overflow:"hidden",textOverflow:"ellipsis"}}>{loc.dest}</span></>}
+                        <div className="td-asgnroute" title={loc.at+(loc.dest?" → "+loc.dest:"")}
+                          style={{display:"flex",alignItems:"center",gap:8,padding:"8px 10px",borderRadius:10,background:"#F6F4EE",border:`1px solid ${K.cardWarmLine}`,fontSize:12.5,color:K.textBody,overflow:"hidden",whiteSpace:"nowrap"}}>
+                          <span style={{fontSize:10.5,fontWeight:700,letterSpacing:.8,textTransform:"uppercase",color:K.hdrMeta,flexShrink:0}}>{T2("Route")}</span>
+                          <span style={{color:"#B98A3E",display:"flex",flexShrink:0}}><Icon name="building" size={14} strokeWidth={1.9}/></span>
+                          <span style={{flexShrink:0,fontWeight:600}}>{loc.at}</span>
+                          {loc.dest&&<><span style={{color:K.hdrMeta,display:"flex",flexShrink:0}}><Icon name="chevronR" size={13} strokeWidth={2.2}/></span><span style={{overflow:"hidden",textOverflow:"ellipsis",fontWeight:700,color:K.hdrTitle}}>{loc.dest}</span></>}
                         </div>
-                        {label&&(
-                          <button disabled={!can} onClick={()=>advanceStatus(ev.id,asgn)} className={can?"kh-hovercard":undefined}
-                            style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:10,padding:"11px",borderRadius:10,fontSize:14,fontWeight:700,border:"none",marginBottom:8,
-                              cursor:can?"pointer":"not-allowed",background:can?K.brand:"#E9E6DE",color:can?"#FFFFFF":K.textFaint,fontFamily:K.fontBody}}>
-                            <Icon name={asgn.status==="Planning"?"box":asgn.status==="Loaded"?"truck":asgn.status==="Dispatched"?"building":"check"} size={17} strokeWidth={1.9}/>
-                            {label.replace(/^\S+\s/,"")}
+                        {!can&&asgn.status==="Loaded"&&!asgn.driver&&<div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:K.warn,fontWeight:600,padding:"7px 10px",borderRadius:9,background:K.warnBg,border:`1px solid ${K.warnBorder}`}}><Icon name="alert" size={13} strokeWidth={2.2}/>{T2("Assign a driver first")}</div>}
+                        {/* Next-step button and Challan share one row: two separate buttons. */}
+                        <div className="td-asgnact" style={{display:"grid",gridTemplateColumns:"minmax(0,1.45fr) minmax(0,1fr)",gap:8}}>
+                          {label ? (
+                            <button disabled={!can} onClick={()=>advanceStatus(ev.id,asgn)} className={can?"kh-hovercard td-press":undefined}
+                              style={{minWidth:0,minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"10px 10px",borderRadius:11,fontSize:13.5,fontWeight:700,border:"none",
+                                cursor:can?"pointer":"not-allowed",background:can?K.brand:"#E9E6DE",color:can?"#FFFFFF":K.textFaint,fontFamily:K.fontBody,boxShadow:can?"0 2px 8px rgba(17,28,51,.14)":"none"}}>
+                              <Icon name={asgn.status==="Planning"?"box":asgn.status==="Loaded"?"truck":asgn.status==="Dispatched"?"building":"check"} size={16} strokeWidth={1.9}/>
+                              <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label.replace(/^\S+\s/,"")}</span>
+                            </button>
+                          ) : asgn.status==="Unloaded" ? (
+                            <div style={{minWidth:0,minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:7,borderRadius:11,fontSize:13.5,fontWeight:700,color:K.ok,background:K.okBg,border:`1px solid ${K.okBorder}`}}>
+                              <Icon name="check" size={16} strokeWidth={2.2}/>{T2("Complete")}
+                            </div>
+                          ) : <span/>}
+                          <button onClick={()=>setChallanFor({evId:ev.id,vehicleId:asgn.vehicleId})} className="kh-calnav td-press"
+                            style={{minWidth:0,minHeight:44,display:"flex",alignItems:"center",justifyContent:"center",gap:7,padding:"10px 8px",borderRadius:11,fontSize:13.5,fontWeight:700,cursor:"pointer",
+                              background:"#FFFFFF",color:K.hdrTitle,border:`1px solid ${K.brandBorder}`,fontFamily:K.fontBody}}>
+                            <Icon name="fileText" size={16} strokeWidth={1.8}/>
+                            <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{T2("Challan")}</span>
+                            <span style={{flexShrink:0,minWidth:20,height:20,padding:"0 6px",boxSizing:"border-box",borderRadius:99,background:K.brandBg,color:K.brandText,fontSize:11,fontWeight:700,display:"inline-flex",alignItems:"center",justifyContent:"center",fontVariantNumeric:"tabular-nums"}}>{loadedCount}</span>
                           </button>
-                        )}
-                        {asgn.status==="Unloaded"&&<div style={{textAlign:"center",fontSize:13,fontWeight:700,color:K.ok,padding:"8px 0"}}>✓ {T2("Complete")}</div>}
-                        {!can&&asgn.status==="Loaded"&&!asgn.driver&&<div style={{fontSize:11.5,color:K.warn,marginBottom:8,fontWeight:600}}>⚠ {T2("Assign a driver first")}</div>}
-                        <button onClick={()=>setChallanFor({evId:ev.id,vehicleId:asgn.vehicleId})} className="kh-calnav"
-                          style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:10,padding:"10px",borderRadius:10,fontSize:14,fontWeight:700,cursor:"pointer",
-                            background:"#FFFFFF",color:K.hdrTitle,border:`1px solid ${K.cardWarmLine}`,fontFamily:K.fontBody}}>
-                          <Icon name="fileText" size={17} strokeWidth={1.8}/>{T2("Challan")} ({loadedCount})
-                        </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -812,24 +1172,45 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
               {/* ── Ready for Transport — station chips, sourced from the real
                   transportQueue rows Kitchen Hub's "Send to transport" grid
                   writes. Stations auto-collapse once fully delivered. ── */}
-              <div style={{...cardS,padding:"16px 18px"}}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
-                  <span style={{display:"inline-flex",alignItems:"center",gap:12,...eyebrow}}><Icon name="utensils" size={20} strokeWidth={1.8}/>{T2("Ready for Transport")}</span>
-                  <span style={{fontSize:14,fontWeight:700,color:totalDishes>0&&readyDishes===totalDishes?K.ok:K.hdrTitle}}>{readyDishes}/{totalDishes} {T2("ready")}</span>
+              <div className="td-card td-ready" style={{...cardS,padding:"16px 18px"}}>
+                <div className="td-cardhd" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:10}}>
+                  <span style={{display:"inline-flex",alignItems:"center",gap:10,minWidth:0,...eyebrow}}>
+                    <span aria-hidden="true" style={{width:32,height:32,borderRadius:10,flexShrink:0,background:K.brandBg,border:`1px solid ${K.brandBorder}`,color:K.brand,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="utensils" size={16} strokeWidth={1.9}/></span>
+                    {T2("Ready for Transport")}
+                  </span>
+                  <span style={{flexShrink:0,fontSize:12.5,fontWeight:600,color:K.hdrMeta,whiteSpace:"nowrap"}}>
+                    <b style={{fontSize:16,fontWeight:700,fontVariantNumeric:"tabular-nums",color:totalDishes>0&&readyDishes===totalDishes?K.ok:K.hdrTitle}}>{readyDishes}</b>/{totalDishes} {T2("ready")}
+                  </span>
+                </div>
+                {/* Event-wide progress (same readyDishes/totalDishes as the count above). */}
+                <div aria-hidden="true" style={{height:6,borderRadius:99,background:"#ECE8DF",overflow:"hidden",marginBottom:14}}>
+                  <div style={{height:"100%",width:Math.min(100,readyPct)+"%",borderRadius:99,background:totalDishes>0&&readyDishes===totalDishes?K.ok:K.brand,transition:"width .3s ease"}}/>
                 </div>
 
                 {stationsMeta.length>0&&(
-                  <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:12}}>
+                  <div className="td-stchips" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:8,marginBottom:12}}>
                     {stationsMeta.map(st=>{
                       const secKey=ev.id+"_"+st.sec;
                       const open = tdSecOpen[secKey]!==undefined?tdSecOpen[secKey]:!st.allDone;
+                      const pct = st.total>0 ? Math.min(100, Math.round(st.sent*100/st.total)) : (st.sent>0?100:0);
+                      const barC = st.allDone ? K.ok : st.color;
                       return (
-                        <button key={st.sec} onClick={()=>toggleSecOpen(secKey,open)} className="kh-calnav"
-                          style={{display:"inline-flex",alignItems:"center",gap:9,padding:"7px 16px",borderRadius:999,cursor:"pointer",fontFamily:K.fontBody,
-                            background:st.allDone?K.okBg:"#FFFFFF",border:`1px solid ${st.allDone?K.okBorder:st.sent>0?st.color:K.cardWarmLine}`,
-                            fontSize:13,fontWeight:600,color:st.allDone?K.ok:K.textBody}}>
-                          <span style={{fontSize:14}}>{st.icon}</span>{st.name} {st.allDone?"✓ ":""}{st.sent}/{st.total}
-                          {!st.onCurrentMenu && <span style={{fontSize:10,fontWeight:700,color:K.warn,marginLeft:2}} title={T2("This station's dishes are no longer on the current menu, but rows already sent for it still exist")}>⚠ {T2("not on current menu")}</span>}
+                        <button key={st.sec} onClick={()=>toggleSecOpen(secKey,open)} className="kh-calnav td-sttile"
+                          title={st.name+" — "+st.sent+"/"+st.total}
+                          style={{display:"grid",gridTemplateColumns:"32px minmax(0,1fr)",alignItems:"center",columnGap:10,rowGap:5,padding:"9px 11px",borderRadius:12,cursor:"pointer",fontFamily:K.fontBody,textAlign:"left",minWidth:0,
+                            background:st.allDone?K.okBg:"#FFFFFF",border:`1px solid ${st.allDone?K.okBorder:st.sent>0?st.color:K.cardWarmLine}`,color:K.textBody}}>
+                          <span aria-hidden="true" style={{gridRow:"span 2",width:32,height:32,borderRadius:9,background:st.allDone?"#FFFFFF":"#F4F2EC",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,lineHeight:1}}>{st.icon}</span>
+                          <span style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}>
+                            <span style={{flex:1,minWidth:0,fontSize:12.5,fontWeight:700,color:st.allDone?K.ok:K.hdrTitle,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{st.name}</span>
+                            {st.allDone&&<span style={{display:"flex",color:K.ok,flexShrink:0}}><Icon name="check" size={13} strokeWidth={2.4}/></span>}
+                          </span>
+                          <span style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                            <span style={{fontSize:11.5,fontWeight:600,color:st.allDone?K.ok:K.hdrMeta,fontVariantNumeric:"tabular-nums",flexShrink:0}}>{st.sent}/{st.total}</span>
+                            <span aria-hidden="true" style={{flex:1,height:4,borderRadius:99,background:"#ECE8DF",overflow:"hidden"}}>
+                              <span style={{display:"block",height:"100%",width:pct+"%",borderRadius:99,background:barC}}/>
+                            </span>
+                          </span>
+                          {!st.onCurrentMenu && <span style={{gridColumn:"1 / -1",fontSize:10.5,fontWeight:700,color:K.warn}} title={T2("This station's dishes are no longer on the current menu, but rows already sent for it still exist")}>⚠ {T2("not on current menu")}</span>}
                         </button>
                       );
                     })}
@@ -852,7 +1233,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   );
                   if(!open){
                     return (
-                      <div key={st.sec} onClick={()=>toggleSecOpen(secKey,open)}
+                      <div key={st.sec} onClick={()=>toggleSecOpen(secKey,open)} className="td-stcol"
                         style={{display:"flex",alignItems:"center",gap:8,padding:"9px 14px",background:K.okBg,border:`1px solid ${K.okBorder}`,borderRadius:12,marginBottom:8,cursor:"pointer"}}>
                         <span style={{fontSize:13,fontWeight:700,color:K.ok}}>{st.icon} {st.name}</span>
                         <span style={{fontSize:12,color:K.ok}}>{st.sent}/{st.total} {T2("delivered")}</span>
@@ -863,7 +1244,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                   }
                   return (
                     <div key={st.sec} style={{marginBottom:12,padding:"12px 14px",borderRadius:14,background:"#FBFAF6",border:`1px solid ${K.cardWarmLine}`}}>
-                      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
+                      <div className="td-sthead" style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}>
                         <div onClick={()=>toggleSecOpen(secKey,open)} style={{display:"flex",alignItems:"center",gap:8,cursor:"pointer"}}>
                           <span style={{width:8,height:8,borderRadius:"50%",background:st.color,flexShrink:0}}/>
                           <span style={{fontSize:13.5,fontWeight:700,color:K.hdrTitle}}>{st.icon} {st.name}</span>
@@ -881,7 +1262,7 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                           const bg = isDelivered?K.okBg:isLoaded?"#EAF1FB":"#FFFFFF";
                           return (
                             <div key={row.id} style={{display:"flex",flexDirection:"column",gap:5}}>
-                              <div onClick={()=>cycleRowStatus(row.id)}
+                              <div onClick={()=>cycleRowStatus(row.id)} className="td-dish"
                                 title={isDelivered?T2("Delivered — tap to reset"):isLoaded?T2("Loaded — tap to mark delivered"):T2("Ready — tap to mark loaded")}
                                 style={{display:"flex",alignItems:"center",gap:7,cursor:"pointer",background:bg,border:`1px solid ${bd}`,borderRadius:999,padding:"7px 14px",opacity:isDelivered?.75:1}}>
                                 {(isLoaded||isDelivered)&&<span style={{display:"flex",color:fg}}><Icon name={isDelivered?"check":"box"} size={13} strokeWidth={2.2}/></span>}
@@ -907,18 +1288,21 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
                 })}
 
                 {(startedStations.length===0||notStartedStations.length>0)&&(
-                  <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"10px 14px",borderRadius:12,background:"#F1EFE9",fontSize:12.5,color:K.textBody}}>
+                  <div className="td-readynote" style={{display:"flex",flexDirection:"column",gap:10,padding:"12px 14px",borderRadius:12,background:"#F6F4EE",border:`1px dashed ${K.cardWarmLine}`,fontSize:12.5,color:K.textBody,lineHeight:1.45}}>
                     {startedStations.length===0&&(
-                      <span style={{display:"inline-flex",alignItems:"center",gap:8}}>
-                        <span style={{width:18,height:18,borderRadius:"50%",border:`1.5px solid ${K.hdrMeta}`,color:K.hdrMeta,fontSize:11,fontWeight:700,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>i</span>
-                        {T2("Nothing sent from Kitchen Hub yet — dishes appear here once a station is sent to transport.")}
-                      </span>
+                      <div style={{display:"flex",alignItems:"flex-start",gap:10}}>
+                        <span aria-hidden="true" style={{width:28,height:28,borderRadius:9,flexShrink:0,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.hdrMeta,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="clock" size={14} strokeWidth={2}/></span>
+                        <span style={{paddingTop:4}}>{T2("Nothing sent from Kitchen Hub yet — dishes appear here once a station is sent to transport.")}</span>
+                      </div>
                     )}
                     {notStartedStations.length>0&&(
-                      <span style={{marginLeft:"auto",display:"inline-flex",alignItems:"center",gap:8}}>
-                        <span style={{letterSpacing:2}}>{notStartedStations.map(s=>s.icon).join("")}</span>
-                        {T2("Still cooking")}: {notStartedStations.slice(0,3).map(s=>s.name).join(", ")}{notStartedStations.length>3?` +${notStartedStations.length-3} ${T2("more")}`:""}
-                      </span>
+                      <div style={{display:"flex",alignItems:"flex-start",gap:10,paddingTop:startedStations.length===0?10:0,borderTop:startedStations.length===0?`1px solid ${K.cardWarmLine}`:"none"}}>
+                        <span aria-hidden="true" style={{width:28,height:28,borderRadius:9,flexShrink:0,background:K.warnBg,border:`1px solid ${K.warnBorder}`,color:K.warn,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="flame" size={14} strokeWidth={2}/></span>
+                        <div style={{minWidth:0,paddingTop:4}}>
+                          <div><b style={{color:K.hdrTitle}}>{T2("Still cooking")}:</b> {notStartedStations.slice(0,3).map(s=>s.name).join(", ")}{notStartedStations.length>3?` +${notStartedStations.length-3} ${T2("more")}`:""}</div>
+                          <div aria-hidden="true" style={{marginTop:4,fontSize:15,letterSpacing:3,lineHeight:1.4,wordBreak:"break-all"}}>{notStartedStations.map(s=>s.icon).join("")}</div>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
@@ -934,13 +1318,13 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
         return (
           <div>
             {/* ── KPI tiles ── */}
-            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:14,marginBottom:18}}>
+            <div className="td-kpis" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:14,marginBottom:18}}>
               {[{i:"truck",n:fleetList.length,l:T2("Vehicles in fleet"),bg:"#E7EEE9",fg:K.brand},
                 {i:"calendar",n:safeEvs.length,l:T2("Total events"),bg:"#F6EADB",fg:"#B98A3E"},
                 {i:"calendarDays",n:todayEvs.length,l:T2("Today's events"),bg:"#E7EEE9",fg:K.brand},
                 {i:"utensils",n:todayDishTotal,l:todayEvs.length===1?T2("Total dishes (this event)"):T2("Total dishes (today)"),bg:"#F6EADB",fg:"#B98A3E"},
                 {i:"truck",n:todayVehTotal,l:T2("Vehicles assigned"),bg:"#E7EEE9",fg:K.brand}].map(t=>(
-                <div key={t.l} style={{...cardS,borderRadius:16,display:"flex",alignItems:"center",gap:14,padding:"14px 16px"}}>
+                <div key={t.l} className="td-kpi" style={{...cardS,borderRadius:16,display:"flex",alignItems:"center",gap:14,padding:"14px 16px"}}>
                   {tileIcon(t.i,t.bg,t.fg,52)}
                   <div style={{minWidth:0}}>
                     <div style={{fontSize:22,fontWeight:700,color:K.hdrTitle,lineHeight:1.1,fontVariantNumeric:"tabular-nums"}}>{t.n}</div>
@@ -1039,8 +1423,8 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
               </div>
 
               <div className="td-challan-hide" style={{display:"flex",gap:8,marginTop:20}}>
-                <button onClick={()=>window.print()} style={{flex:1,padding:"10px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
-                <button onClick={()=>setChallanFor(null)} style={{flex:1,padding:"10px",borderRadius:8,background:"#eee",border:"none",fontWeight:700,cursor:"pointer",color:"#333"}}>{T2("Close")}</button>
+                <button onClick={()=>window.print()} className="td-press" style={{flex:1,padding:"10px",borderRadius:8,background:C.wine,color:"#fff",border:"none",fontWeight:700,cursor:"pointer"}}>🖨 {T2("Print")}</button>
+                <button onClick={()=>setChallanFor(null)} className="td-press" style={{flex:1,padding:"10px",borderRadius:8,background:"#eee",border:"none",fontWeight:700,cursor:"pointer",color:"#333"}}>{T2("Close")}</button>
               </div>
             </div>
           </div>
@@ -1050,39 +1434,117 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
       {/* ── FLEET MANAGEMENT TAB ── */}
       {activeTab==="fleet"&&(
         <div>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
-            <div>
-              <div style={{fontSize:16,fontWeight:700,color:C.text,fontFamily:"var(--font-display)"}}>🚛 {T2("Fleet Management")}</div>
-              <div style={{fontSize:12,color:C.muted,marginTop:2}}>{fleetList.length} {T2("vehicles")}, {fleetList.filter(v=>{var loc=getVehicleLocation(v.id);return loc.status!=="At Base";}).length} {T2("active today")}</div>
-            </div>
-            {isAdmin&&<button onClick={()=>{setVehForm({id:"",name:"",icon:"🚛",type:"dry",note:"",base_location:"AP Kitchen"});setEditVehId(null);setShowAddVeh(true);}} style={{padding:"8px 16px",borderRadius:10,background:C.gold,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",minHeight:36}}>+ {T2("Add Vehicle")}</button>}
-          </div>
+          {(()=>{
+            // Status counts for the header — read from the same
+            // getVehicleLocation every card below uses.
+            const counts = {};
+            fleetList.forEach(v=>{ const st=getVehicleLocation(v.id).status; counts[st]=(counts[st]||0)+1; });
+            const order = ["En Route","At Venue","Loaded","Planning","Completed","At Base"];
+            return (
+              <div className="td-fleethd" style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:16}}>
+                {/* Title + "N vehicles, M active today" removed on request (27 Dec);
+                    the status pills now lead the row, Add Vehicle sits at the right. */}
+                <div className="td-fleetsum" role="group" aria-label={T2("Filter vehicles by status")} style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+                  {order.filter(st=>counts[st]).map(st=>{
+                    const t=vehStatusTone(st);
+                    const on=fleetFilterOn&&fleetFilter===st;
+                    return (
+                      <button key={st} type="button" className="td-fpill" aria-pressed={on}
+                        onClick={()=>setFleetFilter(on?null:st)}
+                        title={on?T2("Show all vehicles"):T2("Show only")+" "+T2(st)}
+                        style={{display:"inline-flex",alignItems:"center",gap:6,padding:"5px 11px",minHeight:30,borderRadius:999,cursor:"pointer",fontFamily:K.fontBody,
+                          background:on?t.fg:t.bg,border:`1px solid ${on?t.fg:t.bd}`,fontSize:12,fontWeight:600,color:on?"#FFFFFF":t.fg,
+                          boxShadow:on?"0 3px 10px rgba(17,28,51,.16)":"none"}}>
+                        <span style={{width:7,height:7,borderRadius:99,background:on?"#FFFFFF":t.dot}}/>
+                        <b style={{fontVariantNumeric:"tabular-nums"}}>{counts[st]}</b>{T2(st)}
+                        {on&&<Icon name="close" size={12} strokeWidth={2.4}/>}
+                      </button>
+                    );
+                  })}
+                </div>
+                {isAdmin&&<button className="td-fleetadd kh-hovercard" onClick={()=>{setVehForm({id:"",name:"",icon:"🚛",type:"dry",note:"",base_location:"AP Kitchen"});setEditVehId(null);setShowAddVeh(true);}}
+                  style={{display:"inline-flex",alignItems:"center",gap:8,padding:"10px 18px",marginLeft:"auto",borderRadius:12,border:"none",background:K.brand,color:"#FFFFFF",fontSize:13.5,fontWeight:700,cursor:"pointer",fontFamily:K.fontBody,boxShadow:K.shadowCard}}>
+                  <Icon name="plus" size={16} strokeWidth={2.2}/>{T2("Add Vehicle")}
+                </button>}
+              </div>
+            );
+          })()}
 
-          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(260px,1fr))",gap:10}}>
-            {fleetList.map(veh=>{
+          {fleetList.length===0&&(
+            <div style={{...cardS,textAlign:"center",padding:"36px 20px",color:K.hdrMeta,fontSize:13}}>{T2("No vehicles in the fleet yet")}{isAdmin?" — "+T2("add one with Add Vehicle"):""}</div>
+          )}
+
+          {fleetFilterOn&&(
+            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",margin:"-4px 0 12px",fontSize:12.5,color:K.hdrMeta}}>
+              <span>{T2("Showing")} <b style={{color:K.hdrTitle}}>{fleetList.filter(v=>getVehicleLocation(v.id).status===fleetFilter).length}</b> {T2("of")} {fleetList.length} {T2("vehicles")} · {T2(fleetFilter)}</span>
+              <button type="button" className="kh-calnav" onClick={()=>setFleetFilter(null)}
+                style={{display:"inline-flex",alignItems:"center",gap:5,padding:"4px 10px",minHeight:28,borderRadius:999,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.hdrTitle,fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:K.fontBody}}>
+                <Icon name="close" size={12} strokeWidth={2.2}/>{T2("Show all")}
+              </button>
+            </div>
+          )}
+
+          <div className="td-fleetgrid" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(300px,1fr))",gap:14}}>
+            {fleetList.filter(veh=>!fleetFilterOn||getVehicleLocation(veh.id).status===fleetFilter).map(veh=>{
               var loc=getVehicleLocation(veh.id);
-              var borderColor=loc.color||"#888";
+              var st=vehStatusTone(loc.status);
+              var ty=VEH_TYPE[veh.type]||VEH_TYPE.dry;
               return(
-                <div key={veh.id} style={{background:C.surface,borderRadius:10,padding:"12px 14px",borderLeft:`3px solid ${borderColor}`,border:`1px solid ${C.border}`,borderLeftWidth:3,borderLeftColor:borderColor}}>
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                    <div style={{fontSize:14,fontWeight:700,color:C.text}}>{veh.icon} {veh.name}</div>
-                    <span style={{fontSize:11,padding:"2px 8px",borderRadius:12,background:loc.status==="At Venue"?C.greenBg:loc.status==="En Route"?"#E6F1FB":loc.status==="Loaded"||loc.status==="Planning"?C.amberBg:C.bg,
-                      color:loc.status==="At Venue"?C.green:loc.status==="En Route"?"#185FA5":loc.status==="Loaded"||loc.status==="Planning"?C.amber:C.muted,fontWeight:600}}>{loc.status}</span>
+                <div key={veh.id} className="td-vcard" style={{...cardS,borderRadius:18,padding:"14px 14px 12px",display:"flex",flexDirection:"column",gap:12}}>
+                  <div className="td-vtop" style={{display:"flex",alignItems:"flex-start",gap:12}}>
+                    <span aria-hidden="true" className="td-vtile" style={{width:44,height:44,borderRadius:12,flexShrink:0,background:ty.bg,border:`1px solid ${ty.bd}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22,lineHeight:1}}>{veh.icon||"🚛"}</span>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div className="td-vnamerow" style={{display:"flex",alignItems:"center",gap:8}}>
+                        <span className="td-vname" style={{flex:1,minWidth:0,fontSize:15.5,fontWeight:700,color:K.hdrTitle,letterSpacing:.3,fontVariantNumeric:"tabular-nums",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{veh.name}</span>
+                        <span className="td-vstat" style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0,padding:"3px 9px",borderRadius:999,background:st.bg,border:`1px solid ${st.bd}`,fontSize:11.5,fontWeight:600,color:st.fg}}>
+                          <span style={{width:6,height:6,borderRadius:99,background:st.dot}}/>{T2(loc.status)}
+                        </span>
+                      </div>
+                      <div className="td-vtype" style={{display:"flex",alignItems:"center",gap:6,marginTop:5,flexWrap:"wrap"}}>
+                        <span style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,fontWeight:700,color:ty.fg,letterSpacing:.2}}>
+                          <Icon name={ty.icon} size={12} strokeWidth={2}/>{T2(ty.label)}
+                        </span>
+                      </div>
+                      {veh.note&&<div className="td-vnote" title={veh.note} style={{fontSize:12.5,color:K.hdrMeta,marginTop:3,lineHeight:1.4}}>{veh.note}</div>}
+                    </div>
                   </div>
-                  <div style={{fontSize:12,color:C.muted,marginTop:2}}>{veh.type==="cold"?"❄ Refrigerated":veh.type==="quick"?"⚡ Quick delivery":"📦 Dry goods"}{veh.note?" · "+veh.note:""}</div>
-                  <div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}>
-                    {loc.driver&&<span style={{fontSize:11,color:C.muted}}>👤 {loc.driver}</span>}
-                    <span style={{fontSize:11,color:C.muted}}>📍 {loc.at}</span>
-                    {loc.dest&&<><span style={{fontSize:11,color:C.faint}}>→</span><span style={{fontSize:11,color:C.muted}}>🎯 {loc.dest}</span></>}
-                    {loc.time&&<span style={{fontSize:11,color:C.muted}}>🕐 {loc.time}</span>}
+
+                  <div className="td-vroute" style={{borderRadius:12,background:"#F4F2EC",padding:"9px 11px",display:"flex",flexDirection:"column",gap:6,fontSize:12.5,color:K.textBody}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                      <span style={{color:"#B98A3E",display:"flex",flexShrink:0}}><Icon name="building" size={14} strokeWidth={1.9}/></span>
+                      <span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{loc.at}</span>
+                    </div>
+                    {loc.dest&&(
+                      <div style={{display:"flex",alignItems:"flex-start",gap:8,minWidth:0}}>
+                        <span style={{color:K.brand,display:"flex",flexShrink:0,marginTop:1}}><Icon name="chevronR" size={14} strokeWidth={2.2}/></span>
+                        <span className="td-vdest" title={loc.dest} style={{minWidth:0,fontWeight:600,color:K.hdrTitle,lineHeight:1.35}}>{loc.dest}</span>
+                      </div>
+                    )}
+                    {(loc.driver||loc.time)&&(
+                      <div style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",paddingTop:6,borderTop:`1px solid ${K.cardWarmLine}`,fontSize:12,color:K.hdrMeta}}>
+                        {loc.driver&&<span style={{display:"inline-flex",alignItems:"center",gap:6}}><Icon name="contact" size={13} strokeWidth={1.9}/>{loc.driver}</span>}
+                        {loc.time&&<span style={{display:"inline-flex",alignItems:"center",gap:6}}><Icon name="clock" size={13} strokeWidth={1.9}/>{loc.time}</span>}
+                      </div>
+                    )}
                   </div>
-                  {isAdmin&&<div style={{display:"flex",gap:6,marginTop:8}}>
+
+                  {/* marginTop:auto pins Edit/Delete to the card's bottom, so every
+                      card in a grid row (all stretched to the tallest) has them on one line. */}
+                  {isAdmin&&<div className="td-vact" style={{display:"flex",justifyContent:"flex-end",gap:8,marginTop:"auto"}}>
                     <button onClick={()=>{setVehForm({id:veh.id,name:veh.name,icon:veh.icon||"🚛",type:veh.type||"dry",note:veh.note||"",base_location:veh.base_location||"AP Kitchen"});setEditVehId(veh.id);setShowAddVeh(true);}}
-                      className="kh-tapmin"
-                      style={{padding:"4px 10px",borderRadius:8,background:C.bg,border:`1px solid ${C.border}`,color:C.muted,fontSize:11,cursor:"pointer"}}>✏ {T2("Edit")}</button>
-                    <button onClick={()=>{if(confirm(T2("Delete")+' '+veh.name+'?'))deleteVehicle(veh.id);}}
-                      className="kh-tapmin"
-                      style={{padding:"4px 10px",borderRadius:8,background:C.redBg,border:`1px solid ${C.redBorder}`,color:C.red,fontSize:11,cursor:"pointer"}}>🗑</button>
+                      className="kh-tapmin kh-calnav td-vedit" aria-label={T2("Edit")+' '+veh.name} title={T2("Edit")}
+                      style={{display:"inline-flex",alignItems:"center",gap:7,padding:"7px 14px",borderRadius:10,background:"#FFFFFF",border:`1px solid ${K.brandBorder}`,color:K.brand,fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:K.fontBody,transition:"background-color .15s ease,border-color .15s ease,transform .15s ease"}}>
+                      <Icon name="pencil" size={14} strokeWidth={2}/><span className="td-vedit-lbl">{T2("Edit")}</span></button>
+                    <button onClick={()=>setDlg({
+                        tone:'danger', icon:'trash',
+                        title: T2("Delete")+' '+veh.name+'?',
+                        body: T2("This vehicle will be removed from the fleet."),
+                        confirmLabel: T2("Delete"), confirmIcon:'trash',
+                        onConfirm: ()=>{ setDlg(null); deleteVehicle(veh.id); },
+                      })}
+                      className="kh-tapmin td-del" aria-label={T2("Delete")+' '+veh.name} title={T2("Delete")}
+                      style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6,padding:"7px 11px",borderRadius:10,background:"#FFFFFF",border:`1px solid ${K.cardWarmLine}`,color:K.danger,fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:K.fontBody}}>
+                      <Icon name="trash" size={15} strokeWidth={1.9}/></button>
                   </div>}
                 </div>
               );
@@ -1090,50 +1552,54 @@ function TransportDispatch({events, kitchenTracking={}, setKitchenTracking=null,
           </div>
 
           {/* ── Add/Edit Vehicle Modal ── */}
-          {showAddVeh&&(
-            <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(0,0,0,0.4)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999}} onClick={()=>setShowAddVeh(false)}>
-              <div style={{background:C.surface,borderRadius:14,padding:"20px 24px",width:340,maxWidth:"90vw",border:`1px solid ${C.border}`}} onClick={e=>e.stopPropagation()}>
-                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
-                  <div style={{fontSize:16,fontWeight:700,color:C.text}}>{editVehId?T2("Edit Vehicle"):T2("Add Vehicle")}</div>
-                  <button onClick={()=>setShowAddVeh(false)} style={{background:"none",border:"none",fontSize:18,color:C.muted,cursor:"pointer"}}>✕</button>
+          {showAddVeh&&(()=>{
+            const lab={display:"block",fontSize:12,fontWeight:600,color:K.textBody,marginBottom:6};
+            const fld={width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:`1px solid ${K.cardWarmLine}`,fontSize:13.5,color:K.hdrTitle,background:"#FFFFFF",fontFamily:K.fontBody,outline:"none"};
+            return (
+            <div style={{position:"fixed",top:0,left:0,right:0,bottom:0,background:"rgba(17,28,51,0.45)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:9999,padding:16}} onClick={()=>setShowAddVeh(false)}>
+              <div className="td-vehform" role="dialog" aria-modal="true" aria-label={editVehId?T2("Edit Vehicle"):T2("Add Vehicle")}
+                style={{background:K.cardWarm,borderRadius:18,padding:"18px 20px 20px",width:380,maxWidth:"100%",border:`1px solid ${K.cardWarmLine}`,boxShadow:K.shadowLift,boxSizing:"border-box"}} onClick={e=>e.stopPropagation()}>
+                <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:18}}>
+                  <span aria-hidden="true" style={{width:38,height:38,borderRadius:11,flexShrink:0,background:K.brand,color:K.hdrBadgeIcon,display:"flex",alignItems:"center",justifyContent:"center"}}><Icon name="truck" size={18} strokeWidth={1.7}/></span>
+                  <div style={{flex:1,...type.pageTitle,fontSize:21,color:K.hdrTitle}}>{editVehId?T2("Edit Vehicle"):T2("Add Vehicle")}</div>
+                  <button onClick={()=>setShowAddVeh(false)} aria-label={T2("Close")} className="kh-calnav" style={{width:34,height:34,borderRadius:9,background:"transparent",border:"none",color:K.hdrMeta,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",padding:0}}><Icon name="close" size={18} strokeWidth={2}/></button>
                 </div>
-                <div style={{marginBottom:12}}>
-                  <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:4,textTransform:"uppercase"}}>{T2("Registration / Name")}</div>
-                  <input value={vehForm.name} onChange={e=>setVehForm(p=>({...p,name:e.target.value}))} placeholder="DL1LAB 1234"
-                    style={{width:"100%",padding:"10px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg,boxSizing:"border-box"}}/>
-                </div>
+                <label style={{display:"block",marginBottom:12}}>
+                  <span style={lab}>{T2("Registration / Name")}</span>
+                  <input value={vehForm.name} onChange={e=>setVehForm(p=>({...p,name:e.target.value}))} placeholder="DL1LAB 1234" style={fld}/>
+                </label>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
-                  <div>
-                    <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:4,textTransform:"uppercase"}}>{T2("Type")}</div>
-                    <select value={vehForm.type} onChange={e=>setVehForm(p=>({...p,type:e.target.value}))}
-                      style={{width:"100%",padding:"10px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg}}>
+                  <label>
+                    <span style={lab}>{T2("Type")}</span>
+                    <select value={vehForm.type} onChange={e=>setVehForm(p=>({...p,type:e.target.value}))} style={fld}>
                       <option value="dry">📦 Dry goods</option>
                       <option value="cold">❄ Refrigerated</option>
                       <option value="quick">⚡ Quick delivery</option>
                     </select>
-                  </div>
-                  <div>
-                    <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:4,textTransform:"uppercase"}}>{T2("Base Location")}</div>
-                    <select value={vehForm.base_location} onChange={e=>setVehForm(p=>({...p,base_location:e.target.value}))}
-                      style={{width:"100%",padding:"10px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg}}>
+                  </label>
+                  <label>
+                    <span style={lab}>{T2("Base Location")}</span>
+                    <select value={vehForm.base_location} onChange={e=>setVehForm(p=>({...p,base_location:e.target.value}))} style={fld}>
                       <option value="AP Kitchen">AP Kitchen</option>
                       <option value="AE Kitchen">AE Kitchen</option>
                       <option value="Manaktala">Manaktala</option>
                       <option value="Restro">Restro</option>
                     </select>
-                  </div>
+                  </label>
                 </div>
-                <div style={{marginBottom:16}}>
-                  <div style={{fontSize:11,fontWeight:600,color:C.muted,marginBottom:4,textTransform:"uppercase"}}>{T2("Notes")}</div>
-                  <input value={vehForm.note} onChange={e=>setVehForm(p=>({...p,note:e.target.value}))} placeholder="e.g. 500kg capacity, AC not working"
-                    style={{width:"100%",padding:"10px 12px",borderRadius:8,border:`1px solid ${C.border}`,fontSize:13,color:C.text,background:C.bg,boxSizing:"border-box"}}/>
-                </div>
-                <button onClick={saveVehicle} style={{width:"100%",padding:"12px",borderRadius:10,background:C.green,color:"#fff",border:"none",fontSize:13,fontWeight:700,cursor:"pointer",minHeight:44}}>
-                  {editVehId?"✏ "+T2("Update Vehicle"):"✅ "+T2("Save Vehicle")}
+                <label style={{display:"block",marginBottom:18}}>
+                  <span style={lab}>{T2("Notes")}</span>
+                  <input value={vehForm.note} onChange={e=>setVehForm(p=>({...p,note:e.target.value}))} placeholder="e.g. 500kg capacity, AC not working" style={fld}/>
+                </label>
+                <button onClick={saveVehicle} disabled={!vehForm.name.trim()} className={vehForm.name.trim()?"td-press":undefined}
+                  style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"12px",borderRadius:12,border:"none",fontSize:14,fontWeight:700,minHeight:44,fontFamily:K.fontBody,
+                    background:vehForm.name.trim()?K.brand:"#E9E6DE",color:vehForm.name.trim()?"#FFFFFF":K.textFaint,cursor:vehForm.name.trim()?"pointer":"not-allowed"}}>
+                  <Icon name={editVehId?"pencil":"tick"} size={16} strokeWidth={2.1}/>{editVehId?T2("Update Vehicle"):T2("Save Vehicle")}
                 </button>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
