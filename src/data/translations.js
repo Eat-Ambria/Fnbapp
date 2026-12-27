@@ -224,6 +224,20 @@ const HI = {
   "Added By":"जोड़ा द्वारा","Notes":"नोट","Rating":"रेटिंग",
   "Section Speciality":"विभाग विशेषता","No vendors found.":"कोई वेंडर नहीं।",
 
+  // SERVICE MANPOWER PLAN PRINT (ServiceManpowerPrint.jsx)
+  "Service Manpower Plan":"सर्विस मैनपावर प्लान",
+  "Manpower — Planned vs Actual":"मैनपावर — योजना बनाम वास्तविक",
+  "Fill in Actual on-site":"वास्तविक संख्या साइट पर भरें",
+  "particulars":"विवरण","Particular":"विवरण","Planned":"योजना","Actual":"वास्तविक",
+  "Vendor Requirement":"वेंडर आवश्यकता","vendors":"वेंडर",
+  "Function Time":"फंक्शन समय","Waiter":"वेटर",
+  "No Service Manpower Baseline is set up for this package's profile yet.":"इस पैकेज प्रोफ़ाइल के लिए अभी तक सर्विस मैनपावर बेसलाइन सेट नहीं है।",
+  "No vendors set up yet.":"अभी तक कोई वेंडर सेट नहीं किया गया है।",
+  "Snacks Pick-up":"स्नैक्स पिक-अप","Soft Drink":"सॉफ्ट ड्रिंक","Tea/Coffee/Soup":"चाय/कॉफ़ी/सूप",
+  "Snacks Trolly":"स्नैक्स ट्रॉली","Shadow":"शैडो","Floor":"फ़्लोर",
+  "Bride & Groom":"दूल्हा-दुल्हन","Assembly Point":"असेंबली पॉइंट",
+  "Food Pick-Up":"फ़ूड पिक-अप","Food Testing":"फ़ूड टेस्टिंग","Live":"लाइव","Fruit":"फ्रूट",
+
   // MENU
   "Menu":"मेनू पैकेज","packages":"पैकेज",
   "items total":"कुल आइटम","Search dishes…":"व्यंजन खोजें…","No items match your search.":"कोई आइटम नहीं मिला।",

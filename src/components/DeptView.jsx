@@ -27,6 +27,7 @@ import { useIsMobile } from '../utils/useIsMobile.js';
 import { venueTone } from '../data/venuePalette.js';
 import { KPanel, KPill, KBanner, Icon, KStableLabel } from './KitchenUI.jsx';
 import { MenuSectionChecklistPrint } from './MenuSectionChecklistPrint.jsx';
+import { ServiceManpowerPrint } from './ServiceManpowerPrint.jsx';
 
 // Dish→department membership used to fall back to guessSectionForDish() — a
 // pure regex match on the dish NAME — for any dish with no explicit SOP tag.
@@ -1092,6 +1093,18 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
     saveFailMsg: T2('Could not save that manpower actual — check your connection.'),
     resetFailMsg: T2('Could not clear that manpower actual — check your connection.'),
   });
+  // One function's resolved Service Manpower plan (baseline + overrides) —
+  // shared by the on-screen manpower tab below AND the print overlay's own
+  // mount site, so the two never compute it two different ways.
+  const planForSvcManpower = (ev) => {
+    const pkg = ev.menuPackage||"";
+    const pax = +ev.pax||0;
+    const profileKey = resolveServiceManpowerProfile(pkg);
+    const baselineRow = svcBaselines && svcBaselines[profileKey];
+    const basePlan = baselineRow ? computeServiceManpowerPlan(baselineRow, pax) : null;
+    const plan = basePlan ? applyManpowerOverrides(basePlan, svcOverrides[ev.id]||{}) : null;
+    return { pkg, pax, profileKey, profileMeta: SERVICE_MANPOWER_PROFILES.find(p=>p.key===profileKey), plan };
+  };
   // Vendor Requirement — the outside-vendor roster (service_vendors, see
   // Access Manager → Masters → Service Manpower Baselines → Vendors) a
   // function is drawing Waiters/Captains from, with its own Planned vs
@@ -1120,6 +1133,8 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
   // Which function's "Menu by Section" print is open, if any — null when
   // closed.
   const [menuByCategoryPrintEv, setMenuByCategoryPrintEv] = useState(null);
+  // Which function's Service Manpower Plan print is open, if any.
+  const [svcManpowerPrintEv, setSvcManpowerPrintEv] = useState(null);
   useEffect(()=>{const t=setInterval(()=>setTime(new Date()),30000);return()=>clearInterval(t);},[]);
   useEffect(()=>{if(forceDept){setSelDept(forceDept);setDeptTab(null);}},[forceDept]);
 
@@ -1609,15 +1624,7 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
           realtime subscription, same as every other per-cell editable state
           in this app. ══════ */}
       {selDept==="service"&&activeTab==="manpower"&&(()=>{
-        const planFor = (ev) => {
-          const pkg = ev.menuPackage||"";
-          const pax = +ev.pax||0;
-          const profileKey = resolveServiceManpowerProfile(pkg);
-          const baselineRow = svcBaselines && svcBaselines[profileKey];
-          const basePlan = baselineRow ? computeServiceManpowerPlan(baselineRow, pax) : null;
-          const plan = basePlan ? applyManpowerOverrides(basePlan, svcOverrides[ev.id]||{}) : null;
-          return { pkg, pax, profileKey, profileMeta: SERVICE_MANPOWER_PROFILES.find(p=>p.key===profileKey), plan };
-        };
+        const planFor = planForSvcManpower;
         const dayTotals = selEvs.reduce((acc,ev)=>{
           const {plan} = planFor(ev);
           if(plan){ acc.waiter += plan.totals.waiter; acc.captain += plan.totals.captain; }
@@ -1696,7 +1703,11 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
                     <KPill toneName="brand">{T2(sel.profileMeta?sel.profileMeta.label:sel.profileKey)}</KPill>
                     <button type="button" onClick={()=>setMenuByCategoryPrintEv(selected)} title={T2("Print the 6 sections, one per page")}
                       style={{border:`1px solid ${K.lineSoft}`,background:K.surface,color:K.textMuted,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
-                      🖨 {T2("Print")}
+                      🖨 {T2("Menu by Section")}
+                    </button>
+                    <button type="button" onClick={()=>setSvcManpowerPrintEv(selected)} title={T2("Print the planned/actual manpower sheet + vendor list")}
+                      style={{border:`1px solid ${K.lineSoft}`,background:K.surface,color:K.textMuted,borderRadius:K.rPill,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                      🖨 {T2("Manpower Sheet")}
                     </button>
                     {sel.plan&&<div style={{fontFamily:K.fontDisplay,fontSize:28,fontWeight:800,color:K.gold}}>{sel.plan.totals.waiter+sel.plan.totals.captain}</div>}
                   </div>
@@ -2664,6 +2675,15 @@ function DeptView({events, kitchenTracking, setKitchenTracking, lang="en", setLa
       })()}
 
       <MenuSectionChecklistPrint event={menuByCategoryPrintEv} onClose={()=>setMenuByCategoryPrintEv(null)} lang={lang} />
+
+      {svcManpowerPrintEv&&(()=>{
+        const ev = svcManpowerPrintEv;
+        const {plan} = planForSvcManpower(ev);
+        return (
+          <ServiceManpowerPrint event={ev} plan={plan} vendors={svcVendors||[]} reqsForEvent={vendorReqs[ev.id]||{}}
+            onClose={()=>setSvcManpowerPrintEv(null)} lang={lang} />
+        );
+      })()}
 
     </div>
   );
