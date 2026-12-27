@@ -141,6 +141,17 @@ export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors,
   var PT = function (s) { return T(s, printLang); };
   var { loading, err, byCategory, reminders, functionStartTime } = useMenuSectionCategoryData(event);
 
+  // Browsers suggest document.title as the filename for "Print → Save as
+  // PDF" — same lever FunctionPlanPrintView.jsx's own pdfNameParts uses, same
+  // field order the Service team asked for here (function, date, venue).
+  var pdfNameParts = [event && (event.guest || event.name), event && event.date, event && event.venue, 'Service']
+    .filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '-').trim();
+  React.useEffect(function () {
+    var prevTitle = document.title;
+    document.title = pdfNameParts;
+    return function () { document.title = prevTitle; };
+  }, [pdfNameParts]);
+
   if (!event) return null;
 
   return createPortal(
