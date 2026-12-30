@@ -596,6 +596,8 @@ const HI = {
   "recipes":"रेसिपी","steps":"चरण","All Categories":"सभी श्रेणियां",
   "Start Timer":"टाइमर शुरू करें","Mark Done":"पूर्ण चिह्नित","Ready":"तैयार",
   "Cooking":"पक रहा","Mark as Ready":"तैयार चिह्नित करें",
+  "Start Cooking":"खाना बनाना शुरू करें","Start Prep":"तैयारी शुरू करें",
+  "Not started":"शुरू नहीं हुआ","Started":"शुरू हो गया",
   "Ready for Dispatch":"रवानगी के लिए तैयार","Notify Transport Team":"ट्रांसपोर्ट टीम को सूचित करें",
   "Dispatch notified at":"रवानगी सूचित किया","Transport team updated":"ट्रांसपोर्ट टीम अपडेट",
   "Kitchen says: Ready for Dispatch!":"किचन कहता है: रवानगी के लिए तैयार!",

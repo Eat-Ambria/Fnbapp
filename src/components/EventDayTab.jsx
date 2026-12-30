@@ -1388,7 +1388,7 @@ function EventDayTab({
                   // step count is the more authoritative signal here: whether
                   // it happened yesterday or today, every step done means it's
                   // actually ready, so that's what this pill should say.
-                  const prepped = d.mesaDone || (totalSteps > 0 && doneCount === totalSteps);
+                  const prepped = d.mesaDone || (SIMPLE_TRACKING ? !!d.dishStartedAt : (totalSteps > 0 && doneCount === totalSteps));
                   const runIdx = nonStore.findIndex(x => d.starts?.[x.origIdx] && !stepDone(d, x.origIdx, x.step));
                   // A step's own d.starts[origIdx] is only ever set when it has
                   // no sub-steps — one WITH sub-steps tracks each sub-step's own
@@ -1398,11 +1398,27 @@ function EventDayTab({
                   // was visibly counting down right below it.
                   const anySubRunning = nonStore.some(x => Array.isArray(x.step.subs) && x.step.subs.length > 0 &&
                     x.step.subs.some((_, sbi) => !!(d.starts && d.starts['step_' + x.origIdx + '_sub_' + sbi])));
-                  const anyRunning = runIdx >= 0 || doneCount > 0 || anySubRunning;
+                  // Under SIMPLE_TRACKING no per-step `starts`/`manual` ever gets
+                  // written, so runIdx/doneCount/anySubRunning all permanently
+                  // read as "nothing running" — derive "Cooking" from the one
+                  // dish-level dishStartedAt stamp instead.
+                  const anyRunning = SIMPLE_TRACKING ? (!!d.dishStartedAt && !isReady) : (runIdx >= 0 || doneCount > 0 || anySubRunning);
+                  // Whether every cooking step is done — the Mark Complete gate
+                  // and the "waiting on store" banner below both key off this,
+                  // simplified to "has been started" while per-step completion
+                  // isn't being recorded.
+                  const stepsComplete = SIMPLE_TRACKING ? !!d.dishStartedAt
+                    : nonStore.every(x => stepDone(d, x.origIdx, x.step) || isD1Step(d, x.origIdx));
+                  // "0/N steps" would otherwise be stuck at 0 forever under
+                  // SIMPLE_TRACKING, since no per-step `manual` writes happen.
+                  const stepsLabel = SIMPLE_TRACKING
+                    ? (d.dishStartedAt ? T2("Started") : T2("Not started"))
+                    : `${doneCount}/${totalSteps} ${T2("steps")}`;
 
-                  // Timer for dish row
+                  // Timer for dish row — no per-step countdown while SIMPLE_TRACKING
+                  // is on, since there's no single active step to time.
                   let timerDisplay = null;
-                  if (!isReady && runIdx >= 0) {
+                  if (!SIMPLE_TRACKING && !isReady && runIdx >= 0) {
                     const el = elapsed(d, nonStore[runIdx].origIdx);
                     const tm = d.stepTm?.[nonStore[runIdx].origIdx] || nonStore[runIdx].step.tm || 0;
                     if (tm > 0) timerDisplay = <span style={{ fontSize: 12, fontWeight: 700, color: el >= tm ? C.red : C.amber }}>{fmtTimer(tm - el)}</span>;
@@ -1471,7 +1487,7 @@ function EventDayTab({
                                 narrow card cannot hold "Mixed Vegetable Raita" on one. */}
                             <div className="kh-edname" style={{ fontSize: isTablet?17:15.5, fontWeight: 700, lineHeight: 1.25, color: isReady ? K.brand : K.hdrTitle, overflowWrap: "anywhere" }}>{dishLabel(dish.name, lang)}{dish.isBaseGravy && <span style={{marginLeft:6,padding:"1px 6px",borderRadius:5,background:C.goldBg,border:`1px solid ${C.goldBorder}`,fontSize:isTablet?11:9,color:C.gold,fontWeight:700}}>🥘 Base</span>}{isCombined && dish.fns.some(fn => { const tv=(fn.v||"").toLowerCase().trim(); const uv=(currentUser?.venue||"").toLowerCase().trim(); return uv && tv && !tv.includes(uv) && !uv.includes(tv); }) && <span style={{fontSize:10,color:C.amber,marginLeft:4}}>🚛</span>}</div>
                             <div className="kh-edsub" style={{ fontSize: isTablet?13:12.5, color: K.textMuted, marginTop: 3 }}>
-                              {dish.totalPax} {T2("pax")} · {doneCount}/{totalSteps} {T2("steps")}
+                              {dish.totalPax} {T2("pax")} · {stepsLabel}
                               {d.mesaDone && <span style={{ color: K.ok, fontWeight: 600 }}> · D-1 {String.fromCharCode(10003)}</span>}
                             </div>
                           </div>
@@ -1502,7 +1518,7 @@ function EventDayTab({
                           media={dishImg ? <img src={dishImg} alt="" aria-hidden="true" onError={e=>{ e.currentTarget.style.display="none"; }}
                             style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/> : dishEmoji}
                           title={dishLabel(dish.name, lang)}
-                          sub={`${dish.totalPax} ${T2("pax")} · ${doneCount}/${totalSteps} ${T2("steps")}`}
+                          sub={`${dish.totalPax} ${T2("pax")} · ${stepsLabel}`}
                           right={statusEl}>
                         <div style={{ padding: isPhone ? "12px 16px 20px" : "0 16px 16px" }}>
 
@@ -1626,8 +1642,29 @@ function EventDayTab({
                             );
                           })()}
 
-                          {/* SOP steps — grouped by Pre-Prep and Cooking */}
-                          {(() => {
+                          {/* SOP steps — grouped by Pre-Prep and Cooking.
+                              Replaced by a single Start/running-elapsed block
+                              while SIMPLE_TRACKING is on — StepRow itself is
+                              untouched, so flipping the flag back restores
+                              this branch unchanged. */}
+                          {SIMPLE_TRACKING ? (
+                            !isReady && (
+                              <div style={{ marginTop: 4, marginBottom: 14 }}>
+                                {!d.dishStartedAt ? (
+                                  <KButton variant="accent" icon="flame" size="md"
+                                    onClick={() => setDs(dish.fEvId, dish.fIdx, { dishStartedAt: Date.now() }, dish)}
+                                    style={{ width: "100%", justifyContent: "center", padding: "12px 20px", minHeight: 44 }}>
+                                    {T2("Start Cooking")}
+                                  </KButton>
+                                ) : (
+                                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: K.hdrMeta }}>
+                                    <Icon name="flame" size={14} strokeWidth={2}/>
+                                    {T2("Cooking")} — {fmtTimer(Math.floor((Date.now() - d.dishStartedAt) / 1000))}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          ) : (() => {
                             const prePrep = nonStore.filter(x => !!x.step.d1);
                             const cooking = nonStore.filter(x => !x.step.d1);
                             return (
@@ -1710,7 +1747,7 @@ function EventDayTab({
                           {/* Every step done but the store lot is not — say so.
                               Previously the sign-off panel just never appeared
                               and there was nothing on screen to explain it. */}
-                          {!secStoreDone && !isReady && nonStore.every(x => stepDone(d, x.origIdx, x.step) || isD1Step(d, x.origIdx)) && (
+                          {!secStoreDone && !isReady && stepsComplete && (
                             <div style={{ marginTop: 14, padding: "13px 16px", borderRadius: K.rLg,
                               display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap",
                               backgroundColor: K.warnBg, border: `1px solid ${K.warnBorder}` }}>
@@ -1728,7 +1765,7 @@ function EventDayTab({
                           )}
 
                           {/* All done → sign off (venue-aware) */}
-                          {secStoreDone && nonStore.every(x => stepDone(d, x.origIdx, x.step) || isD1Step(d, x.origIdx)) && !isReady && (()=>{
+                          {secStoreDone && stepsComplete && !isReady && (()=>{
                             const tev = todayEvs.find(e => e.id === dish.fEvId);
                             const sameVenue = venueMatches(tev?.venue);
                             const needsTransport = tabVenue && tev?.venue && !sameVenue;
@@ -2256,6 +2293,15 @@ function EventDayTab({
 // for the one before it again; Prep Day reads this same flag.
 const SEQUENTIAL_STEPS = false;
 
+// TEMPORARY (per user request, 2026-12-30): kitchen staff want just one
+// Start button and one End button per dish — no per-step timers — until
+// further notice. Flip to false to restore full per-step tracking; nothing
+// else needs to change, since kitchen_tracking's schema/sync, StepRow and
+// Prep Day's own dishStartedAt/dishCompletedAt fields are untouched either
+// way. Prep Day reads this same flag (imported from here, like
+// SEQUENTIAL_STEPS already is).
+const SIMPLE_TRACKING = true;
+
 // ── StepRow ──
 function StepRow({ num, title, desc, ccp, done, running, overdue, elapsedSec, timerSec, locked, d1Badge, onStart, onDone, onUndo, doneTime, doneElapsed, subs, stepKey, d2d, setDsFn, large, lang = "en", parentKey, alarmMuted, muteAlarm, clearMuteAlarm, overdueCollector }) {
   const remaining = timerSec - elapsedSec;
@@ -2393,4 +2439,4 @@ function StepRow({ num, title, desc, ccp, done, running, overdue, elapsedSec, ti
 // StepRow is exported so Prep Day can render its steps with the same component
 // rather than keeping a parallel copy that drifts out of step on styling, on
 // the Undo key-shape fix, and on the overtime alarm.
-export { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm };
+export { EventDayTab, StepRow, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm };

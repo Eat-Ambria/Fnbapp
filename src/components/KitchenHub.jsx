@@ -23,7 +23,7 @@ import { K, type, tone } from '../utils/theme.js';
 import { catMeta, ingredientEmoji } from '../data/ingredientIcons.js';
 import { ripple } from '../utils/ripple.js';
 import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark, KSheet, KStableLabel } from './KitchenUI.jsx';
-import { EventDayTab, StepRow, SEQUENTIAL_STEPS, startAlarm, stopAlarm } from './EventDayTab.jsx';
+import { EventDayTab, StepRow, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm } from './EventDayTab.jsx';
 import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
@@ -3135,6 +3135,45 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
       /></div>;
     });
   }
+  // Prep Day's "mark done" block for one dish — pulled out of its two
+  // near-identical inline call sites (the "large" phone-sheet variant and
+  // the "compact" admin-grid variant) so SIMPLE_TRACKING only has to be
+  // written once. ssDone: whether the section's own "collect from store"
+  // list is finished (computed by each call site via ssReadD1, which this
+  // function has no closure access to — it lives inside the tab==="d1" IIFE
+  // further down, this one doesn't).
+  //
+  // Folding both sites through this one function also fixes a pre-existing
+  // inconsistency between them: the compact variant previously showed "Mark
+  // prep done" with NO per-step gate at all, unlike the large variant's
+  // allSD check — now both consistently require it (or, under
+  // SIMPLE_TRACKING, just ssDone) regardless of which variant is on screen.
+  function renderPrepMarkDoneBlock(dish, steps, ssDone, large){
+    const d2s = ds(dish.fEvId,dish.fIdx,dish.name,dish.fns);
+    const pad = large ? "16px" : "10px";
+    const fs = large ? 18 : 12;
+    const minH = large ? 56 : 40;
+    if (d2s.mesaDone) return (<div style={{padding:"12px 0",textAlign:"center"}}><div style={{fontSize:large?14:12,color:C.green,fontWeight:700}}>✅ {T2("Prep complete")}{d2s.dishCompletedAt?" — "+fmtStamp(d2s.dishCompletedAt):""}</div></div>);
+    if (SIMPLE_TRACKING && !d2s.dishStartedAt) {
+      return (<button onClick={e=>{e.stopPropagation();setDs(dish.fEvId,dish.fIdx,{dishStartedAt:Date.now()},dish);}}
+        style={{width:"100%",padding:pad,borderRadius:large?12:8,background:C.amber,color:"#fff",border:"none",fontSize:fs,fontWeight:700,cursor:"pointer",minHeight:minH}}>
+        ▶ {T2("Start Prep")}
+      </button>);
+    }
+    const allSD = SIMPLE_TRACKING ? ssDone : (ssDone && steps.every((step,si)=>{
+      const sk="step_"+si; const hs=Array.isArray(step.subs)&&step.subs.length>0;
+      if (hs) return step.subs.every((_,sbi)=>!!(d2s.manual&&d2s.manual[sk+"_sub_"+sbi]));
+      return !!(d2s.manual&&d2s.manual[sk]);
+    }));
+    if (!allSD) return (<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {T2("Complete all steps to mark prep done")}</div></div>);
+    const elapsed = d2s.dishStartedAt?Math.floor((Date.now()-d2s.dishStartedAt)/60000):0;
+    return (<div>{elapsed>0&&<div style={{fontSize:large?13:10,color:C.muted,textAlign:"center",marginBottom:large?6:4}}>⏱ {T2("Total time")}: {elapsed} min</div>}
+      <button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}}
+        style={{width:"100%",padding:pad,borderRadius:large?12:8,background:C.green,color:"#fff",border:"none",fontSize:fs,fontWeight:700,cursor:"pointer",minHeight:minH}}>
+        ✅ {T2("Mark prep done")} — {dish.totalPax} pax
+      </button>
+    </div>);
+  }
   function setDs(evId,idx,upd,dishInfo){
     const _TOM=_freshTomorrow();
     setKitchenTracking(p=>{
@@ -5020,10 +5059,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       {renderSecStoreCardD1(sec, secItems, catObj2?.name || sec, true)}
                       {[...secItems].sort((a,b)=>{const ab=findRecipeForDish(a.name)?.bg?1:0;const bb=findRecipeForDish(b.name)?.bg?1:0;return bb-ab;}).map((dish,di)=>{
                         const isDone = !!ds(dish.fEvId,dish.fIdx,dish.name,dish.fns).mesaDone;
-                        // Dish tracking state + section-store completion, used by the
-                        // "Mark prep done" gate further down. Both were referenced there
-                        // but never declared in this scope (ReferenceError on expand).
-                        const d2s = ds(dish.fEvId,dish.fIdx,dish.name,dish.fns);
+                        // Section-store completion, read by renderPrepMarkDoneBlock's
+                        // own gate further down (it has no closure access to ssReadD1).
                         const ssDone = !!ssReadD1(sec).end;
                         const cKey = `d1dish_${dish.name.replace(/\s/g,"_")}`;
                         const isExp = expandedDishes.has(cKey);
@@ -5064,8 +5101,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                       <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"6px 16px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:14,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                     </div>);})()}
                                   <div style={{fontSize:13,fontWeight:700,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:.6}}>{T2("Steps")} — {steps.length}</div>
-                                  {renderPrepSteps(dish,steps,true)}
-                                  {(()=>{if(isDone)return(<div style={{padding:"12px 0",textAlign:"center"}}><div style={{fontSize:14,color:C.green,fontWeight:700}}>✅ {T2("Prep complete")}{d2s.dishCompletedAt?" — "+fmtStamp(d2s.dishCompletedAt):""}</div></div>);const allSD=ssDone&&steps.every((step,si)=>{const sk="step_"+si;const hs=Array.isArray(step.subs)&&step.subs.length>0;if(hs)return step.subs.every((_,sbi)=>!!(d2s.manual&&d2s.manual[sk+"_sub_"+sbi]));return !!(d2s.manual&&d2s.manual[sk]);});if(!allSD)return(<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {T2("Complete all steps to mark prep done")}</div></div>);const elapsed=d2s.dishStartedAt?Math.floor((Date.now()-d2s.dishStartedAt)/60000):0;return(<div>{elapsed>0&&<div style={{fontSize:13,color:C.muted,textAlign:"center",marginBottom:6}}>? {T2("Total time")}: {elapsed} min</div>}<button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}} style={{width:"100%",padding:"16px",borderRadius:12,background:C.green,color:"#fff",border:"none",fontSize:18,fontWeight:700,cursor:"pointer",minHeight:56}}>? {T2("Mark prep done")} — {dish.totalPax} pax</button></div>);})()}
+                                  {!SIMPLE_TRACKING && renderPrepSteps(dish,steps,true)}
+                                  {renderPrepMarkDoneBlock(dish,steps,ssDone,true)}
                                 </div>
                                 </KSheet>);})()}
                             
@@ -5126,16 +5163,29 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                       // products for what is the same underlying dish.
                       const d2dRow = ds(dish.fEvId,dish.fIdx,dish.name,dish.fns);
                       const isDone = !!d2dRow.mesaDone;
-                      const stepDoneCount = steps.filter((s,si)=>{
+                      // Section-store completion, read by renderPrepMarkDoneBlock's
+                      // own gate further down (it has no closure access to ssReadD1).
+                      const ssDoneRow = !!ssReadD1(sec).end;
+                      // Under SIMPLE_TRACKING no per-step manual/starts data is ever
+                      // written, so stepDoneCount/anyRunningRow would otherwise read
+                      // permanently stuck at 0/not-running — derive both from the
+                      // dish-level dishStartedAt stamp instead.
+                      const stepDoneCount = SIMPLE_TRACKING ? 0 : steps.filter((s,si)=>{
                         const sk="step_"+si;
                         if(s.subs&&s.subs.length>0) return s.subs.every((_,sbi)=>!!(d2dRow.manual&&d2dRow.manual[sk+"_sub_"+sbi]));
                         return !!(d2dRow.manual&&d2dRow.manual[sk]);
                       }).length;
-                      const anyRunningRow = !isDone && (stepDoneCount>0 || steps.some((s,si)=>{
+                      const anyRunningRow = !isDone && (SIMPLE_TRACKING ? !!d2dRow.dishStartedAt : (stepDoneCount>0 || steps.some((s,si)=>{
                         const sk="step_"+si;
                         if(s.subs&&s.subs.length>0) return s.subs.some((_,sbi)=>!!(d2dRow.starts&&d2dRow.starts[sk+"_sub_"+sbi]));
                         return !!(d2dRow.starts&&d2dRow.starts[sk]);
-                      }));
+                      })));
+                      // "0/N steps" would otherwise be stuck at 0 forever under
+                      // SIMPLE_TRACKING, since no per-step manual writes happen —
+                      // same Started/Not started swap EventDayTab's card uses.
+                      const stepsLabelRow = SIMPLE_TRACKING
+                        ? (d2dRow.dishStartedAt ? T2("Started") : T2("Not started"))
+                        : `${stepDoneCount}/${steps.length} ${T2("steps")}`;
                       const dishImgRow = getDishImageUrl(dishName, true);
                       const dishEmojiRow = (RECIPE_DB.cats.find(c=>c.id===dish.catId)?.icon) || "🍽";
                       // Status pill - shown on the card and, on a phone, in the
@@ -5165,7 +5215,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                 {dish.isBaseGravy&&<span style={{marginLeft:6,padding:"1px 6px",borderRadius:5,background:C.goldBg,border:`1px solid ${C.goldBorder}`,fontSize:9,color:C.gold,fontWeight:700}}>🥘 Base</span>}
                               </div>
                               <div className="kh-pdsub" style={{fontSize:12.5,color:K.textMuted,marginTop:3}}>
-                                {dish.totalPax} {T2("pax")} · {stepDoneCount}/{steps.length} {T2("steps")}
+                                {dish.totalPax} {T2("pax")} · {stepsLabelRow}
                               </div>
                             </div>
                             <span className="kh-pdst" style={{marginLeft:"auto",flexShrink:0,display:"flex",alignItems:"center"}}>
@@ -5181,7 +5231,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                               <KSheet phone={isPhone} onClose={()=>toggleDish(cKey)} closeLabel={T2("Close")}
                                 media={dishImgRow?<img src={dishImgRow} alt="" aria-hidden="true" onError={e=>{e.currentTarget.style.display="none";}} style={{width:"100%",height:"100%",objectFit:"cover",display:"block"}}/>:dishEmojiRow}
                                 title={dishLabel(dishName, lang)}
-                                sub={`${dish.totalPax} ${T2("pax")} · ${stepDoneCount}/${steps.length} ${T2("steps")}`}
+                                sub={`${dish.totalPax} ${T2("pax")} · ${stepsLabelRow}`}
                                 right={statusPillRow}>
                               <div style={isPhone?{padding:"12px 16px 20px"}:{padding:"0 15px 15px",borderTop:`1px solid ${C.border}`,marginTop:2,paddingTop:10}}>
                                 {(()=>{const pax=dish.totalPax||0;const {ing,effKg,warn,planned}=dish.isBaseGravy?getScaledIngredients(dishName,dish.fEvId,{overrideKg:dish.totalKg}):getScaledIngredients(dishName,dish.fEvId,{overrideKg:sumEffKgAcrossFns(dishName,dish.fns),overridePax:sumAdjPaxAcrossFns(dish.fns)});if(!ing||ing.length===0)return null;const yieldLbl=effKg?`${T2("target")} ${effKg.toFixed(1).replace(/\.0$/,"")} kg`:`${pax} pax`;return(
@@ -5191,8 +5241,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                     <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"3px 10px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:11,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                   </div>);})()}
                                 <div style={{fontSize:11,fontWeight:700,color:C.muted,marginBottom:6,textTransform:"uppercase",letterSpacing:.6}}>📋 {T2("Steps")} — {steps.length}</div>
-                                {renderPrepSteps(dish,steps,false)}
-                                {(()=>{const d2f=ds(dish.fEvId,dish.fIdx,dish.name,dish.fns);const elapsed=d2f.dishStartedAt?Math.floor((Date.now()-d2f.dishStartedAt)/60000):0;return(<div>{elapsed>0&&<div style={{fontSize:10,color:C.muted,textAlign:"center",marginBottom:4}}>⏱ {T2("Total time")}: {elapsed} min</div>}<button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}} style={{width:"100%",padding:"10px",borderRadius:8,background:C.green,color:"#fff",border:"none",fontSize:12,fontWeight:700,cursor:"pointer",minHeight:40}}>✅ {T2("Mark prep done")} — {dish.totalPax} pax</button></div>);})()}
+                                {!SIMPLE_TRACKING && renderPrepSteps(dish,steps,false)}
+                                {renderPrepMarkDoneBlock(dish,steps,ssDoneRow,false)}
                               </div>
                               </KSheet>);})()}
                         </div>
