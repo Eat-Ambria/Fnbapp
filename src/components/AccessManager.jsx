@@ -204,15 +204,28 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // once per subtab click — never re-run just from
   // switching the Staff Directory/Masters top-level tab, which would
   // silently discard an in-progress edit. ──
-  const MASTERS_TABS = [
-    {key:'sections', icon:'🗂', label:T2("Sections & Venues")},
-    {key:'roles', icon:'🧩', label:T2("Roles")},
-    {key:'screens', icon:'🧭', label:T2("Screens")},
-    {key:'manpowerRules', icon:'🍽', label:T2("Manpower Plan Rules")},
-    {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
-    {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
-    {key:'menuSectionCategories', icon:'🗒', label:T2("Menu Section Categories")},
-    {key:'consumptionRules', icon:'📊', label:T2("Consumption Rules")},
+  // Grouped into labeled rows (User Masters / Kitchen Manpower / Service
+  // Manpower) rather than one flat wrapped row — the subtab KEYS and each
+  // editor's own content below are unchanged, this only changes how the pill
+  // bar is organized. A group with `label:null` renders with no header
+  // (currently just Consumption Rules, which doesn't fit any of the three).
+  const MASTERS_GROUPS = [
+    {label:T2("User Masters"), tabs:[
+      {key:'sections', icon:'🗂', label:T2("Sections & Venues")},
+      {key:'roles', icon:'🧩', label:T2("Roles")},
+      {key:'screens', icon:'🧭', label:T2("Screens")},
+    ]},
+    {label:T2("Kitchen Manpower"), tabs:[
+      {key:'manpowerRules', icon:'🍽', label:T2("Manpower Plan Rules")},
+      {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
+    ]},
+    {label:T2("Service Manpower"), tabs:[
+      {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
+      {key:'menuSectionCategories', icon:'🗒', label:T2("Menu Section Categories")},
+    ]},
+    {label:null, tabs:[
+      {key:'consumptionRules', icon:'📊', label:T2("Consumption Rules")},
+    ]},
   ];
   function selectMastersSubtab(key){
     setMastersSubtab(key);
@@ -779,12 +792,19 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
       {/* ══════ MASTERS TAB ══════ */}
       {canAdd&&topTab==='masters'&&(
         <div style={{marginBottom:16}}>
-          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
-            {MASTERS_TABS.map(t=>(
-              <button key={t.key} onClick={()=>selectMastersSubtab(t.key)}
-                style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${mastersSubtab===t.key?C.gold:C.border}`,background:mastersSubtab===t.key?C.goldBg:C.darkCard,color:mastersSubtab===t.key?C.gold:C.muted,fontSize:12,fontWeight:600,cursor:"pointer"}}>
-                {t.icon} {t.label}
-              </button>
+          <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:14}}>
+            {MASTERS_GROUPS.map((g,gi)=>(
+              <div key={g.label||('_ungrouped'+gi)}>
+                {g.label&&<div style={{fontSize:10.5,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.4,marginBottom:6}}>{g.label}</div>}
+                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                  {g.tabs.map(t=>(
+                    <button key={t.key} onClick={()=>selectMastersSubtab(t.key)}
+                      style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${mastersSubtab===t.key?C.gold:C.border}`,background:mastersSubtab===t.key?C.goldBg:C.darkCard,color:mastersSubtab===t.key?C.gold:C.muted,fontSize:12,fontWeight:600,cursor:"pointer"}}>
+                      {t.icon} {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
 
