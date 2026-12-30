@@ -1571,6 +1571,14 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // SOP/recipe category, see dishStatus() below — unchanged by this fetch).
   // {event_id: Set<dishName>}, null until first loaded.
   const [daySheetDishesByEvent, setDaySheetDishesByEvent] = useState(null);
+  // A fetch error also leaves daySheetDishesByEvent at {} — same shape as a
+  // day with genuinely zero event_items anywhere. Without this flag,
+  // daySheetMenuArr's "never opened, fall back to the mirror" branch below
+  // couldn't tell a real network/Supabase failure from that, and would
+  // silently fall every function on the day back to the events.menu mirror
+  // on error — exactly the mirror-disagrees-with-real-selections bug this
+  // fetch exists to avoid, with no visible sign anything had failed.
+  const [daySheetDishesByEventFailed, setDaySheetDishesByEventFailed] = useState(false);
   // Inlines the same "__combined__:from..to" parsing the Planning tab IIFE's
   // own isCombinedId/combinedRangeOf do, so this top-level effect can
   // compute the same event-id set dateEvs itself resolves to, without
@@ -1602,8 +1610,8 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     return ids.length>0 ? ids.slice().sort().join(',') : '__none__';
   },[showDaySheet, planSelDate, planEvId, evList]);
   useEffect(()=>{
-    if(!daySheetEvIdsKey){ setDaySheetDishesByEvent(null); return; }
-    if(daySheetEvIdsKey==='__none__'){ setDaySheetDishesByEvent({}); return; }
+    if(!daySheetEvIdsKey){ setDaySheetDishesByEvent(null); setDaySheetDishesByEventFailed(false); return; }
+    if(daySheetEvIdsKey==='__none__'){ setDaySheetDishesByEvent({}); setDaySheetDishesByEventFailed(false); return; }
     const ids = daySheetEvIdsKey.split(',').filter(Boolean);
     // Reset to null (not left holding the PREVIOUS key's data) the moment
     // the key itself changes, not just when the sheet closes — otherwise a
@@ -1614,6 +1622,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     // than "still loading" for that window.
     let cancelled = false;
     setDaySheetDishesByEvent(null);
+    setDaySheetDishesByEventFailed(false);
     (async()=>{
       try{
         // fetchAllRows, not a bare .select() — a busy day's combined
@@ -1642,7 +1651,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         if(!cancelled) setDaySheetDishesByEvent(byEvent);
       }catch(e){
         console.error('[DayDishSheet] failed to load real per-function selection', e);
-        if(!cancelled) setDaySheetDishesByEvent({});
+        if(!cancelled){ setDaySheetDishesByEvent({}); setDaySheetDishesByEventFailed(true); }
       }
     })();
     return ()=>{ cancelled=true; };
@@ -1763,9 +1772,30 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   // Same post-selection filtering menuArr() applies (outsourced dishes,
   // external caterer, pinned-dept exclusions) — just sourced from the real
   // event_items fetch above instead of the stale events.menu mirror.
+  //
+  // Per-function fallback: a function whose Items tab has never been opened
+  // has ZERO event_items rows — not "selections that happen to be empty."
+  // Without this, such a function (e.g. a brand-new test booking) prints
+  // "0 dishes" forever, even though a package/menu IS assigned and mirrored
+  // onto events.menu. So once daySheetDishesByEvent has actually loaded (not
+  // null — mid-fetch must still render as empty, not fall back early), any
+  // function with no real event_items rows at all falls back to menuArr(ev)
+  // (the events.menu mirror, with its own equivalent filtering). The moment
+  // a function has ANY real event_items rows, this keeps trusting them
+  // exclusively, same as before — that's what protects the original
+  // Tanya Ahlawat bug fix (mirror disagreeing with real per-dish section
+  // reassignments) for every function that HAS actually been customized.
+  // Also gated on !daySheetDishesByEventFailed — a fetch error leaves
+  // daySheetDishesByEvent at {}, identical in shape to "genuinely zero
+  // event_items on this day," and must NOT be read as "never opened" or
+  // every function on the day would silently fall back to the mirror.
   function daySheetMenuArr(ev){
     if (ev.external_caterer) return [];
-    let arr = Array.from((daySheetDishesByEvent||{})[ev.id] || []);
+    const realSet = (daySheetDishesByEvent||{})[ev.id];
+    if (daySheetDishesByEvent !== null && !daySheetDishesByEventFailed && (!realSet || realSet.size === 0)) {
+      return menuArr(ev);
+    }
+    let arr = Array.from(realSet || []);
     const out = ev.outsourced_dishes;
     if (Array.isArray(out) && out.length > 0) {
       const skip = new Set(out);
