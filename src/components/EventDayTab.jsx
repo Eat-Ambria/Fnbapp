@@ -1650,6 +1650,7 @@ function EventDayTab({
                           {SIMPLE_TRACKING ? (
                             !isReady && (
                               <div style={{ marginTop: 4, marginBottom: 14 }}>
+                                <StepsReadOnly steps={nonStore.map(x => x.step)} large={isSectionUser} />
                                 {!d.dishStartedAt ? (
                                   <KButton variant="accent" icon="flame" size="md"
                                     onClick={() => setDs(dish.fEvId, dish.fIdx, { dishStartedAt: Date.now() }, dish)}
@@ -2436,7 +2437,49 @@ function StepRow({ num, title, desc, ccp, done, running, overdue, elapsedSec, ti
   );
 }
 
+// Read-only step list for SIMPLE_TRACKING: the user still wants to see what
+// a dish's steps actually are (title/instructions/CCP warnings), just with
+// no per-step Start/Done/Undo controls or timers — those stay off while the
+// flag is on. Exported so Prep Day can reuse it instead of keeping a copy.
+function StepsReadOnly({ steps, large }) {
+  if (!steps || steps.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 10 }}>
+      {steps.map((step, si) => {
+        const title = cleanStepText(step.t) + (step.live ? " 🔴" : "");
+        const rawDesc = cleanStepText(step.i || step.desc || "");
+        const desc = rawDesc && !title.includes(rawDesc) && !rawDesc.includes(title) ? rawDesc : "";
+        const ccp = step.ccp ? cleanStepText(step.ccp) : null;
+        return (
+          <div key={si} style={{ display: "flex", gap: large ? 12 : 9, alignItems: "flex-start", padding: large ? "9px 0" : "6px 0", borderBottom: `1px solid ${C.border}20` }}>
+            <div style={{ width: large ? 26 : 20, height: large ? 26 : 20, borderRadius: large ? 8 : 6, flexShrink: 0, marginTop: 1, display: "flex", alignItems: "center", justifyContent: "center", fontSize: large ? 12 : 10.5, fontWeight: 700, background: K.surfaceAlt, border: `1px solid ${K.line}`, color: K.textMuted }}>
+              {si + 1}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: large ? 14 : 12.5, fontWeight: 600, color: K.hdrTitle }}>{title}</div>
+              {desc && <div style={{ fontSize: large ? 12 : 11, color: K.textMuted, marginTop: 1 }}>{desc}</div>}
+              {ccp && <div style={{ fontSize: large ? 12 : 11, color: C.red, marginTop: 2 }}>🔴 CCP: {ccp}</div>}
+              {Array.isArray(step.subs) && step.subs.length > 0 && (
+                <div style={{ marginTop: 4, paddingLeft: 10, borderLeft: `2px solid ${K.line}` }}>
+                  {step.subs.map((sb, sbi) => (
+                    <div key={sbi} style={{ fontSize: large ? 12.5 : 11, color: K.textMuted, padding: "2px 0" }}>
+                      · {cleanStepText(sb.t)}{sb.i ? ` — ${cleanStepText(sb.i)}` : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // StepRow is exported so Prep Day can render its steps with the same component
 // rather than keeping a parallel copy that drifts out of step on styling, on
-// the Undo key-shape fix, and on the overtime alarm.
-export { EventDayTab, StepRow, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm };
+// the Undo key-shape fix, and on the overtime alarm. cleanStepText is exported
+// for the same reason — Prep Day used to keep its own copy that had drifted
+// into a no-op stub (just trim()), silently showing raw "(15 kg / 200 PAX)"
+// text baked into SOP steps instead of stripping it.
+export { EventDayTab, StepRow, StepsReadOnly, cleanStepText, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm };

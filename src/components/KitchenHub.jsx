@@ -23,7 +23,7 @@ import { K, type, tone } from '../utils/theme.js';
 import { catMeta, ingredientEmoji } from '../data/ingredientIcons.js';
 import { ripple } from '../utils/ripple.js';
 import { Icon, KTabs, KButton, KPill, KStat, KPanel, KColHead, KProgress, KBanner, KModal, KToast, ModalWatermark, KSheet, KStableLabel } from './KitchenUI.jsx';
-import { EventDayTab, StepRow, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm } from './EventDayTab.jsx';
+import { EventDayTab, StepRow, StepsReadOnly, cleanStepText, SEQUENTIAL_STEPS, SIMPLE_TRACKING, startAlarm, stopAlarm } from './EventDayTab.jsx';
 import { hasPermission, getScreenAccess } from '../data/permissions.js';
 import { logActivity } from './ActivityLog.jsx';
 import { syncKitchenMenuMirror, resolvePkgName } from '../lib/eventItems.js';
@@ -527,13 +527,6 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
   }
 
   
-
-  // -- Strip hardcoded quantities from SOP step text --
-  // SOPs have "पनीर (15 kg / 200 PAX)" baked in — we show scaled ingredients separately
-  function cleanStepText(text) {
-    if (!text) return "";
-    return text.trim();
-  }
 
   // Section tablet filtering — always uses sop_categories (set in Access Manager)
   const isSectionUser = currentUser?.role?.startsWith('section_');
@@ -5101,6 +5094,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                       <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"6px 16px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:14,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                     </div>);})()}
                                   <div style={{fontSize:13,fontWeight:700,color:C.muted,marginBottom:8,textTransform:"uppercase",letterSpacing:.6}}>{T2("Steps")} — {steps.length}</div>
+                                  {SIMPLE_TRACKING && <StepsReadOnly steps={steps} large={true} />}
                                   {!SIMPLE_TRACKING && renderPrepSteps(dish,steps,true)}
                                   {renderPrepMarkDoneBlock(dish,steps,ssDone,true)}
                                 </div>
@@ -5241,6 +5235,7 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
                                     <div className="kh-inglist" style={{display:"flex",flexWrap:"wrap",gap:"3px 10px"}}>{ing.filter(i=>i.q>0).map((i,ii)=>(<span key={ii} style={{fontSize:11,color:C.text}}>{i.n}: <b style={{color:C.gold+"cc"}}>{fmtQty(i)}</b></span>))}</div>
                                   </div>);})()}
                                 <div style={{fontSize:11,fontWeight:700,color:C.muted,marginBottom:6,textTransform:"uppercase",letterSpacing:.6}}>📋 {T2("Steps")} — {steps.length}</div>
+                                {SIMPLE_TRACKING && <StepsReadOnly steps={steps} large={false} />}
                                 {!SIMPLE_TRACKING && renderPrepSteps(dish,steps,false)}
                                 {renderPrepMarkDoneBlock(dish,steps,ssDoneRow,false)}
                               </div>
