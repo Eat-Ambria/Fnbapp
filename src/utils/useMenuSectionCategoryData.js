@@ -85,6 +85,26 @@ export function useMenuSectionCategoryData(event) {
       var firstError = res.map(function (r) { return r && r.error; }).filter(Boolean)[0];
       if (firstError) throw firstError;
       var dishNames = (res[0].data || []).map(function (r) { return r.dish_name; }).filter(Boolean);
+      // event_items stays empty until this function's Items tab has been
+      // opened at least once (see KitchenHub.jsx's daySheetMenuArr, which
+      // hit the exact same thing for the Kitchen Day Sheet) — a package
+      // already assigned to a brand-new/untouched function means its real
+      // dishes sit on events.menu (the Kitchen-only mirror) with nothing in
+      // event_items yet, so this printed every "On the menu" section as
+      // "Nothing on this function's menu" even though a menu was assigned.
+      // Fall back to that mirror ONLY when event_items has genuinely zero
+      // rows (this query already throws on a real fetch error, caught
+      // below, so reaching this line means the read itself succeeded) —
+      // once a function has any real event_items rows, keep trusting them
+      // exclusively, same as before.
+      if (dishNames.length === 0) {
+        var mirror = event.menu;
+        var mirrorArr;
+        if (Array.isArray(mirror)) mirrorArr = mirror;
+        else if (typeof mirror === 'string' && mirror) { try { mirrorArr = JSON.parse(mirror); } catch (e) { mirrorArr = []; } }
+        else mirrorArr = [];
+        dishNames = mirrorArr.filter(Boolean);
+      }
       var sectionsById = {};
       (res[1].data || []).forEach(function (s) { sectionsById[s.id] = s; });
       var categoryMapBySection = {};
