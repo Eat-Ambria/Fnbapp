@@ -27,6 +27,7 @@ export function SalesCatalogueView({ lang = "en", currentUser = null }) {
   // Filters
   var [searchQ, setSearchQ]         = useState('');
   var [deptFilter, setDeptFilter]   = useState('all');
+  var [catFilter, setCatFilter]     = useState('all'); // SOP section (RECIPE_DB.cats id)
   var [dietFilter, setDietFilter]   = useState('all');
   var [metaFilter, setMetaFilter]   = useState('all'); // 'all' | 'enriched' | 'bare'
   // Editing description locally (debounced save)
@@ -114,6 +115,7 @@ export function SalesCatalogueView({ lang = "en", currentUser = null }) {
         var dept = (m && m.sales_dept) || DEFAULT_DEPT;
         if (dept !== deptFilter) return false;
       }
+      if (catFilter !== 'all' && d.catId !== catFilter) return false;
       if (dietFilter !== 'all') {
         var diet = (m && m.diet_tag) || DEFAULT_DIET;
         if (diet !== dietFilter) return false;
@@ -122,7 +124,7 @@ export function SalesCatalogueView({ lang = "en", currentUser = null }) {
       if (metaFilter === 'bare' && m) return false;
       return true;
     });
-  }, [allDishes, meta, searchQ, deptFilter, dietFilter, metaFilter]);
+  }, [allDishes, meta, searchQ, deptFilter, catFilter, dietFilter, metaFilter]);
 
   // ── Stats ──
   var stats = useMemo(function(){
@@ -134,6 +136,19 @@ export function SalesCatalogueView({ lang = "en", currentUser = null }) {
   }, [allDishes, meta]);
 
   var selectedList = useMemo(function(){ return Object.keys(selected).filter(function(k){ return selected[k]; }); }, [selected]);
+
+  // ── SOP section filter options (RECIPE_DB.cats, same ids/names/icons the
+  // Category column already shows per dish). "other" isn't a real RECIPE_DB
+  // category — it's allDishes' own fallback id (line ~40) for any dish
+  // getCatIdForDish can't match — but the Category column shows those dishes
+  // as "Other", so the filter needs a matching option or they're unreachable
+  // through it. ──
+  var sopCatOptions = useMemo(function(){
+    var cats = (RECIPE_DB.cats || [])
+      .slice()
+      .sort(function(a, b){ return (a.name || '').localeCompare(b.name || ''); });
+    return cats.concat([{ id: 'other', name: 'Other', icon: '🍽' }]);
+  }, []);
 
   // ── Save one row (upsert) ──
   async function saveRow(dishName, patch) {
@@ -300,6 +315,11 @@ export function SalesCatalogueView({ lang = "en", currentUser = null }) {
           style={filterSelectStyle()}>
           <option value="all">{T2("All departments")}</option>
           {SALES_DEPTS.map(function(d){ return <option key={d.id} value={d.id}>{d.icon} {d.name}</option>; })}
+        </select>
+        <select value={catFilter} onChange={function(e){ setCatFilter(e.target.value); }}
+          style={filterSelectStyle()}>
+          <option value="all">{T2("All SOP sections")}</option>
+          {sopCatOptions.map(function(c){ return <option key={c.id} value={c.id}>{c.icon || '🍽'} {c.name}</option>; })}
         </select>
         <select value={dietFilter} onChange={function(e){ setDietFilter(e.target.value); }}
           style={filterSelectStyle()}>
