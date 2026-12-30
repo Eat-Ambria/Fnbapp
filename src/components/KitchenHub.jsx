@@ -3158,7 +3158,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
       if (hs) return step.subs.every((_,sbi)=>!!(d2s.manual&&d2s.manual[sk+"_sub_"+sbi]));
       return !!(d2s.manual&&d2s.manual[sk]);
     }));
-    if (!allSD) return (<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {T2("Complete all steps to mark prep done")}</div></div>);
+    // Under SIMPLE_TRACKING allSD is just ssDone — there are no interactive
+    // steps left to "complete" (StepsReadOnly is inert), so the old message
+    // was telling the chef to do something that no longer exists on screen.
+    // The real, only blocker in this mode is the section's own collect-from-
+    // store list.
+    if (!allSD) return (<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {SIMPLE_TRACKING ? T2("Finish the collect-from-store list for this section to mark prep done") : T2("Complete all steps to mark prep done")}</div></div>);
     const elapsed = d2s.dishStartedAt?Math.floor((Date.now()-d2s.dishStartedAt)/60000):0;
     return (<div>{elapsed>0&&<div style={{fontSize:large?13:10,color:C.muted,textAlign:"center",marginBottom:large?6:4}}>⏱ {T2("Total time")}: {elapsed} min</div>}
       <button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}}
