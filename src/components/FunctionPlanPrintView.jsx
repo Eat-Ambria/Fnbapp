@@ -835,6 +835,21 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     return minSectionOrderForDept(a.id) - minSectionOrderForDept(b.id);
   });
 
+  // ── Flat Items-by-Section page — every dish CURRENTLY on this function's
+  // menu (events.menu/event_items, same source each dept's own list above
+  // reads), grouped ONCE by its own catalogue/package section instead of
+  // being split per-department like the diff/no-package column above (the
+  // same dish's two different placements in two different depts still
+  // produce two entries here, one per section, via expandPlacements'
+  // existing dept-unscoped behavior — deptId omitted below). Printed as a
+  // separate page after the main FP sheet (see its own render block for
+  // the forced page-break), by request: "a flat list of that function's
+  // items grouped by the section they appear in the package and catalogue".
+  var allMenuNames = Array.from(new Set(
+    [].concat.apply([], Object.keys(itemsByDept || {}).map(function(d){ return itemsByDept[d] || []; }))
+  ));
+  var allMenuGroups = groupFlatEntriesBySection(expandPlacements(sortedByVeg(allMenuNames, dishSectionOrder), null));
+
   return createPortal(
     <div className="fp-print-root" style={{ position: "fixed", inset: 0, zIndex: 200, background: "#fff", overflowY: "auto" }}>
       {/* Browsers don't paginate a `position: fixed` overlay as the page to
@@ -1206,6 +1221,39 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
             <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".5px", color: "#555" }}>{T2("MGR")}: {mgrName || '_______________'}</div>
             <div style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".5px", color: "#555" }}>{T2("Date")}: {prettyDate(localDateStr(new Date()))}</div>
           </div>
+        </div>
+
+        {/* ── Flat Items-by-Section page — forced onto its own printed page
+            (breakBefore, same fragmentation-property family SubHead/Bullet
+            already use elsewhere in this file) right after the FP sheet
+            above. Dense multi-column layout (not the two-column
+            diff/F&B-info grid above it) so a full multi-section menu still
+            fits on one physical page. */}
+        <div style={{ breakBefore: "page", paddingTop: 14 }}>
+          <div style={{ textAlign: "center", marginBottom: 8 }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>{T2("Menu — All Items by Section")}</div>
+            <div style={{ fontSize: 8.5, color: "#555", marginTop: 1 }}>
+              {event.guest || ''} · {prettyDate(event.date)}{event.pax != null ? (' · ' + event.pax + ' ' + T2("pax")) : ''}
+            </div>
+          </div>
+          {allMenuGroups.length === 0 ? (
+            <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555", textAlign: "center" }}>{T2("No items selected yet.")}</div>
+          ) : (
+            <div style={{ columnCount: 4, columnGap: 14 }}>
+              {allMenuGroups.map(function(g){
+                return (
+                  <div key={g.sec} style={{ breakInside: "avoid", marginBottom: 6 }}>
+                    <div style={{ fontSize: 8.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .2, borderBottom: "1px solid #000", paddingBottom: 1, marginBottom: 2 }}>
+                      {g.sec === 'Extras' ? T2('Extras') : g.sec}
+                    </div>
+                    {g.entries.map(function(entry, ei){
+                      return <div key={entry.name + '::' + ei} style={{ fontSize: 8, lineHeight: 1.25 }}>{entry.name}{outTag(entry.name)}</div>;
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     </div>,
