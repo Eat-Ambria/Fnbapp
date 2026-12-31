@@ -3196,7 +3196,12 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
     if (!allSD) return (<div style={{padding:"12px 0",textAlign:"center"}}><div style={{padding:"14px",borderRadius:12,background:C.faint+"30",border:"1.5px dashed "+C.border,color:C.muted,fontSize:14}}>👉 {SIMPLE_TRACKING ? T2("Finish the collect-from-store list for this section to mark prep done") : T2("Complete all steps to mark prep done")}</div></div>);
     const elapsed = d2s.dishStartedAt?Math.floor((Date.now()-d2s.dishStartedAt)/60000):0;
     return (<div>{elapsed>0&&<div style={{fontSize:large?13:10,color:C.muted,textAlign:"center",marginBottom:large?6:4}}>⏱ {T2("Total time")}: {elapsed} min</div>}
-      <button onClick={e=>{e.stopPropagation();openUsageModal(dish,dish.totalPax,true,()=>{setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);});}}
+      {/* Mark prep done is a direct action, no Yield/Weight + ingredient-usage
+          modal — that capture belongs to Event Day's actual final-cooked
+          output (onBeforeDishDone, below), not D-1 prep, which is rarely the
+          dish's real final quantity (e.g. soaked/ground dal, not the served
+          plate). User-reported this modal firing on Prep Day too was "dumb". */}
+      <button onClick={e=>{e.stopPropagation();setDs(dish.fEvId,dish.fIdx,{mesaDone:true,dishCompletedAt:Date.now()},dish);}}
         style={{width:"100%",padding:pad,borderRadius:large?12:8,background:C.green,color:"#fff",border:"none",fontSize:fs,fontWeight:700,cursor:"pointer",minHeight:minH}}>
         ✅ {T2("Mark prep done")} — {dish.totalPax} pax
       </button>
