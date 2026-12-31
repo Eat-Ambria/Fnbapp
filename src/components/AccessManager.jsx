@@ -54,6 +54,12 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // buttons cluttering the header) ──
   const [topTab, setTopTab] = useState('staff');
   const [mastersSubtab, setMastersSubtab] = useState('sections');
+  // Which Masters MAIN tab (group) is open — a second level above
+  // mastersSubtab, mirroring how ConsumptionRulesConfig already nests its
+  // own Function Type Mapping / Consumption Coefficients sub-tabs inside
+  // one Masters pill. Must stay in sync with mastersSubtab's own default
+  // ('sections' lives under 'userMasters').
+  const [mastersGroup, setMastersGroup] = useState('userMasters');
   // The Manage Screens editor's 6-column grid (56/40/1fr/1fr/70/90) has a
   // wider intrinsic minimum than most tablets, let alone a phone — its own
   // breakpoint, not the shared 1024px shell one.
@@ -204,33 +210,47 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
   // once per subtab click — never re-run just from
   // switching the Staff Directory/Masters top-level tab, which would
   // silently discard an in-progress edit. ──
-  // Grouped into labeled rows (User Masters / Kitchen Manpower / Service
-  // Manpower) rather than one flat wrapped row — the subtab KEYS and each
-  // editor's own content below are unchanged, this only changes how the pill
-  // bar is organized. A group with `label:null` renders with no header
-  // (currently just Consumption Rules, which doesn't fit any of the three).
+  // Two-level nav: a MAIN tab per group (User Masters / Kitchen Manpower /
+  // Service Manpower / Consumption Rules), each with its own row of
+  // sub-tabs underneath — Consumption Rules has none here because it
+  // already nests its own 2 sub-tabs INSIDE ConsumptionRulesConfig, the
+  // exact pattern the other 3 groups now follow one level up. `tabs:null`
+  // means "this group's own key IS its mastersSubtab" (nothing to pick
+  // between at this level).
   const MASTERS_GROUPS = [
-    {label:T2("User Masters"), tabs:[
+    {key:'userMasters', icon:'🗂', label:T2("User Masters"), tabs:[
       {key:'sections', icon:'🗂', label:T2("Sections & Venues")},
       {key:'roles', icon:'🧩', label:T2("Roles")},
       {key:'screens', icon:'🧭', label:T2("Screens")},
     ]},
-    {label:T2("Kitchen Manpower"), tabs:[
+    {key:'kitchenManpower', icon:'🍽', label:T2("Kitchen Manpower"), tabs:[
       {key:'manpowerRules', icon:'🍽', label:T2("Manpower Plan Rules")},
       {key:'sectionTimings', icon:'⏱', label:T2("Day Sheet Section Timings")},
     ]},
-    {label:T2("Service Manpower"), tabs:[
+    {key:'serviceManpower', icon:'🧑‍🍳', label:T2("Service Manpower"), tabs:[
       {key:'serviceBaselines', icon:'🧑‍🍳', label:T2("Service Manpower Baselines")},
       {key:'menuSectionCategories', icon:'🗒', label:T2("Menu Section Categories")},
     ]},
-    {label:null, tabs:[
-      {key:'consumptionRules', icon:'📊', label:T2("Consumption Rules")},
-    ]},
+    {key:'consumptionRules', icon:'📊', label:T2("Consumption Rules"), tabs:null},
   ];
   function selectMastersSubtab(key){
     setMastersSubtab(key);
     if(key==='roles') setRoleEditKey(null);
     if(key==='screens') openScreenManager();
+  }
+  function selectMastersGroup(key){
+    // Re-clicking the ALREADY-active group must be a no-op on mastersSubtab
+    // — otherwise it snaps back to that group's first sub-tab every time,
+    // unmounting (and silently discarding any in-progress edit in) whichever
+    // sub-tab the admin had actually navigated to within this same group.
+    if(key===mastersGroup) return;
+    setMastersGroup(key);
+    var g = MASTERS_GROUPS.find(function(gg){ return gg.key===key; });
+    // Entering a DIFFERENT group always lands on its first sub-tab (or, for
+    // a tabs:null group, the group's own key) — never leaves mastersSubtab
+    // pointing at a different group's editor while this one's content area
+    // tries to render.
+    selectMastersSubtab(g && g.tabs && g.tabs.length ? g.tabs[0].key : key);
   }
 
   // ── FP re-open code — a shared code staff must enter to unlock a Function
@@ -790,23 +810,37 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
       )}
 
       {/* ══════ MASTERS TAB ══════ */}
-      {canAdd&&topTab==='masters'&&(
+      {canAdd&&topTab==='masters'&&(function(){
+        var activeGroup = MASTERS_GROUPS.find(function(g){ return g.key===mastersGroup; });
+        var activeTabs = activeGroup && activeGroup.tabs;
+        return (
         <div style={{marginBottom:16}}>
-          <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:14}}>
-            {MASTERS_GROUPS.map((g,gi)=>(
-              <div key={g.label||('_ungrouped'+gi)}>
-                {g.label&&<div style={{fontSize:10.5,fontWeight:700,color:C.faint,textTransform:"uppercase",letterSpacing:.4,marginBottom:6}}>{g.label}</div>}
-                <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
-                  {g.tabs.map(t=>(
-                    <button key={t.key} onClick={()=>selectMastersSubtab(t.key)}
-                      style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${mastersSubtab===t.key?C.gold:C.border}`,background:mastersSubtab===t.key?C.goldBg:C.darkCard,color:mastersSubtab===t.key?C.gold:C.muted,fontSize:12,fontWeight:600,cursor:"pointer"}}>
-                      {t.icon} {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* Main tabs — one per group, same underline style the outer
+              Staff Directory/Masters tab strip uses, so this reads as a
+              second-level tab bar rather than more pills. */}
+          <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14,borderBottom:`1px solid ${C.border}`}}>
+            {MASTERS_GROUPS.map(g=>(
+              <button key={g.key} onClick={()=>selectMastersGroup(g.key)}
+                style={{padding:"9px 16px",borderRadius:"10px 10px 0 0",border:"none",borderBottom:`2px solid ${mastersGroup===g.key?C.gold:"transparent"}`,background:mastersGroup===g.key?C.goldBg:"transparent",color:mastersGroup===g.key?C.gold:C.muted,fontSize:13,fontWeight:600,cursor:"pointer",marginBottom:-1}}>
+                {g.icon} {g.label}
+              </button>
             ))}
           </div>
+
+          {/* Sub-tabs — only when the active group actually has more than
+              one editor to choose between (Consumption Rules doesn't; it
+              nests its own 2 sub-tabs inside ConsumptionRulesConfig instead,
+              one level further down). */}
+          {activeTabs&&activeTabs.length>1&&(
+            <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:14}}>
+              {activeTabs.map(t=>(
+                <button key={t.key} onClick={()=>selectMastersSubtab(t.key)}
+                  style={{padding:"8px 14px",borderRadius:20,border:`1px solid ${mastersSubtab===t.key?C.gold:C.border}`,background:mastersSubtab===t.key?C.goldBg:C.darkCard,color:mastersSubtab===t.key?C.gold:C.muted,fontSize:12,fontWeight:600,cursor:"pointer"}}>
+                  {t.icon} {t.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <Modal open={mastersSubtab==='sections'} onClose={()=>{}} wide embedded>
             <div style={{padding:"20px 24px",borderBottom:`1px solid ${C.border}`}}>
@@ -1105,7 +1139,8 @@ function AccessManager({lang="en", empDb, setEmpDb, currentUser=null, syncToServ
           <MenuSectionCategoryConfig open={mastersSubtab==='menuSectionCategories'} onClose={()=>{}} lang={lang} embedded />
           <ConsumptionRulesConfig open={mastersSubtab==='consumptionRules'} onClose={()=>{}} lang={lang} embedded />
         </div>
-      )}
+        );
+      })()}
 
       {(topTab==='staff'||!canAdd)&&(<React.Fragment>
 
