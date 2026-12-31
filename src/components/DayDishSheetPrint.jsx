@@ -54,17 +54,40 @@ var BADGE_COUNT_FONT = '700 15px Georgia, "Times New Roman", serif';
 // if admin-configured manpower rules ever produce an absurd breakdown list)
 // — it is never reached in any real case checked, and reaching it would
 // only under-estimate this one row's cost a little, never hide any text.
-function wrapLineCount(text, availWidthPx, maxLines) {
+function wrapLineCount(text, availWidthPx, maxLines, font) {
   if (!text) return 1;
   // No room at all for the text — assume the WORST (so this can never
   // under-cost a row), not the best, the opposite of what an earlier
   // version of this function did here.
   if (availWidthPx <= 0) return maxLines;
+  // font: defaults to the manpower badge's own font (its original one caller) —
+  // the guest-preference note below passes its OWN font instead, since it
+  // renders at a different size than the badge's breakdown text and reusing
+  // the badge's smaller font here would under-estimate how much it wraps
+  // (the exact "under-cost a row" this function's own guard above exists to
+  // prevent).
+  font = font || BADGE_BREAKDOWN_FONT;
+  // An explicit newline forces its own visual line under this box's own
+  // whiteSpace:"pre-wrap" (the manpower badge's breakdown text is always a
+  // single comma-joined line with no '\n', so this is a no-op there; the
+  // guest-preference note below is free-form admin text where a line break
+  // is an expected way to list several notes, and splitting only on ' '
+  // below would silently treat "No onion\nNo garlic" as one long line,
+  // under-costing it against what pre-wrap actually renders).
+  if (text.indexOf('\n') !== -1) {
+    var segments = text.split('\n');
+    var total = 0;
+    for (var si = 0; si < segments.length; si++) {
+      total += wrapLineCount(segments[si], availWidthPx, maxLines - total, font);
+      if (total >= maxLines) return maxLines;
+    }
+    return total;
+  }
   var words = text.split(' ');
   var lines = 1, cur = '';
   for (var i = 0; i < words.length; i++) {
     var w = words[i];
-    var wWidth = textWidthPx(w, BADGE_BREAKDOWN_FONT);
+    var wWidth = textWidthPx(w, font);
     if (wWidth > availWidthPx) {
       // An unbreakable token (e.g. the "+Conti/Desserts"-style lent-counter
       // suffix, which has no spaces) wider than one whole line — the real
@@ -80,7 +103,7 @@ function wrapLineCount(text, availWidthPx, maxLines) {
       continue;
     }
     var test = cur ? cur + ' ' + w : w;
-    if (textWidthPx(test, BADGE_BREAKDOWN_FONT) <= availWidthPx || !cur) {
+    if (textWidthPx(test, font) <= availWidthPx || !cur) {
       cur = test;
     } else {
       lines++;
@@ -419,6 +442,31 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           var MANPOWER_BADGE_FREE_LINES = 2; // the label+count side's own height already absorbs up to this many breakdown lines for free (measured live: a 3rd line is the first to actually grow the row, from ~30px to ~39px)
           var MANPOWER_BADGE_EXTRA_LINE_PX = 13; // per line beyond the free ones — measured live at ~11px/line, carrying the same missing-font-fallback headroom as every other per-unit cost here
           var MANPOWER_BADGE_MAX_LINES = 20; // cost-estimate sanity ceiling only — see comment above; never actually reached by any real Day Sheet checked
+          // Guest-preference note (FunctionPlanTab's `guest_preference` free
+          // text — "NO ONION AND NO GARLIC...", a Jain request, etc.) —
+          // printed on EVERY function card, on every SOP-section page that
+          // function contributes dishes to (by request: a chef flipping
+          // straight to one section's page must see it there too, not only
+          // on a separate FP sheet). Same wrap-estimate approach as the
+          // manpower badge's own breakdown text above (wrapLineCount/
+          // textWidthPx), since this is also free-form admin text with no
+          // length limit — just at this view's own meta-line font size, not
+          // the badge's smaller one (reusing the badge's font here would
+          // under-estimate how many lines a note this size actually wraps
+          // to).
+          var PREF_FONT = isHindiPrint ? '13px Georgia, "Times New Roman", serif' : '11px Georgia, "Times New Roman", serif';
+          var PREF_LINE_PX = isHindiPrint ? 24 : 16; // per wrapped line, same missing-font-fallback headroom as every other per-unit cost here
+          var PREF_BOX_FIXED_PX = 11; // the note box's own "3px 6px" padding + 5px marginBottom, not per line
+          var PREF_MAX_LINES = 20; // cost-estimate sanity ceiling only, same reasoning as MANPOWER_BADGE_MAX_LINES — never a visual cap
+          function prefInfoFor(ev) {
+            var fpRow = timingByEvent && timingByEvent[ev.id];
+            var text = fpRow && fpRow.guest_preference ? String(fpRow.guest_preference).trim() : '';
+            if (!text) return null;
+            var AVAIL_WIDTH_SAFETY_PX = 10;
+            var availW = Math.max(0, BADGE_COLUMN_PX - 12 /* box's own "3px 6px" padding, horizontal */ - AVAIL_WIDTH_SAFETY_PX);
+            var lines = wrapLineCount(text, availW, PREF_MAX_LINES, PREF_FONT);
+            return { text: text, extraPx: PREF_BOX_FIXED_PX + lines * PREF_LINE_PX };
+          }
           // A single date's header measures ~67px (2 wrapped lines); a
           // RANGE's can run to ~124px for a long weekday-name pair (e.g.
           // "Wednesday, 30 Dec 2026 – Thursday, 31 Dec 2026") — a review
@@ -620,7 +668,8 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                 return s + gr.items.reduce(function (s2, item) { return s2 + (item.yield ? 2 : 1); }, 0);
               }, 0);
               var badgeInfo = (!mpLoading && !mpLoadError) ? badgeInfoFor(ev, counterKey, counterMeta, lentToCounters) : null;
-              return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines, badgeInfo: badgeInfo };
+              var prefInfo = prefInfoFor(ev);
+              return { ev: ev, fnDishes: fnDishes, groups: groups, totalLines: totalLines, badgeInfo: badgeInfo, prefInfo: prefInfo };
             }).filter(Boolean);
           }
           function rowsOf(entries, cols) {
@@ -634,7 +683,8 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
           function rowCost(row) {
             return row.reduce(function (max, entry) {
               var badgeExtra = entry.badgeInfo ? (MANPOWER_BADGE_PX + entry.badgeInfo.extraPx) : 0;
-              return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX + badgeExtra);
+              var prefExtra = entry.prefInfo ? entry.prefInfo.extraPx : 0;
+              return Math.max(max, entry.totalLines * DISH_LINE_PX + entry.groups.length * GROUP_HEADER_PX + FN_FIXED_PX + badgeExtra + prefExtra);
             }, 0);
           }
           // isDocFirstGroup: true only for orderedGroups[0] — its own first
@@ -768,6 +818,11 @@ export function DayDishSheetPrint({ dateEvs, orderedGroups, contributingEvsForDi
                             <span style={{ fontWeight: 400, color: "#777", marginLeft: "auto" }}>{ev.pax || 0} {PT("pax")}</span>
                           </div>
                           {meta && <div style={{ fontSize: isHindiPrint ? 14 : 12, color: "#777", marginBottom: 5, paddingLeft: 13 }}>{meta}</div>}
+                          {entry.prefInfo && (
+                            <div style={{ background: "#CFE8FF", borderRadius: 3, padding: "3px 6px", marginBottom: 5, fontSize: isHindiPrint ? 13 : 11, whiteSpace: "pre-wrap", WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>
+                              {entry.prefInfo.text}
+                            </div>
+                          )}
                           {groups.map(function (grp, gi2) {
                             // Which Timings-panel time this section's dishes
                             // should be ready by — admin-mapped per section

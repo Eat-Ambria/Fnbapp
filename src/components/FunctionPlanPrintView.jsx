@@ -640,7 +640,7 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
     // the printed page regardless of that checkbox, not just in the on-screen preview.
     if (fp.guest_preference) foodPrefItems.push({
       changed: fieldChanged('guest_preference', fp.guest_preference),
-      node: <span>Guest preference — <span style={{ background: "#CFE8FF", padding: "1px 3px", borderRadius: 2, whiteSpace: "pre-wrap", WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>{fp.guest_preference}</span></span>
+      node: <span style={{ background: "#CFE8FF", padding: "1px 3px", borderRadius: 2, whiteSpace: "pre-wrap", WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}>{fp.guest_preference}</span>
     });
     if (fp.spice_tolerance && SPICE_LABELS[fp.spice_tolerance]) foodPrefItems.push(plainItem('spice_tolerance', 'Spice level: ' + SPICE_LABELS[fp.spice_tolerance]));
     if (fp.sweetness_tolerance && SWEETNESS_LABELS[fp.sweetness_tolerance]) foodPrefItems.push(plainItem('sweetness_tolerance', 'Sweetness level: ' + SWEETNESS_LABELS[fp.sweetness_tolerance]));

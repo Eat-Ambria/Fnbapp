@@ -1756,7 +1756,11 @@ function KitchenHub({ events, setEvents, kitchenTracking, setKitchenTracking, la
         // is just field id/label/end pairs) but formatSectionTiming() now
         // gates assembly_time's display on it, so it has to be fetched
         // alongside assembly_time or that gate always reads as "off".
-        const timingCols = ['event_id', 'assembly_enabled'].concat(TIMING_FIELD_GROUPS.map(g=>g.id)).concat(TIMING_FIELD_GROUPS.filter(g=>g.end).map(g=>g.end));
+        // guest_preference rides along on this same fetch (DayDishSheetPrint.jsx
+        // prints it on every function's own card, same per-function FP data
+        // this query already carries) rather than a second round trip just for
+        // one more column.
+        const timingCols = ['event_id', 'assembly_enabled', 'guest_preference'].concat(TIMING_FIELD_GROUPS.map(g=>g.id)).concat(TIMING_FIELD_GROUPS.filter(g=>g.end).map(g=>g.end));
         const rows = await fetchAllRows(()=>supabase.from('event_function_plans').select(timingCols.join(',')).in('event_id', ids));
         const byEvent = {};
         rows.forEach(r=>{ byEvent[r.event_id] = r; });
