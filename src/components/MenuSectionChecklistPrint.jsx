@@ -58,12 +58,12 @@ function HeaderInfoBox({ info, PT, date }) {
   ].filter(function (c) { return c.value; });
   if (cellsRaw.length === 0) return null;
   return (
-    <div style={{ border: "2px solid #000", display: "flex", marginBottom: 20 }}>
+    <div style={{ border: "2px solid #000", display: "flex", marginBottom: 12 }}>
       {cellsRaw.map(function (c, i) {
         return (
-          <div key={c.label} style={{ flex: c.wide ? 1.8 : 1, minWidth: 0, padding: "7px 12px 6px", borderRight: i === cellsRaw.length - 1 ? "none" : "1px solid #000" }}>
-            <div style={{ fontSize: 16, fontWeight: 700, wordBreak: "break-word" }}>{c.value}</div>
-            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: .4, color: "#555", marginTop: 1, textTransform: "uppercase" }}>{PT(c.label)}</div>
+          <div key={c.label} style={{ flex: c.wide ? 1.8 : 1, minWidth: 0, padding: "4px 10px 3px", borderRight: i === cellsRaw.length - 1 ? "none" : "1px solid #000" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{c.value}</div>
+            <div style={{ fontSize: 9, fontWeight: 700, letterSpacing: .4, color: "#555", marginTop: 1, textTransform: "uppercase" }}>{PT(c.label)}</div>
           </div>
         );
       })}
