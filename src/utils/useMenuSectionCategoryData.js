@@ -77,7 +77,7 @@ export function useMenuSectionCategoryData(event) {
       supabase.from("event_items").select("dish_name").eq("event_id", event.id),
       supabase.from("dish_catalogue_sections").select("id, name, parent_section_id, sort_order"),
       supabase.from("service_menu_category_map").select("section_id, category_key"),
-      supabase.from("service_menu_category_checklist").select("category_key, label, sort_order").order("sort_order"),
+      supabase.from("service_menu_category_checklist").select("category_key, label, sort_order, multi_check").order("sort_order"),
       supabase.from("section_timing_map").select("section_label, timing_field"),
       supabase.from("event_function_plans").select(timingCols.join(",")).eq("event_id", event.id).maybeSingle(),
     ]).then(function (res) {
@@ -130,9 +130,13 @@ export function useMenuSectionCategoryData(event) {
         var startTime = fpRow && fpRow.function_start_time;
         Object.keys(byCat).forEach(function (cat) { byCat[cat] = attachGroupTimings(byCat[cat], resolveTime, startTime); });
         setByCategory(byCat);
+        // {label, multiCheck} rather than a bare label string — the print
+        // view (MenuSectionChecklistPrint.jsx) groups "check once" items
+        // from "check 3x" (Before/During/After Service) ones, so it needs
+        // each item's own flag, not just its text.
         var rem = {};
         MENU_CATEGORIES.forEach(function (c) { rem[c.key] = []; });
-        (res[3].data || []).forEach(function (r) { if (rem[r.category_key]) rem[r.category_key].push(r.label); });
+        (res[3].data || []).forEach(function (r) { if (rem[r.category_key]) rem[r.category_key].push({ label: r.label, multiCheck: !!r.multi_check }); });
         setReminders(rem);
         setFunctionStartTime(startTime || '');
         setLoading(false);

@@ -264,22 +264,79 @@ export function MenuSectionChecklistPrint({ event, onClose, lang, plan, vendors,
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: .5, color: "#555", marginBottom: 8 }}>{PT("Keep in mind")}</div>
               {rem.length === 0 ? (
                 <div style={{ fontSize: 12.5, color: "#777", fontStyle: "italic" }}>{PT("No reminders set for this section yet.")}</div>
-              ) : (
-                // 2-column so the right half of the page (otherwise empty
-                // below a short single-column list) is put to use — each
-                // item's own checkbox+text stays whole in one column
-                // (breakInside:avoid) rather than splitting mid-item.
-                <ul style={{ margin: 0, padding: 0, listStyle: "none", columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
-                  {rem.map(function (r, i) {
-                    return (
-                      <li key={i} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", display: "flex", alignItems: "flex-start", gap: 8, fontSize: 16, lineHeight: 1.5, marginBottom: 9 }}>
-                        <span style={{ fontSize: 19, lineHeight: 1, flexShrink: 0 }}>☐</span>
-                        <span>{r}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              ) : (function () {
+                var singleRem = rem.filter(function (r) { return !r.multiCheck; });
+                var multiRem = rem.filter(function (r) { return r.multiCheck; });
+                // No multi-check items on this section's list — print exactly
+                // as before (plain list, no sub-headings) rather than adding
+                // visual clutter to a bucket that's never used the feature.
+                if (multiRem.length === 0) {
+                  return (
+                    <ul style={{ margin: 0, padding: 0, listStyle: "none", columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
+                      {singleRem.map(function (r, i) {
+                        return (
+                          <li key={i} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", display: "flex", alignItems: "flex-start", gap: 8, fontSize: 16, lineHeight: 1.5, marginBottom: 9 }}>
+                            <span style={{ fontSize: 19, lineHeight: 1, flexShrink: 0 }}>☐</span>
+                            <span>{r.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
+                }
+                var thStyle = { border: "1px solid #000", padding: "5px 8px", background: "#F0EEE7", fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3, textAlign: "center" };
+                var tdStyle = { border: "1px solid #000", padding: "6px 8px" };
+                return (
+                  <div>
+                    {singleRem.length > 0 && (
+                      <div style={{ marginBottom: 14 }}>
+                        <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3, color: "#777", marginBottom: 6 }}>{PT("Check Once")}</div>
+                        <ul style={{ margin: 0, padding: 0, listStyle: "none", columnCount: 2, columnGap: 28, WebkitColumnCount: 2, WebkitColumnGap: 28 }}>
+                          {singleRem.map(function (r, i) {
+                            return (
+                              <li key={i} style={{ breakInside: "avoid", WebkitColumnBreakInside: "avoid", display: "flex", alignItems: "flex-start", gap: 8, fontSize: 16, lineHeight: 1.5, marginBottom: 9 }}>
+                                <span style={{ fontSize: 19, lineHeight: 1, flexShrink: 0 }}>☐</span>
+                                <span>{r.label}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+                    <div>
+                      <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: .3, color: "#777", marginBottom: 6 }}>{PT("Check 3 Times — Before, During & After Service")}</div>
+                      <table className="mscp-plain-table" style={{ borderCollapse: "collapse", width: "100%", tableLayout: "fixed" }}>
+                        <colgroup>
+                          <col style={{ width: "46%" }} />
+                          <col style={{ width: (54 / 3) + "%" }} />
+                          <col style={{ width: (54 / 3) + "%" }} />
+                          <col style={{ width: (54 / 3) + "%" }} />
+                        </colgroup>
+                        <thead>
+                          <tr>
+                            <th style={Object.assign({}, thStyle, { textAlign: "left" })}>{PT("Item")}</th>
+                            <th style={thStyle}>{PT("Before Service")}</th>
+                            <th style={thStyle}>{PT("During Service")}</th>
+                            <th style={thStyle}>{PT("After Service")}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {multiRem.map(function (r, i) {
+                            return (
+                              <tr key={i}>
+                                <td style={Object.assign({}, tdStyle, { fontSize: 14 })}>{r.label}</td>
+                                <td style={Object.assign({}, tdStyle, { textAlign: "center", fontSize: 18 })}>☐</td>
+                                <td style={Object.assign({}, tdStyle, { textAlign: "center", fontSize: 18 })}>☐</td>
+                                <td style={Object.assign({}, tdStyle, { textAlign: "center", fontSize: 18 })}>☐</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
           );

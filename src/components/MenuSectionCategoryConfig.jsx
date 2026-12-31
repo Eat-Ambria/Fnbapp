@@ -32,8 +32,9 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
   var [err, setErr] = React.useState("");
   var [sections, setSections] = React.useState([]);
   var [sectionMap, setSectionMap] = React.useState({}); // section_id -> category_key
-  var [reminders, setReminders] = React.useState({}); // category_key -> [{id,label}]
+  var [reminders, setReminders] = React.useState({}); // category_key -> [{id,label,multi_check}]
   var [newReminderText, setNewReminderText] = React.useState({}); // category_key -> draft text
+  var [newReminderMultiCheck, setNewReminderMultiCheck] = React.useState({}); // category_key -> draft "check 3x" flag
   var [savingSection, setSavingSection] = React.useState(null);
   var [editingKey, setEditingKey] = React.useState(null); // "categoryKey:id" of the reminder row being edited, or null
   var [editText, setEditText] = React.useState("");
@@ -46,7 +47,7 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
     Promise.all([
       fetchAllRows(function () { return supabase.from("dish_catalogue_sections").select("id, name, parent_section_id").order("sort_order"); }),
       supabase.from("service_menu_category_map").select("section_id, category_key"),
-      supabase.from("service_menu_category_checklist").select("id, category_key, label, sort_order").order("sort_order"),
+      supabase.from("service_menu_category_checklist").select("id, category_key, label, sort_order, multi_check").order("sort_order"),
     ]).then(function (res) {
       if (cancelled) return;
       var topSections = (res[0] || []).filter(function (s) { return !s.parent_section_id; });
@@ -93,11 +94,25 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
     if (!text) return;
     var nextSort = (reminders[categoryKey] || []).reduce(function (m, r) { return Math.max(m, +r.sort_order || 0); }, 0) + 10;
     try {
-      var res = await supabase.from("service_menu_category_checklist").insert({ category_key: categoryKey, label: text, sort_order: nextSort }).select();
+      var res = await supabase.from("service_menu_category_checklist").insert({ category_key: categoryKey, label: text, sort_order: nextSort, multi_check: !!newReminderMultiCheck[categoryKey] }).select();
       if (res.error) throw res.error;
       setReminders(function (r) { return Object.assign({}, r, { [categoryKey]: (r[categoryKey] || []).concat(res.data || []) }); });
       setNewReminderText(function (t) { return Object.assign({}, t, { [categoryKey]: "" }); });
+      setNewReminderMultiCheck(function (t) { return Object.assign({}, t, { [categoryKey]: false }); });
     } catch (e) { alert(PT("Add failed: ") + e.message); }
+  }
+
+  async function toggleMultiCheck(categoryKey, row) {
+    var next = !row.multi_check;
+    try {
+      var res = await supabase.from("service_menu_category_checklist").update({ multi_check: next }).eq("id", row.id).select();
+      if (res.error) throw res.error;
+      setReminders(function (r) {
+        return Object.assign({}, r, {
+          [categoryKey]: (r[categoryKey] || []).map(function (x) { return x.id === row.id ? Object.assign({}, x, { multi_check: next }) : x; })
+        });
+      });
+    } catch (e) { alert(PT("Save failed: ") + e.message); }
   }
 
   async function deleteReminder(categoryKey, row) {
@@ -202,6 +217,14 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
                           return (
                             <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                               <span style={{ flex: 1, fontSize: 12, color: C.text }}>{r.label}</span>
+                              <button onClick={function () { toggleMultiCheck(cat.key, r); }}
+                                title={PT("Check this item 3 times — Before, During and After Service — instead of once")}
+                                style={{
+                                  border: "1px solid " + (r.multi_check ? C.gold : C.border),
+                                  background: r.multi_check ? C.goldBg : "transparent",
+                                  color: r.multi_check ? C.gold : C.muted,
+                                  borderRadius: 20, padding: "2px 8px", fontSize: 10.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap"
+                                }}>3×</button>
                               <button onClick={function () { startEditReminder(cat.key, r); }}
                                 style={{ border: "none", background: "transparent", color: C.muted, cursor: "pointer", fontSize: 12 }}>✎</button>
                               <button onClick={function () { deleteReminder(cat.key, r); }}
@@ -211,7 +234,7 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
                         })}
                         {rows.length === 0 && <div style={{ fontSize: 11.5, color: C.muted, fontStyle: "italic" }}>{PT("No reminders yet.")}</div>}
                       </div>
-                      <div style={{ display: "flex", gap: 6 }}>
+                      <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
                         <input type="text" placeholder={PT("Add a reminder…")} value={newReminderText[cat.key] || ""}
                           onChange={function (e) { setNewReminderText(function (t) { return Object.assign({}, t, { [cat.key]: e.target.value }); }); }}
                           onKeyDown={function (e) { if (e.key === "Enter") addReminder(cat.key); }}
@@ -219,6 +242,11 @@ export function MenuSectionCategoryConfig({ open, onClose, lang, embedded = fals
                         <button onClick={function () { addReminder(cat.key); }}
                           style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid " + C.gold, background: C.goldBg, color: C.gold, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>{PT("Add")}</button>
                       </div>
+                      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: C.muted, cursor: "pointer" }}>
+                        <input type="checkbox" checked={!!newReminderMultiCheck[cat.key]}
+                          onChange={function (e) { var checked = e.target.checked; setNewReminderMultiCheck(function (t) { return Object.assign({}, t, { [cat.key]: checked }); }); }} />
+                        {PT("Check this new item 3 times — Before, During and After Service")}
+                      </label>
                     </div>
                   );
                 })}
