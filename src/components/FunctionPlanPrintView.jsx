@@ -1231,23 +1231,35 @@ export function FunctionPlanPrintView({ event, fp, itemsByDept, dishSectionOrder
             fits on one physical page. */}
         <div style={{ breakBefore: "page", paddingTop: 14 }}>
           <div style={{ textAlign: "center", marginBottom: 8 }}>
-            <div style={{ fontSize: 14, fontWeight: 700 }}>{T2("Menu — All Items by Section")}</div>
-            <div style={{ fontSize: 8.5, color: "#555", marginTop: 1 }}>
-              {event.guest || ''} · {prettyDate(event.date)}{event.pax != null ? (' · ' + event.pax + ' ' + T2("pax")) : ''}
-            </div>
+            <div style={{ fontSize: 17, fontWeight: 700 }}>{T2("Menu — All Items by Section")}</div>
+          </div>
+          {/* Condensed one-row version of the FP sheet's own top-of-page
+              header grid (FRow/FCell, same source values) — by request, so
+              this page still identifies its own function if it's ever
+              separated from the sheet above it. One row, not the full
+              3-row grid up top, to leave the item list itself most of the
+              page's room. */}
+          <div style={{ border: "2px solid #000", marginBottom: 10 }}>
+            <FRow>
+              <FCell value={prettyDate(event.date)} label="DATE" />
+              <FCell value={functionTypeLabel} label="FUNCTION" />
+              <FCell value={event.guest || ''} label="GUEST NAME" />
+              <FCell value={addressValue} label="VENUE" />
+              <FCell value={event.pax != null ? event.pax : ''} label="PAX" last />
+            </FRow>
           </div>
           {allMenuGroups.length === 0 ? (
             <div style={{ fontSize: 10.5, fontStyle: "italic", color: "#555", textAlign: "center" }}>{T2("No items selected yet.")}</div>
           ) : (
-            <div style={{ columnCount: 4, columnGap: 14 }}>
+            <div style={{ columnCount: 4, columnGap: 16 }}>
               {allMenuGroups.map(function(g){
                 return (
                   <div key={g.sec} style={{ breakInside: "avoid", marginBottom: 6 }}>
-                    <div style={{ fontSize: 8.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: .2, borderBottom: "1px solid #000", paddingBottom: 1, marginBottom: 2 }}>
+                    <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: .2, borderBottom: "1px solid #000", paddingBottom: 1, marginBottom: 2 }}>
                       {g.sec === 'Extras' ? T2('Extras') : g.sec}
                     </div>
                     {g.entries.map(function(entry, ei){
-                      return <div key={entry.name + '::' + ei} style={{ fontSize: 8, lineHeight: 1.25 }}>{entry.name}{outTag(entry.name)}</div>;
+                      return <div key={entry.name + '::' + ei} style={{ fontSize: 9.5, lineHeight: 1.22 }}>{entry.name}{outTag(entry.name)}</div>;
                     })}
                   </div>
                 );
