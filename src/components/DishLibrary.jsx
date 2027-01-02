@@ -197,6 +197,11 @@ function DishLibrary(props) {
   // Undefined (the default, and the only value any OTHER caller of this
   // component passes) means "no override" — fall back to the role check.
   var isAdmin        = props.editOverride!==undefined ? props.editOverride : (currentUser && (currentUser.role === 'admin' || currentUser.role === 'head_chef'));
+  // Kitchen team (head_chef, generic kitchen staff, and any section_* tablet
+  // role) must not see the "Sections" sub-tab of Dish Library — per product
+  // owner, catalogue section editing is a Sales/Admin concern.
+  var _role          = currentUser && currentUser.role;
+  var isKitchenTeam  = _role === 'head_chef' || _role === 'staff' || (typeof _role === 'string' && _role.indexOf('section_') === 0);
 
   // In-app confirm dialog (KModal) instead of window.confirm(), which does not
   // reliably pause for input in this app's runtime (see MEMORY.md). askConfirm()
@@ -1474,7 +1479,7 @@ function DishLibrary(props) {
         {[
           { id: 'library',  label: T2('All dishes') },
           { id: 'sections', label: T2('Sections') },
-        ].map(function(t){
+        ].filter(function(t){ return !(isKitchenTeam && t.id === 'sections'); }).map(function(t){
           var active = view === t.id;
           return (
             <button key={t.id} onClick={function(){ setView(t.id); }}
@@ -1492,7 +1497,7 @@ function DishLibrary(props) {
       </div>
       ); return menuTabsSlot && !isTabletDown ? createPortal(viewTabs, menuTabsSlot) : viewTabs; })()}
 
-      {view === 'sections' && (
+      {view === 'sections' && !isKitchenTeam && (
         <DishSectionsEditor lang={lang} currentUser={currentUser} editOverride={props.editOverride} onMergeDishes={performMergeCore} />
       )}
 
